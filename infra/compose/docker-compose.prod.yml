@@ -1,0 +1,54 @@
+# ==============================================================================
+#  prod 环境覆盖 —— Compose project: csp-prod
+#
+#  宿主机端口段 3xxxx ｜ 数据库后缀 _prod ｜ 数据卷 csp-prod-pgdata
+#  （ADR-0007 §4.1 四重隔离；AGENTS.md R-35）
+#
+#  ★ 硬性约束：
+#    1. prod 只能运行来自 main 分支、已打 tag 的镜像（禁止本地构建镜像）
+#    2. 禁止对 prod 执行 `docker compose down -v`（Makefile 已拒绝）
+#    3. 发布需人工审批（GitHub Environments: production），见 docs/06 §3
+#
+#  托管方式：本地三套 Compose 环境（ADR-0007）。
+#  若评审不认可，按 ADR-0007 §6 迁移到服务器，约 1 人日，无需改动业务代码。
+# ==============================================================================
+
+services:
+
+  postgres:
+    ports:
+      - "35432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  d-identity:
+    ports:
+      - "38084:8080"
+
+  d-space:
+    ports:
+      - "38085:8080"
+
+  d-notify:
+    ports:
+      - "38086:8080"
+
+  m1-seat:
+    ports:
+      - "38081:8080"
+
+  m2-room:
+    ports:
+      - "38082:8080"
+
+  m3-ticket:
+    ports:
+      - "38083:8080"
+
+  web:
+    ports:
+      - "38080:80"
+
+volumes:
+  pgdata:
+    name: csp-prod-pgdata

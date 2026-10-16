@@ -1,0 +1,49 @@
+# ==============================================================================
+#  dev 环境覆盖 —— Compose project: csp-dev
+#
+#  宿主机端口段 1xxxx ｜ 数据库后缀 _dev ｜ 数据卷 csp-dev-pgdata
+#  （ADR-0007 §4.1 四重隔离；AGENTS.md R-35）
+#
+#  谁能动：任何组员
+# ==============================================================================
+
+services:
+
+  postgres:
+    ports:
+      - "15432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  d-identity:
+    ports:
+      - "18084:8080"
+
+  d-space:
+    ports:
+      - "18085:8080"
+
+  d-notify:
+    ports:
+      - "18086:8080"
+
+  m1-seat:
+    ports:
+      - "18081:8080"
+
+  m2-room:
+    ports:
+      - "18082:8080"
+
+  m3-ticket:
+    ports:
+      - "18083:8080"
+
+  web:
+    ports:
+      - "18080:80"
+
+volumes:
+  pgdata:
+    # 显式命名，使「三套环境不共用数据卷」可被 CI 检查（REQ-P-032）
+    name: csp-dev-pgdata

@@ -1,0 +1,252 @@
+# ==============================================================================
+#  基础编排 —— 定义 6 个服务 + PostgreSQL + 前端
+#
+#  ★ 本文件不定义宿主机端口与数据卷。它们由 dev/test/prod 覆盖文件提供，
+#    以保证四重隔离（Compose project / 端口段 / 数据库后缀 / 数据卷名）。
+#    见 ADR-0007 §4.1 与 AGENTS.md R-35。
+#
+#  用法（不要单独使用本文件）：
+#    docker compose -p csp-dev \
+#      -f infra/compose/docker-compose.base.yml \
+#      -f infra/compose/docker-compose.dev.yml up -d
+#    —— 或直接 `make up`
+# ==============================================================================
+
+x-common: &common
+  restart: unless-stopped
+  networks:
+    - csp
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+
+  # ----------------------------------------------------------------------------
+  # PostgreSQL 16 —— 一个实例承载 6 个 database，每服务一个（AGENTS.md R-05）
+  # ----------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks:
+      - csp
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-csp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-csp}
+      POSTGRES_DB: postgres
+      DB_SUFFIX: ${POSTGRES_DB_SUFFIX:-dev}
+    volumes:
+      - ../docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-csp} -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  # ----------------------------------------------------------------------------
+  # D-identity —— RBAC 身份权限与审计                    owner: G2 / P4
+  # ----------------------------------------------------------------------------
+  d-identity:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: d-identity
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: db_d_identity_${POSTGRES_DB_SUFFIX:-dev}
+      DB_USER: ${POSTGRES_USER:-csp}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
+      GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
+      GIT_COMMIT_BRANCH: ${GIT_COMMIT_BRANCH:-unknown}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+  # ----------------------------------------------------------------------------
+  # D-space —— 空间与座位主数据                          owner: G1 / P2
+  # ----------------------------------------------------------------------------
+  d-space:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: d-space
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: db_d_space_${POSTGRES_DB_SUFFIX:-dev}
+      DB_USER: ${POSTGRES_USER:-csp}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
+      GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
+      GIT_COMMIT_BRANCH: ${GIT_COMMIT_BRANCH:-unknown}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+  # ----------------------------------------------------------------------------
+  # D-notify —— 通知服务                                 owner: G3 / P6
+  # ----------------------------------------------------------------------------
+  d-notify:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: d-notify
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: db_d_notify_${POSTGRES_DB_SUFFIX:-dev}
+      DB_USER: ${POSTGRES_USER:-csp}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
+      GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
+      GIT_COMMIT_BRANCH: ${GIT_COMMIT_BRANCH:-unknown}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+  # ----------------------------------------------------------------------------
+  # M1 自习座位预约                                      owner: G1 / P1
+  # ----------------------------------------------------------------------------
+  m1-seat:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: m1-seat
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: db_m1_${POSTGRES_DB_SUFFIX:-dev}
+      DB_USER: ${POSTGRES_USER:-csp}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
+      GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
+      GIT_COMMIT_BRANCH: ${GIT_COMMIT_BRANCH:-unknown}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+  # ----------------------------------------------------------------------------
+  # M2 整教室预约与审批                                  owner: G2 / P3
+  # ----------------------------------------------------------------------------
+  m2-room:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: m2-room
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: db_m2_${POSTGRES_DB_SUFFIX:-dev}
+      DB_USER: ${POSTGRES_USER:-csp}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
+      GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
+      GIT_COMMIT_BRANCH: ${GIT_COMMIT_BRANCH:-unknown}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+  # ----------------------------------------------------------------------------
+  # M3 物业报修工单                                      owner: G3 / P5
+  # ----------------------------------------------------------------------------
+  m3-ticket:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: infra/docker/service.Dockerfile
+      args:
+        SERVICE: m3-ticket
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: "8080"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: db_m3_${POSTGRES_DB_SUFFIX:-dev}
+      DB_USER: ${POSTGRES_USER:-csp}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
+      GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
+      GIT_COMMIT_BRANCH: ${GIT_COMMIT_BRANCH:-unknown}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+
+  # ----------------------------------------------------------------------------
+  # 前端 —— 单一 Vue 3 应用（学生端 /student/* + 管理端 /admin/*，ADR-0006）
+  # ----------------------------------------------------------------------------
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+    restart: unless-stopped
+    networks:
+      - csp
+    depends_on:
+      - d-identity
+      - d-space
+      - d-notify
+      - m1-seat
+      - m2-room
+      - m3-ticket
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:80/ >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  # ----------------------------------------------------------------------------
+  # 附加项：DSH 业务代理（ADR-0008，仅 go/no-go 通过后启用）
+  # 启用方式：make up-agent
+  # ----------------------------------------------------------------------------
+  # dsh:
+  #   profiles: [agent]
+  #   image: csp/dsh:${IMAGE_TAG:-local}
+  #   build:
+  #     context: ../..
+  #     dockerfile: infra/docker/agent.Dockerfile
+  #   environment:
+  #     DSH_PLUGIN_DIR: /plugins/csp-dsh-agent
+  #   volumes:
+  #     - ../../agent:/plugins/csp-dsh-agent:ro
+  #   networks:
+  #     - csp
+
+networks:
+  csp:
+    driver: bridge

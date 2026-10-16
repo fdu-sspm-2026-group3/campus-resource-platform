@@ -1,0 +1,49 @@
+# ==============================================================================
+#  test 环境覆盖 —— Compose project: csp-test
+#
+#  宿主机端口段 2xxxx ｜ 数据库后缀 _test ｜ 数据卷 csp-test-pgdata
+#  （ADR-0007 §4.1 四重隔离；AGENTS.md R-35）
+#
+#  谁能动：集成负责人，仅限每周集成窗口（周五 20:00–22:00，REQ-P-017）
+#  部署方式：合并到 develop 后由流水线自动部署，无需人工干预（REQ-P-014）
+# ==============================================================================
+
+services:
+
+  postgres:
+    ports:
+      - "25432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  d-identity:
+    ports:
+      - "28084:8080"
+
+  d-space:
+    ports:
+      - "28085:8080"
+
+  d-notify:
+    ports:
+      - "28086:8080"
+
+  m1-seat:
+    ports:
+      - "28081:8080"
+
+  m2-room:
+    ports:
+      - "28082:8080"
+
+  m3-ticket:
+    ports:
+      - "28083:8080"
+
+  web:
+    ports:
+      - "28080:80"
+
+volumes:
+  pgdata:
+    name: csp-test-pgdata
