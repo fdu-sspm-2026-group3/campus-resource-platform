@@ -1,0 +1,26 @@
+{
+  "name": "csp-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "校园资源服务平台前端 —— 单一 Vue 3 应用（学生端 /student/* + 管理端 /admin/*，ADR-0006）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "type-check": "vue-tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "vue": "^3.4.27",
+    "vue-router": "^4.3.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.0.4",
+    "typescript": "^5.4.5",
+    "vite": "^5.2.11",
+    "vue-tsc": "^2.0.19"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

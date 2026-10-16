@@ -1,0 +1,104 @@
+/* ==============================================================================
+   全局基础样式
+
+   ★ 本文件与 web/src/shared/ 下的内容属全组共同维护（docs/03 B-05），
+     变更需三组中任意 2 人 approve。
+   ============================================================================== */
+
+:root {
+  --csp-bg: #ffffff;
+  --csp-surface: #f7f7f5;
+  --csp-border: rgba(0, 0, 0, 0.12);
+  --csp-text: #1f1f1d;
+  --csp-text-muted: #6b6b66;
+  --csp-accent: #185fa5;
+  --csp-accent-weak: #e6f1fb;
+  --csp-danger: #a32d2d;
+  --csp-danger-weak: #fcebeb;
+  --csp-success: #0f6e56;
+  --csp-success-weak: #e1f5ee;
+  --csp-radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--csp-text);
+  background: var(--csp-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 学生端需要在 375px 宽的移动浏览器下可用（REQ-M1-013） */
+@media (max-width: 480px) {
+  .app-header {
+    gap: 0.75rem;
+    padding: 0 0.75rem;
+  }
+
+  .app-header__nav {
+    font-size: 13px;
+  }
+
+  .app-main {
+    padding: 0.75rem;
+  }
+}
+
+/* ---- 通用小组件 ---------------------------------------------------------- */
+.csp-card {
+  padding: 1rem;
+  border: 1px solid var(--csp-border);
+  border-radius: var(--csp-radius);
+  background: var(--csp-surface);
+}
+
+.csp-placeholder {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--csp-text-muted);
+}
+
+.csp-placeholder__title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--csp-text);
+  margin-bottom: 0.25rem;
+}
+
+.csp-placeholder__owner {
+  display: inline-block;
+  margin-top: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  background: var(--csp-accent-weak);
+  color: var(--csp-accent);
+}
+
+.csp-btn {
+  padding: 6px 14px;
+  border: 1px solid var(--csp-border);
+  border-radius: var(--csp-radius);
+  background: var(--csp-bg);
+  color: var(--csp-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.csp-btn:hover {
+  border-color: var(--csp-accent);
+  color: var(--csp-accent);
+}
