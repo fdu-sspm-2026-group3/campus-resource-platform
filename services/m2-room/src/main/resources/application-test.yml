@@ -1,0 +1,21 @@
+# M2 整教室预约与审批 —— test 环境
+#
+# 宿主机端口段 2xxxx ｜ 数据库后缀 _test ｜ 数据卷 csp-test-pgdata
+# （ADR-0007 §4.1 四重隔离；AGENTS.md R-35）
+
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:25432}/db_m2_test}
+    username: ${DB_USER:csp}
+    password: ${DB_PASSWORD:csp}
+    hikari:
+      maximum-pool-size: 12
+      pool-name: m2room-test-pool
+      connection-timeout: 3000
+
+logging:
+  level:
+    root: INFO
+    com.fudan.csp: DEBUG
+
+# test 环境：集成测试与演示使用，日志保持 INFO 以上
