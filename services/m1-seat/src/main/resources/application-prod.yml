@@ -1,0 +1,25 @@
+# M1 自习座位预约 —— prod 环境
+#
+# 宿主机端口段 3xxxx ｜ 数据库后缀 _prod ｜ 数据卷 csp-prod-pgdata
+# （ADR-0007 §4.1 四重隔离；AGENTS.md R-35）
+
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:35432}/db_m1_prod}
+    username: ${DB_USER:csp}
+    password: ${DB_PASSWORD:csp}
+    hikari:
+      maximum-pool-size: 16
+      pool-name: m1seat-prod-pool
+      connection-timeout: 3000
+
+logging:
+  level:
+    root: WARN
+    com.fudan.csp: INFO
+
+# prod 环境：只暴露必要信息；审计与错误日志走 INFO，避免影响性能
+management:
+  endpoint:
+    health:
+      show-details: when-authorized
