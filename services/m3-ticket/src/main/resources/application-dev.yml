@@ -1,0 +1,19 @@
+# M3 物业报修工单 —— dev 环境
+#
+# 宿主机端口段 1xxxx ｜ 数据库后缀 _dev ｜ 数据卷 csp-dev-pgdata
+# （ADR-0007 §4.1 四重隔离；AGENTS.md R-35）
+
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:15432}/db_m3_dev}
+    username: ${DB_USER:csp}
+    password: ${DB_PASSWORD:csp}
+    hikari:
+      maximum-pool-size: 8
+      pool-name: m3ticket-dev-pool
+      connection-timeout: 3000
+
+logging:
+  level:
+    root: INFO
+    com.fudan.csp: DEBUG
