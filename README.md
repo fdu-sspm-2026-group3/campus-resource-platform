@@ -24,6 +24,64 @@ open http://localhost:18080
 
 ---
 
+## 三种开发运行模式
+
+根据你的场景选择一种，**不需要切换目录到子项目**（根目录 `make` 管一切）：
+
+### 模式 1：全容器（最简单，适合验收联调）
+
+```bash
+make up        # 起 8 个容器：6 服务 + PostgreSQL + nginx
+make health    # 确认全部 UP
+open http://localhost:18080   # 前端 + API 统一入口
+```
+
+- 前端也是容器化的，**不需要本地装 Node.js**
+- 首次构建约 5~15 分钟（下载 Maven 依赖），之后增量很快
+- 改代码后需 `make build && make up` 才能生效（无热更新）
+
+### 模式 2：混合开发（最常用，前端热更新 + 后端容器）
+
+```bash
+# 终端 1：根目录
+make up        # 起后端 6 服务 + Postgres + nginx
+
+# 终端 2：web/ 目录
+cd web
+npm install    # 首次
+npm run dev    # Vite dev server，http://localhost:5173
+```
+
+- 前端热更新：改 `.vue`/`.ts` 秒级刷新
+- API 自动代理：`vite.config.ts` 已配好 — `/api/m1/v1/*` → `localhost:18081`，`/api/d/identity/v1/*` → `localhost:18084`…
+- 后端改完需重建对应服务镜像：`make build SVC=m1-seat && make up`
+
+### 模式 3：纯本地（IDE 断点调试）
+
+```bash
+# 终端 1：只起数据库
+make up-db     # 或 docker compose -f infra/compose/docker-compose.base.yml up postgres
+
+# 终端 2：IDE 里直接 Run Application（Spring Boot）
+# 或命令行：
+./mvnw spring-boot:run -pl services/m1-seat
+
+# 终端 3：前端 dev server
+cd web && npm run dev
+```
+
+- 适合 **debug 后端业务代码**（断点、单步跟踪）
+- 服务逐个启动，不用等 Docker 构建
+- 需在 `application-local.yml` 里配本地数据库连接（默认已指向 `localhost:15432`）
+
+| 模式 | 适用场景 | 前端热更新 | 后端断点 | 启动速度 |
+|---|---|---|---|---|
+| 1 全容器 | 验收、CI、演示 | ❌ | ❌ | 慢（首次） |
+| 2 混合 | **日常开发** | ✅ | ❌（可 attach） | 中 |
+| 3 纯本地 | 调试复杂逻辑 | ✅ | ✅ | 快 |
+
+---
+
 ## ⚠️ 开工前必读（按顺序）
 
 | 顺序 | 文档 | 为什么 |
