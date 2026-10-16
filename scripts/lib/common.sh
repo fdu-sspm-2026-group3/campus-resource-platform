@@ -76,11 +76,17 @@ list_commits() {
 commit_subject() { git log -1 --format=%s "$1"; }
 commit_body()    { git log -1 --format=%B "$1"; }
 
-# 取提交的 scope（type(scope): ... → scope）
+# 取提交的 scope（type(scope): ... → scope；无括号时回退到 type）
 commit_scope() {
   local subject
   subject="$(commit_subject "$1")"
-  printf '%s' "${subject}" | sed -nE 's/^[a-z]+\(([^)]*)\).*/\1/p'
+  local scope
+  scope="$(printf '%s' "${subject}" | sed -nE 's/^[a-z]+\(([^)]*)\).*/\1/p')"
+  if [ -n "${scope}" ]; then
+    printf '%s' "${scope}"
+  else
+    printf '%s' "${subject}" | sed -nE 's/^([a-z]+):.*/\1/p'
+  fi
 }
 
 # 取提交涉及的文件路径
