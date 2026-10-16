@@ -1,7 +1,10 @@
 package com.fudan.csp.m2room;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -23,6 +26,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 class M2RoomApplicationTests {
 
+    @Autowired
+    private ApplicationContext context;
+
     @Container
     @ServiceConnection
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -30,5 +36,6 @@ class M2RoomApplicationTests {
     @Test
     void req_p_022_contextLoadsFromEmptyDatabase() {
         // 上下文能起来即说明 Flyway 在空库上成功执行了迁移
+        assertNotNull(context, "Application context should load");
     }
 }

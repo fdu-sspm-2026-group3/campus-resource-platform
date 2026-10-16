@@ -44,7 +44,8 @@ fi
 pt02=""
 while IFS= read -r f; do
   [ -z "${f}" ] && continue
-  tests="$(grep -cE '@Test' "${f}" || true)"
+  # @Test 必须不是 @Testcontainers / @TestMethodOrder 等的前缀
+  tests="$(grep -cE '@Test([[:space:]]|$)' "${f}" || true)"
   asserts="$(grep -cE 'assert(That|True|False|Equals|NotNull|Null|Throws|DoesNotThrow|InstanceOf|All|ArrayEquals)|verify\(|expectThrows\(|expect\(' "${f}" || true)"
   if [ "${tests}" -gt 0 ] && [ "${asserts}" -lt "${tests}" ]; then
     pt02="${pt02}${f}  @Test=${tests} 断言=${asserts}"$'\n'

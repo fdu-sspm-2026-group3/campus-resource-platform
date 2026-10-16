@@ -15,30 +15,34 @@ cd "${REPO_ROOT}" || exit 1
 
 section "跨库访问扫描（AGENTS.md R-05）"
 
-# 服务 → 允许的 database 前缀
-declare -A OWN_DB=(
-  ["m1-seat"]="db_m1"
-  ["m2-room"]="db_m2"
-  ["m3-ticket"]="db_m3"
-  ["d-identity"]="db_d_identity"
-  ["d-space"]="db_d_space"
-  ["d-notify"]="db_d_notify"
-)
+# Bash 3.2 compatible — no associative arrays
+svc_db() {
+  case "$1" in
+    m1-seat)    echo "db_m1" ;;
+    m2-room)    echo "db_m2" ;;
+    m3-ticket)  echo "db_m3" ;;
+    d-identity) echo "db_d_identity" ;;
+    d-space)    echo "db_d_space" ;;
+    d-notify)   echo "db_d_notify" ;;
+    *)          echo "" ;;
+  esac
+}
 
 ALL_DBS="db_m1|db_m2|db_m3|db_d_identity|db_d_space|db_d_notify"
 
 violations=0
 checked=0
 
-for svc in "${!OWN_DB[@]}"; do
+for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   dir="services/${svc}"
   [ -d "${dir}" ] || continue
   checked=$((checked + 1))
 
-  own="${OWN_DB[$svc]}"
+  own="$(svc_db "${svc}")"
+  [ -n "${own}" ] || continue
 
   # 排除 target/ 与测试资源中的 Testcontainers 配置（测试会起独立容器，允许显式指定库名）
-  hits="$(grep -rInE "(jdbc:postgresql://[^\"'\`[:space:]]*/|databaseName=|DB_NAME=|\\bdb_(m[123]|d_(identity|space|notify))\\b)" \
+  hits="$(grep -rInE "(jdbc:postgresql://[^"'\`[:space:]]*/|databaseName=|DB_NAME=|\\bdb_(m[123]|d_(identity|space|notify))\\b)" \
             "${dir}" \
             --include='*.java' --include='*.yml' --include='*.yaml' \
             --include='*.properties' --include='*.xml' --include='*.sql' --include='*.sh' \
@@ -70,24 +74,29 @@ fi
 # ==============================================================================
 section "跨服务直连端口扫描"
 
-declare -A OWN_PORTS=(
-  ["m1-seat"]="18081 28081 38081"
-  ["m2-room"]="18082 28082 38082"
-  ["m3-ticket"]="18083 28083 38083"
-  ["d-identity"]="18084 28084 38084"
-  ["d-space"]="18085 28085 38085"
-  ["d-notify"]="18086 28086 38086"
-)
+svc_ports() {
+  case "$1" in
+    m1-seat)    echo "18081 28081 38081" ;;
+    m2-room)    echo "18082 28082 38082" ;;
+    m3-ticket)  echo "18083 28083 38083" ;;
+    d-identity) echo "18084 28084 38084" ;;
+    d-space)    echo "18085 28085 38085" ;;
+    d-notify)   echo "18086 28086 38086" ;;
+    *)          echo "" ;;
+  esac
+}
 
 port_hits=0
-for svc in "${!OWN_PORTS[@]}"; do
+for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   dir="services/${svc}"
   [ -d "${dir}" ] || continue
 
   found=""
-  for other in "${!OWN_PORTS[@]}"; do
+  for other in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
     [ "${other}" = "${svc}" ] && continue
-    for port in ${OWN_PORTS[$other]}; do
+    other_ports="$(svc_ports "${other}")"
+    [ -n "${other_ports}" ] || continue
+    for port in ${other_ports}; do
       # 只在「看起来像服务地址」的上下文里匹配，避免误报（如文档注释里的端口表）
       if grep -rInE "(https?://[a-zA-Z0-9._-]+:${port}\\b|localhost:${port}\\b|127\\.0\\.0\\.1:${port}\\b)" \
            "${dir}" --include='*.java' --include='*.yml' --include='*.yaml' --include='*.properties' \

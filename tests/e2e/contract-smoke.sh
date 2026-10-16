@@ -21,19 +21,39 @@ cd "${REPO_ROOT}" || exit 1
 
 ENV="${1:-dev}"
 
-declare -A PORT_BASE=([dev]=1 [test]=2 [prod]=3)
-declare -A SVC_OFFSET=(
-  ["m1-seat"]=81 ["m2-room"]=82 ["m3-ticket"]=83
-  ["d-identity"]=84 ["d-space"]=85 ["d-notify"]=86
-)
-declare -A SVC_PREFIX=(
-  ["m1-seat"]="/api/m1/v1"
-  ["m2-room"]="/api/m2/v1"
-  ["m3-ticket"]="/api/m3/v1"
-  ["d-identity"]="/api/d/identity/v1"
-  ["d-space"]="/api/d/space/v1"
-  ["d-notify"]="/api/d/notify/v1"
-)
+# Bash 3.2 compatible — no associative arrays
+port_base() {
+  case "$1" in
+    dev)  echo 1 ;;
+    test) echo 2 ;;
+    prod) echo 3 ;;
+    *)    echo "" ;;
+  esac
+}
+
+svc_offset() {
+  case "$1" in
+    m1-seat)    echo 81 ;;
+    m2-room)    echo 82 ;;
+    m3-ticket)  echo 83 ;;
+    d-identity) echo 84 ;;
+    d-space)    echo 85 ;;
+    d-notify)   echo 86 ;;
+    *)          echo "" ;;
+  esac
+}
+
+svc_prefix() {
+  case "$1" in
+    m1-seat)    echo "/api/m1/v1" ;;
+    m2-room)    echo "/api/m2/v1" ;;
+    m3-ticket)  echo "/api/m3/v1" ;;
+    d-identity) echo "/api/d/identity/v1" ;;
+    d-space)    echo "/api/d/space/v1" ;;
+    d-notify)   echo "/api/d/notify/v1" ;;
+    *)          echo "" ;;
+  esac
+}
 
 section "契约可用性冒烟（REQ-X-013，ENV=${ENV}）"
 
@@ -46,10 +66,17 @@ total_ops=0
 checked=0
 failed=0
 
-for svc in "${!SVC_PREFIX[@]}"; do
+for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   contract="contracts/${svc}.v1.yaml"
-  port="${PORT_BASE[$ENV]}${SVC_OFFSET[$svc]}"
-  prefix="${SVC_PREFIX[$svc]}"
+  pbase="$(port_base "${ENV}")"
+  off="$(svc_offset "${svc}")"
+  prefix="$(svc_prefix "${svc}")"
+
+  if [ -z "${pbase}" ] || [ -z "${off}" ] || [ -z "${prefix}" ]; then
+    continue
+  fi
+
+  port="${pbase}${off}"
   base="http://localhost:${port}${prefix}"
 
   if [ ! -f "${contract}" ]; then

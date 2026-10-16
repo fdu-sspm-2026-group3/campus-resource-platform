@@ -186,7 +186,8 @@ fi
 # C-08 单次提交不跨服务 scope
 #
 # 所有权单元的定义：
-#   services/<svc> ｜ web/src/student/<dir> ｜ web/src/admin/<dir> ｜ contracts（整体算一个单元）
+#   services/<svc> ｜ web/src/student ｜ web/src/admin ｜ web/src/shared ｜ contracts（整体算一个单元）
+#   注意：web 下按角色（student/admin/shared）划分，不按页面子目录划分
 #
 # 豁免（docs/09 §5 已声明）：infra / ci / docs / repo 四类 scope 是仓库级资产，
 # 天然跨单元（如脚手架、流水线、文档），不参与本检查。
@@ -204,8 +205,9 @@ while IFS= read -r sha; do
   # 导致 `[^/]` 报 "nonterminated character class"。sed 以 `|` 作分隔符可规避。
   units="$(commit_paths "${sha}" | sed -nE '
     s|^(services/[^/]+)/.*|\1|p
-    s|^(web/src/student/[^/]+)/.*|\1|p
-    s|^(web/src/admin/[^/]+)/.*|\1|p
+    s|^(web/src/student)/.*|\1|p
+    s|^(web/src/admin)/.*|\1|p
+    s|^(web/src/shared)/.*|\1|p
     s|^(contracts)/.*|\1|p
   ' | sort -u)"
 
