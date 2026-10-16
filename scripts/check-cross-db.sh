@@ -42,7 +42,7 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   [ -n "${own}" ] || continue
 
   # 排除 target/ 与测试资源中的 Testcontainers 配置（测试会起独立容器，允许显式指定库名）
-  hits="$(grep -rInE "(jdbc:postgresql://[^"'\`[:space:]]*/|databaseName=|DB_NAME=|\\bdb_(m[123]|d_(identity|space|notify))\\b)" \
+  hits="$(grep -rInE '(jdbc:postgresql://[^[:space:]]*/|databaseName=|DB_NAME=|\bdb_(m[123]|d_(identity|space|notify))\b)' \
             "${dir}" \
             --include='*.java' --include='*.yml' --include='*.yaml' \
             --include='*.properties' --include='*.xml' --include='*.sql' --include='*.sh' \
