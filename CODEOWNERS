@@ -1,0 +1,66 @@
+# ==============================================================================
+#  CODEOWNERS —— 目录所有权（评审强制）
+#
+#  规则（docs/03 §4.2）：
+#    B-01 修改非本组目录必须在 PR 中说明理由，并由对应 owner 组 approve
+#    B-02 跨组修改的默认方式是「提 Issue → owner 组实施」
+#    B-04 contracts/ 下的文件必须由对应 owner 组修改
+#
+#  ★ 开工时把 @csp/g1 @csp/g2 @csp/g3 @csp/all 替换为真实 GitHub 账号或团队
+#    见 docs/11 §9 启动动作清单
+# ==============================================================================
+
+# ===== 默认：全组共同维护 =====
+*                                   @csp/all
+/AGENTS.md                          @csp/all
+/CODEOWNERS                         @csp/all
+/Makefile                           @csp/all
+/pom.xml                            @csp/all
+/package.json                       @csp/all
+/commitlint.config.cjs              @csp/all
+/.github/                           @csp/all
+/scripts/                           @csp/all
+/infra/                             @csp/all
+/tests/e2e/                         @csp/all
+/docs/                              @csp/all
+
+# ===== G1：M1 自习座位预约 + D-space =====
+/services/m1-seat/                  @csp/g1
+/services/d-space/                  @csp/g1
+/contracts/m1-seat.v1.yaml          @csp/g1
+/contracts/d-space.v1.yaml          @csp/g1
+/web/src/student/seat/              @csp/g1
+/web/src/student/booking/           @csp/g1
+/web/src/student/checkin/           @csp/g1
+/web/src/admin/seat/                @csp/g1
+
+# ===== G2：M2 整教室预约与审批 + D-identity =====
+/services/m2-room/                  @csp/g2
+/services/d-identity/               @csp/g2
+/contracts/m2-room.v1.yaml          @csp/g2
+/contracts/d-identity.v1.yaml       @csp/g2
+/web/src/student/room-booking/      @csp/g2
+/web/src/admin/room/                @csp/g2
+/web/src/admin/identity/            @csp/g2
+
+# ===== G3：M3 物业报修工单 + D-notify =====
+/services/m3-ticket/                @csp/g3
+/services/d-notify/                 @csp/g3
+/contracts/m3-ticket.v1.yaml        @csp/g3
+/contracts/d-notify.v1.yaml         @csp/g3
+/web/src/student/repair/            @csp/g3
+/web/src/admin/ticket/              @csp/g3
+/web/src/admin/notify/              @csp/g3
+
+# ===== 前端共用基础设施：变更需三组中任意 2 人 approve（docs/03 B-05） =====
+/web/src/shared/                    @csp/g1 @csp/g2 @csp/g3
+/web/src/router/                    @csp/g1 @csp/g2 @csp/g3
+/web/src/main.ts                    @csp/g1 @csp/g2 @csp/g3
+/web/src/App.vue                    @csp/g1 @csp/g2 @csp/g3
+
+# ===== 附加项：DSH 业务代理（ADR-0008；仅 go/no-go 通过后生效） =====
+# 注意：/agent/src/tools/generated/ 由脚本生成，任何人不得手改（AGENTS.md R-38）
+/agent/                             @csp/integration
+/agent/src/tools/overrides/m1/      @csp/g1
+/agent/src/tools/overrides/m2/      @csp/g2
+/agent/src/tools/overrides/m3/      @csp/g3

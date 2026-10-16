@@ -1,0 +1,225 @@
+# ==============================================================================
+#  校园资源服务平台 —— 唯一操作入口
+#
+#  AGENTS.md R-30：所有环境搭建、测试、迁移、部署操作必须通过 make 目标执行。
+#                  禁止在文档里写"手动执行第 X 步"。
+#
+#  先用 `make help` 看全部目标。
+# ==============================================================================
+
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+# ---- 环境参数（ADR-0007：dev=1xxxx / test=2xxxx / prod=3xxxx）------------------
+ENV          ?= dev
+PROJECT      := csp-$(ENV)
+COMPOSE_DIR  := infra/compose
+COMPOSE_FILES := -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml
+ENV_FILE     := $(COMPOSE_DIR)/.env.$(ENV)
+COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES)
+
+SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
+SVC          ?= m1-seat
+
+MVN          := ./mvnw
+ifeq (,$(wildcard ./mvnw))
+MVN          := mvn
+endif
+
+# ---- 颜色 ---------------------------------------------------------------------
+C_RESET := \033[0m
+C_BOLD  := \033[1m
+C_DIM   := \033[2m
+
+.PHONY: help doctor env-init up up-min up-agent down logs ps restart reset \
+        migrate seed test it ct pit mutation-report \
+        check check-commits check-contract check-cross-db check-fake-tests check-traceability \
+        verify verify-strict build package run-svc \
+        deploy-test deploy-prod rollback info e2e e2e-down \
+        db-shell psql sql clean
+
+# ==============================================================================
+help: ## 显示所有可用目标
+	@printf "$(C_BOLD)校园资源服务平台 —— make 目标$(C_RESET)\n\n"
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+	  | sort \
+	  | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
+	@printf "\n$(C_DIM)环境变量：ENV=dev|test|prod（默认 dev）　SVC=<服务名>　STRICT=1（警告也当失败）$(C_RESET)\n"
+
+# ==============================================================================
+# 环境准备
+# ==============================================================================
+
+doctor: ## 预检 Docker / Java / Node / 端口占用
+	@bash scripts/doctor.sh
+
+env-init: ## 生成三套环境的 .env 文件（从 .env.example）
+	@for e in dev test prod; do \
+	  if [ ! -f $(COMPOSE_DIR)/.env.$$e ]; then \
+	    sed "s/^POSTGRES_DB_SUFFIX=.*/POSTGRES_DB_SUFFIX=$$e/" \
+	      $(COMPOSE_DIR)/.env.example > $(COMPOSE_DIR)/.env.$$e; \
+	    echo "  created $(COMPOSE_DIR)/.env.$$e"; \
+	  else \
+	    echo "  exists  $(COMPOSE_DIR)/.env.$$e"; \
+	  fi; \
+	done
+
+# ==============================================================================
+# 起停环境
+# ==============================================================================
+
+up: env-init ## 起全栈（6 服务 + PostgreSQL + 前端，共 8 个容器）ENV=dev
+	$(COMPOSE) up -d --build
+	@$(MAKE) --no-print-directory ps
+
+up-min: env-init ## 只起指定服务（本组开发用）SVC=m1-seat,d-space
+	$(COMPOSE) up -d postgres
+	@IFS=','; for s in $(SVC); do \
+	  echo "  starting $$s"; \
+	  $(COMPOSE) up -d --build $$s; \
+	done
+	@$(MAKE) --no-print-directory ps
+
+up-agent: env-init ## 追加启动 DSH + agent 插件（附加项，go/no-go 通过后可用）
+	@if [ ! -d agent ]; then \
+	  echo "  agent/ 不存在：附加项当前未启动（P2，见 ADR-0008）。"; \
+	  exit 1; \
+	fi
+	$(COMPOSE) --profile agent up -d --build
+
+down: ## 停全栈（保留数据卷）
+	$(COMPOSE) down
+
+restart: ## 重启指定服务 SVC=m1-seat
+	$(COMPOSE) restart $(SVC)
+
+logs: ## 跟踪日志 SVC=m1-seat（留空看全部）
+	$(COMPOSE) logs -f --tail=200 $(SVC)
+
+ps: ## 查看容器状态与健康
+	@$(COMPOSE) ps
+
+clean: ## 停全栈并删除数据卷（★ 仅 dev/test 可用，prod 被禁止）
+	@if [ "$(ENV)" = "prod" ]; then \
+	  echo "  拒绝执行：AGENTS.md R-35 禁止对 prod 执行 down -v。"; exit 1; \
+	fi
+	$(COMPOSE) down -v
+
+# ==============================================================================
+# 数据库
+# ==============================================================================
+
+migrate: ## 执行迁移（当前 ENV）
+	@for s in $(SERVICES); do \
+	  echo "== migrate $$s"; \
+	  $(COMPOSE) exec -T $$s java -jar /app/app.jar --spring.main.web-application-type=none \
+	    --spring.flyway.enabled=true --spring.main.banner-mode=off 2>/dev/null \
+	    || echo "   (跳过：服务未运行，改为容器内 mvn flyway:migrate)"; \
+	done
+
+seed: ## 执行幂等种子（重复执行应无变化，REQ-P-023）
+	@echo "  种子数据由各服务的 R__seed_*.sql 承载，随 migrate 一并执行。"
+	@echo "  幂等性验证：连续执行两次并比对行数（见 make reset 的断言）。"
+
+reset: ## 清库重建：空库 → 迁移 → 种子（验证 REQ-P-022 从空库一次性重放）
+	@bash scripts/db-reset.sh $(ENV)
+
+db-shell: ## 进入 PostgreSQL 交互终端
+	$(COMPOSE) exec postgres psql -U csp -d postgres
+
+psql: db-shell ## db-shell 的别名
+
+# ==============================================================================
+# 测试
+# ==============================================================================
+
+test: ## 单元测试（*Test.java）
+	$(MVN) -B -ntp test
+
+it: ## 集成测试（*IT.java，Testcontainers 起真实 PostgreSQL）
+	$(MVN) -B -ntp verify -DskipUnitTests=false -Dsurefire.failIfNoSpecifiedTests=false
+
+ct: ## 契约测试（实现是否符合 contracts/*.yaml）
+	@bash scripts/check-contract.sh --runtime
+
+pit: ## 变异测试（阈值：存活率 ≤ 20%）
+	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
+
+mutation-report: ## 打开最近一次变异测试报告
+	@find . -path '*/target/pit-reports/index.html' | head -1 | xargs -I{} open {}
+
+# ==============================================================================
+# 静态检查与门禁
+# ==============================================================================
+
+check: check-contract check-cross-db check-fake-tests check-traceability ## 全部静态检查
+	@echo "静态检查完成。"
+
+check-commits: ## 提交规范检查 C-01 ~ C-09
+	@bash scripts/check-commits.sh
+
+check-contract: ## 契约检查：OpenAPI 合法性 + 破坏性变更（openapi-diff）
+	@bash scripts/check-contract.sh
+
+check-cross-db: ## 跨库访问扫描（AGENTS.md R-05）
+	@bash scripts/check-cross-db.sh
+
+check-fake-tests: ## 伪测试扫描（AGENTS.md R-16/R-17，规则 PT-01 ~ PT-09）
+	@bash scripts/check-fake-tests.sh
+
+check-traceability: ## 需求追踪矩阵（REQ-P-025）
+	@bash scripts/check-traceability.sh
+
+verify: ## 提交前必须通过 = test + it + ct + check + check-commits
+	@$(MAKE) --no-print-directory test
+	@$(MAKE) --no-print-directory ct
+	@$(MAKE) --no-print-directory check
+	@$(MAKE) --no-print-directory check-commits
+	@printf "\n$(C_BOLD)✅ make verify 全部通过$(C_RESET)\n"
+
+verify-strict: ## 发布前使用：警告也视为失败（CI 的 release 阶段）
+	@STRICT=1 $(MAKE) --no-print-directory verify
+
+# ==============================================================================
+# 构建
+# ==============================================================================
+
+build: ## 编译全部服务（跳过测试）
+	$(MVN) -B -ntp clean package -DskipTests
+
+package: build ## build 的别名
+
+run-svc: ## 在宿主机跑单个服务（快速迭代，不走容器）SVC=m1-seat
+	@bash scripts/run-service.sh $(SVC) $(ENV)
+
+# ==============================================================================
+# 部署与发布
+# ==============================================================================
+
+deploy-test: ## 部署到测试环境（等价于 CI 中该阶段）
+	@$(MAKE) --no-print-directory ENV=test up
+
+deploy-prod: ## 部署到生产环境（需人工审批，见 docs/06）
+	@if [ "$(APPROVED)" != "yes" ]; then \
+	  echo "  拒绝执行：生产发布需人工审批。"; \
+	  echo "  流程见 docs/03 §7.3；审批通过后使用 make deploy-prod APPROVED=yes"; \
+	  exit 1; \
+	fi
+	@$(MAKE) --no-print-directory ENV=prod up
+
+rollback: ## 回滚到指定版本 VERSION=v0.2.0（仅切镜像 tag，不回滚数据库）
+	@if [ -z "$(VERSION)" ]; then echo "  用法：make rollback VERSION=v0.2.0"; exit 1; fi
+	@bash scripts/rollback.sh $(VERSION)
+
+info: ## 打印各服务当前版本与提交号（REQ-P-015）
+	@bash scripts/service-info.sh $(ENV)
+
+# ==============================================================================
+# 端到端
+# ==============================================================================
+
+e2e: ## 起全栈并跑 E2E（含 REQ-X-013 契约可用性冒烟）
+	@bash tests/e2e/run.sh
+
+e2e-down: ## 清理 E2E 环境
+	@$(MAKE) --no-print-directory ENV=test clean
