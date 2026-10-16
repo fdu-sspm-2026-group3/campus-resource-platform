@@ -1,0 +1,88 @@
+# ==============================================================================
+#  D-space 空间与座位主数据 —— 服务契约
+#
+#  ★ 本文件是本服务对外接口的唯一真源（single source of truth）。
+#    Owner: G1 / P2
+#
+#  硬性规则：
+#    R-08  修改任何对外行为的顺序必须是：本文件 → 测试 → 实现
+#    R-11  破坏性变更（删字段/改语义/改必填/改错误码含义）必须升版本（/v2）
+#    R-12  所有写操作必须支持幂等（Idempotency-Key）
+#    R-13  错误响应统一结构 { code, message, traceId, details }，code 必须在此登记
+#    R-10  禁止在本服务中重新实现其他服务的业务逻辑
+#
+#  契约的人读版本见 docs/02-跨模块接口契约.md（冲突时以本文件为准）。
+#
+#  当前状态：骨架（paths 为空）。内容由 owner 在对应提交块中填充，
+#            见 docs/10-实施序列与提交剧本.md。
+# ==============================================================================
+
+openapi: 3.1.0
+
+info:
+  title: D-space 空间与座位主数据 服务契约
+  version: 1.0.0
+  description: |
+    校园资源服务平台 —— D-space 空间与座位主数据
+
+    Owner: G1 / P2
+    基础路径: /api/d/space/v1
+    数据库: db_d_space_<env>
+
+    错误码登记（R-13）：新增错误码必须写入下方 components.schemas.ErrorCode 的枚举，
+    并同步更新 docs/02-跨模块接口契约.md §1.5。
+  contact:
+    name: G1 / P2
+
+servers:
+  - url: http://localhost:18085
+    description: dev（宿主机直连，端口段 1xxxx）
+  - url: http://localhost:28085
+    description: test（端口段 2xxxx）
+  - url: http://localhost:38085
+    description: prod（端口段 3xxxx）
+
+tags: []
+
+# ==============================================================================
+# 接口定义（由 owner 填充）
+#
+# 路径写法：以 /api/d/space/v1 之后的部分为 key。
+#   例：/api/d/space/v1/reservations  →  /reservations
+#
+# 每个接口必须写全：
+#   - parameters / requestBody 的必填性与校验规则
+#   - 成功响应（含示例）
+#   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
+# ==============================================================================
+paths: {}
+
+components:
+  schemas:
+    # 统一错误结构（AGENTS.md R-13）
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: 大写下划线枚举，必须在本文件登记
+        message:
+          type: string
+          description: 面向用户的可读信息，不得包含堆栈或 SQL
+        traceId:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+    ErrorCode:
+      type: string
+      description: 本服务的错误码枚举
+      enum:
+        - INVALID_ARGUMENT
+        - UNAUTHENTICATED
+        - FORBIDDEN_MISSING_PERMISSION
+        - RESOURCE_NOT_FOUND
+        - CONFLICT
+        - INTERNAL_ERROR
