@@ -1,0 +1,86 @@
+# ==============================================================================
+#  .gitattributes —— 换行符与二进制文件规范化
+#
+#  ★ 为什么必须有这个文件：
+#    Git for Windows 默认 core.autocrlf=true，会把所有文本文件在工作区转成 CRLF。
+#    shell 脚本（mvnw、scripts/*.sh）一旦变成 CRLF，Linux/WSL/Git Bash 执行时
+#    shebang 变成 "#!/bin/sh\r"，报错：/bin/bash^M: bad interpreter。
+#
+#    本文件显式声明换行符，**优先级高于用户的 core.autocrlf 设置**，
+#    保证任何人 clone 下来脚本都是 LF 可直接执行。
+#
+#  参考：AGENTS.md R-24（禁止直推）、docs/03 §10 Day-1 启动清单
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+#  默认：所有文本文件统一 LF（与 CI 的 Linux runner 一致）
+# ------------------------------------------------------------------------------
+* text=auto eol=lf
+
+# ------------------------------------------------------------------------------
+#  shell 脚本：强制 LF，否则 shebang 带 \r 无法执行
+#  ★ 这是本次修复的核心 —— 组员报 "/bin/bash^M: bad interpreter" 就是缺了这几行
+# ------------------------------------------------------------------------------
+*.sh        text eol=lf
+mvnw        text eol=lf
+*.bash      text eol=lf
+*.zsh       text eol=lf
+
+# ------------------------------------------------------------------------------
+#  Windows 批处理：必须 CRLF，否则 cmd.exe 解析异常
+# ------------------------------------------------------------------------------
+*.cmd       text eol=crlf
+*.bat       text eol=crlf
+*.ps1       text eol=crlf
+
+# ------------------------------------------------------------------------------
+#  源码与配置：统一 LF（跨平台编辑器一致）
+# ------------------------------------------------------------------------------
+*.java      text eol=lf
+*.kt        text eol=lf
+*.ts        text eol=lf
+*.tsx       text eol=lf
+*.js        text eol=lf
+*.vue       text eol=lf
+*.json      text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.xml       text eol=lf
+*.properties text eol=lf
+*.sql       text eol=lf
+*.css       text eol=lf
+*.html      text eol=lf
+*.md        text eol=lf
+*.conf      text eol=lf
+Makefile    text eol=lf
+Dockerfile  text eol=lf
+*.Dockerfile text eol=lf
+.dockerignore text eol=lf
+.gitignore  text eol=lf
+.gitattributes text eol=lf
+*.example   text eol=lf
+
+# ------------------------------------------------------------------------------
+#  二进制文件：禁止任何换行符转换与 diff
+# ------------------------------------------------------------------------------
+*.jar       binary
+*.war       binary
+*.zip       binary
+*.gz        binary
+*.tar       binary
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.ico       binary
+*.pdf       binary
+*.woff      binary
+*.woff2     binary
+*.ttf       binary
+*.eot       binary
+
+# ------------------------------------------------------------------------------
+#  Git 语言统计：把 SQL 迁移与前端标记为对应语言（影响 GitHub 语言条）
+# ------------------------------------------------------------------------------
+*.sql       linguist-language=SQL
+contracts/*.yaml linguist-detectable=true
