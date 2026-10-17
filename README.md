@@ -24,6 +24,97 @@ open http://localhost:18080
 
 ---
 
+## 🪟 Windows 组员必读（高频踩坑）
+
+本仓库的构建脚本是 shell 脚本 + Makefile，**原生 Windows 的 cmd / PowerShell 无法直接运行**。按下面的方式配置。
+
+### 1. 必须用 WSL2（强烈推荐）或 Git Bash
+
+| 方案 | 可行性 | 说明 |
+|---|---|---|
+| **WSL2 + Ubuntu** | ✅ **推荐** | 与 CI 的 Linux runner 一致，Docker Desktop 原生集成 |
+| Git Bash | ⚠️ 可用但受限 | `make` 需额外安装；Docker 路径易出问题 |
+| cmd / PowerShell | ❌ 不可用 | 没有 `make`、`bash`、`chmod` |
+
+**WSL2 首次环境准备**（一次性，约 3 分钟）：
+
+```bash
+# 在 WSL2 的 Ubuntu 终端里执行
+sudo apt update
+sudo apt install -y make git curl unzip
+
+# JDK 17（Maven 由 ./mvnw 自动下载，不需要单独装）
+sudo apt install -y openjdk-17-jdk
+java -version   # 应显示 17.x
+
+# 验证
+make --version
+```
+
+Node.js 只在需要跑前端 dev server 时安装（模式 2/3）：
+```bash
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+```
+
+### 2. 仓库必须放在 WSL2 的 Linux 文件系统里
+
+```bash
+# ✅ 正确
+cd ~ && git clone <repo-url>
+
+# ❌ 错误（跨文件系统，性能差且执行位丢失）
+cd /mnt/c/Users/<你>/... && git clone <repo-url>
+```
+
+**原因**：放在 `/mnt/c/` 下，Linux 的执行位（`+x`）无法保存，`./mvnw` 会报 `Permission denied`。
+
+### 3. clone 前先关闭 autocrlf
+
+```bash
+# 在 WSL2 / Git Bash 里执行一次即可（全局设置）
+git config --global core.autocrlf input
+```
+
+> 本仓库已有 `.gitattributes` 强制 `*.sh` / `mvnw` 用 LF，**优先级高于 autocrlf**。
+> 但设成 `input` 可以避免其他文件被误转，双保险。
+
+### 4. 已经 clone 坏了？用这三行修复
+
+如果你已经遇到 `/bin/bash^M: bad interpreter`，说明工作区文件被转成了 CRLF。执行：
+
+```bash
+cd <仓库目录>
+
+# 1. 关闭自动转换
+git config core.autocrlf input
+
+# 2. 清空索引并重新检出（按 .gitattributes 规则重写工作区文件）
+git rm --cached -r . --quiet
+git reset --hard
+
+# 3. 验证：应该输出 "LF"，不含 "CRLF"
+file mvnw
+```
+
+预期输出：
+```
+mvnw: POSIX shell script, ASCII text executable
+```
+
+如果仍显示 `with CRLF line terminators`，说明 `.gitattributes` 没生效——先 `git pull` 拉取最新的 `.gitattributes` 再重复步骤 2。
+
+### 5. Docker 与 WSL2 集成
+
+Docker Desktop → Settings → Resources → WSL Integration → 勾选你用的发行版（如 Ubuntu）。
+
+验证：
+```bash
+docker run --rm hello-world
+```
+
+---
+
 ## 三种开发运行模式
 
 根据你的场景选择一种，**不需要切换目录到子项目**（根目录 `make` 管一切）：
@@ -206,6 +297,9 @@ make run-svc SVC=m1-seat             # 在宿主机跑，支持 IDE 断点调试
 
 | 现象 | 处理 |
 |---|---|
+| **`/bin/bash^M: bad interpreter`** | **Windows 换行符问题**。见上文「Windows 组员必读」第 4 节，三行命令修复 |
+| **`./mvnw: Permission denied`** | 执行位丢失。`chmod +x mvnw scripts/*.sh tests/e2e/*.sh`；若在 `/mnt/c/` 下，把仓库移到 WSL2 的 `~/` |
+| **`make: command not found`** | WSL2 里 `sudo apt install make`；原生 Windows 无 make |
 | `make up` 起不来 | 先 `make doctor`；再 `make logs` 看具体服务 |
 | 端口被占用 | `make doctor` 会列出占用者；或改 `infra/compose/.env.dev` |
 | 数据库 schema 与实体不匹配 | 是**预期行为**（`ddl-auto=validate`）。写迁移脚本，不要改 `ddl-auto` |
