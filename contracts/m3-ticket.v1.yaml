@@ -13,8 +13,9 @@
 #
 #  契约的人读版本见 docs/02-跨模块接口契约.md（冲突时以本文件为准）。
 #
-#  当前状态：骨架（paths 为空）。内容由 owner 在对应提交块中填充，
-#            见 docs/10-实施序列与提交剧本.md。
+#  本块：G3-12 起草 v1 契约（docs/10 §7.1）
+#  覆盖需求：REQ-M3-001 ~ REQ-M3-010
+#  断言：A-NONE（纯契约提交），须通过 scripts/check-contract.sh
 # ==============================================================================
 
 openapi: 3.1.0
@@ -29,37 +30,1259 @@ info:
     基础路径: /api/m3/v1
     数据库: db_m3_<env>
 
-    错误码登记（R-13）：新增错误码必须写入下方 components.schemas.ErrorCode 的枚举，
-    并同步更新 docs/02-跨模块接口契约.md §1.5。
+    ## 1. 工单状态机（REQ-M3-008）
+
+    状态流转必须由**显式状态机**实现。下表之外的任何流转一律返回
+    `409 ILLEGAL_STATE_TRANSITION`，且**状态保持不变**（不产生流转日志）。
+
+    | 当前状态 | 允许迁移到 | 触发动作 | 对应接口 |
+    |---|---|---|---|
+    | `REPORTED`   | `DISPATCHED` | 派单 / 改派 | `POST /tickets/{id}:dispatch` |
+    | `REPORTED`   | `CANCELLED`  | 上报人取消 | `POST /tickets/{id}:cancel` |
+    | `DISPATCHED` | `IN_REPAIR`  | 维修人员接单 | `POST /tickets/{id}:start` |
+    | `DISPATCHED` | `CANCELLED`  | 上报人取消 | `POST /tickets/{id}:cancel` |
+    | `IN_REPAIR`  | `COMPLETED`  | 维修人员完工 | `POST /tickets/{id}:complete` |
+    | `COMPLETED`  | `ACCEPTED`   | 上报人验收通过 | `POST /tickets/{id}:accept` |
+    | `COMPLETED`  | `IN_REPAIR`  | 上报人验收不通过（退回） | `POST /tickets/{id}:reject` |
+    | `ACCEPTED`   | —            | 终态，仅可评价 | `POST /tickets/{id}/rating` |
+    | `CANCELLED`  | —            | 终态 | — |
+
+    **明确禁止的流转示例**（参数化测试须逐条覆盖）：
+    `ACCEPTED → IN_REPAIR`、`CANCELLED → DISPATCHED`、`REPORTED → IN_REPAIR`、
+    `REPORTED → COMPLETED`、`IN_REPAIR → DISPATCHED`、`COMPLETED → DISPATCHED`。
+
+    ## 2. 跨模块写回绑定（REQ-X-001 / REQ-X-002 / REQ-X-007）
+
+    | 状态迁移 | 必须触发的下游动作 | 幂等键 |
+    |---|---|---|
+    | `DISPATCHED → IN_REPAIR` | 调 M1 `POST /api/m1/v1/room-blocks:block`，`source=M3_MAINTENANCE`、`sourceRef=<ticketId>`、`timeFrom=timeTo=null`（**无限期**） | `M3_MAINTENANCE:{ticketId}:block` |
+    | `COMPLETED → ACCEPTED` | 调 M1 `POST /api/m1/v1/room-blocks:release` | `M3_MAINTENANCE:{ticketId}:release` |
+    | `REPORTED/DISPATCHED → CANCELLED` | 若此前已下架则 release；未下架则不调用 | 同上 |
+
+    **下架失败语义**：本地状态已变更但下游写回失败时，返回 `202 DOWNSTREAM_SYNC_PENDING`
+    （不是 5xx），并把写回任务写入本地 outbox 补偿队列（指数退避重试）。
+    管理端可通过待补偿列表查看。**不得静默丢弃，也不得回滚已成功的本地状态变更**
+    —— docs/02 §9.3 规定"先提交本地事务，再调用外部服务"。
+
+    > 维修下架是**无限期**阻断，不随时段自动恢复。恢复只由 `:release` 触发。
+
+    ## 3. 幂等（R-12 / REQ-X-006）
+
+    所有写操作（`POST`）**必须**携带 `Idempotency-Key` 请求头。
+
+    - 同键 + 同请求体：返回**首次的结果**（相同 HTTP 状态与响应体），
+      `alreadyProcessed: true`，**不产生第二条副作用**（不新增工单、不新增流转日志、不重复调用下游）
+    - 同键 + 不同请求体：`409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`
+    - 业务冲突（如重复评价）与幂等冲突是**两件事**：前者返回业务错误码
+      （如 `409 TICKET_ALREADY_RATED`），后者返回上面的幂等冲突码
+
+    ## 4. 个人数据（R-07）
+
+    `contactPhone` 在**所有出参**中必须脱敏（形如 `138****0000`）。
+    `images` 只返回可访问的 URL，不返回存储路径。日志中禁止打印完整联系方式。
+
+    ## 5. 权限
+
+    本契约用 `x-required-permission` 标注所需权限。权限码清单尚未冻结
+    （docs/05 GAP-003，由 G2 在第一次 Review 前产出），因此当前标注的是**语义名**；
+    冻结后统一切换为正式权限码常量，各服务**禁止硬编码角色名**（docs/11 §5.6）。
+
   contact:
     name: G3 / P5
 
 servers:
-  - url: http://localhost:18083
+  - url: http://localhost:18083/api/m3/v1
     description: dev（宿主机直连，端口段 1xxxx）
-  - url: http://localhost:28083
+  - url: http://localhost:28083/api/m3/v1
     description: test（端口段 2xxxx）
-  - url: http://localhost:38083
+  - url: http://localhost:38083/api/m3/v1
     description: prod（端口段 3xxxx）
 
-tags: []
+tags:
+  - name: ticket
+    description: 工单生命周期（上报 / 派单 / 维修 / 验收 / 取消）
+  - name: rating
+    description: 评价
+  - name: timeline
+    description: 流转审计与时间线
 
 # ==============================================================================
-# 接口定义（由 owner 填充）
+# 接口定义
 #
-# 路径写法：以 /api/m3/v1 之后的部分为 key。
-#   例：/api/m3/v1/reservations  →  /reservations
-#
-# 每个接口必须写全：
-#   - parameters / requestBody 的必填性与校验规则
-#   - 成功响应（含示例）
-#   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
+# 路径写法：以 /api/m3/v1 之后的部分为 key（见 servers 中的基础路径）。
+#   例：/api/m3/v1/tickets  →  /tickets
 # ==============================================================================
-paths: {}
+paths:
+  /tickets:
+    post:
+      tags: [ticket]
+      operationId: reportTicket
+      summary: 上报故障（REQ-M3-001）
+      description: |
+        登录用户上报故障，创建工单，初始状态 `REPORTED`。
+
+        必填：位置（`roomId`，`seatId` 可选）、故障类别、描述。
+        可选：图片（最多 3 张）、联系方式（不填则取当前用户档案）。
+      x-required-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportTicketRequest'
+            examples:
+              basic:
+                summary: 空调故障（仅教室，无具体座位）
+                value:
+                  roomId: 7
+                  category: AIR_CONDITIONER
+                  description: 空调出风口有异响且不制冷
+                  images: ["https://files.example.edu.cn/tickets/1.jpg"]
+                  contactPhone: "13800000000"
+              withSeat:
+                summary: 指定座位故障
+                value:
+                  roomId: 7
+                  seatId: 10231
+                  category: LIGHTING
+                  description: 座位上方灯管闪烁
+      responses:
+        '201':
+          description: 工单创建成功
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Service-Version:
+              $ref: '#/components/headers/XServiceVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketCreatedResponse'
+              example:
+                ticketId: 5521
+                ticketNo: T20261020001
+                status: REPORTED
+                roomId: 7
+                seatId: null
+                category: AIR_CONDITIONER
+                createdAt: "2026-10-20T09:10:00+08:00"
+                alreadyProcessed: false
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    get:
+      tags: [ticket]
+      operationId: listTickets
+      summary: 工单列表与筛选（REQ-M3-010）
+      description: |
+        按角色裁剪可见范围，**服务端强制**，不接受前端传入的越权过滤：
+
+        - 上报人：只看自己上报的（`reporterId = 当前用户`）
+        - 维修人员：只看派给自己的（`assigneeId = 当前用户`）
+        - 管理员：看全部
+
+        分页用 `page`（从 0 开始）+ `size`（默认 20，上限 100）。
+      x-required-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: status
+          in: query
+          description: 按状态筛选，可重复传入
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/TicketStatus'
+          style: form
+          explode: true
+        - name: category
+          in: query
+          description: 按故障类别筛选
+          schema:
+            $ref: '#/components/schemas/FaultCategory'
+        - name: assigneeId
+          in: query
+          description: 按维修人员筛选（仅管理员有效，其他角色忽略）
+          schema:
+            type: integer
+            format: int64
+        - name: reporterId
+          in: query
+          description: 按上报人筛选（仅管理员有效）
+          schema:
+            type: integer
+            format: int64
+        - name: from
+          in: query
+          description: 创建时间下界（含），ISO-8601 带时区
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: 创建时间上界（不含）
+          schema:
+            type: string
+            format: date-time
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: 工单列表
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tickets/{id}:
+    get:
+      tags: [ticket]
+      operationId: getTicket
+      summary: 工单详情
+      description: |
+        仅"相关方"可见：上报人、被派维修人员、管理员。
+        非相关方返回 `403 FORBIDDEN_MISSING_PERMISSION`（不返回 404，避免掩盖存在性）。
+      x-required-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 工单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  "/tickets/{id}:dispatch":
+    post:
+      tags: [ticket]
+      operationId: dispatchTicket
+      summary: 派单 / 改派（REQ-M3-002）
+      description: |
+        `REPORTED → DISPATCHED`。支持对 `DISPATCHED` 状态的工单**人工改派**
+        （改派不改变状态，仅替换 `assigneeId` 并记一条流转日志）。
+
+        派单成功后向被派维修人员发送 `TICKET_DISPATCHED` 通知（REQ-X-010）。
+        通知失败不阻断派单（R-33 降级），进本地待发队列。
+      x-required-permission: facility_admin
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchRequest'
+            example:
+              assigneeId: 3041
+              note: 按区域匹配到 3 号楼维修组
+      responses:
+        '200':
+          description: 派单成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketStateChangeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  "/tickets/{id}:start":
+    post:
+      tags: [ticket]
+      operationId: startRepair
+      summary: 开始维修（REQ-M3-003）
+      description: |
+        `DISPATCHED → IN_REPAIR`。仅**被派维修人员**本人可操作，否则 `403 NOT_ASSIGNEE`。
+
+        ★ **本状态迁移必须触发对 M1 的维修下架**（REQ-X-001）：
+        `POST /api/m1/v1/room-blocks:block`，`source=M3_MAINTENANCE`、
+        `sourceRef=<ticketId>`、`timeFrom=null` + `timeTo=null`（无限期）。
+
+        执行顺序（docs/02 §9.3）：**先提交本地事务（状态 → IN_REPAIR），再调用 M1**。
+        M1 调用失败时返回 `202 DOWNSTREAM_SYNC_PENDING` 并写入 outbox，
+        绝不出现"工单已维修中但座位仍可预约"的最终状态（REQ-M3-003）。
+      x-required-permission: assignee
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRepairRequest'
+      responses:
+        '200':
+          description: 已进入维修中，且座位下架已完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketStateChangeResponse'
+        '202':
+          $ref: '#/components/responses/DownstreamSyncPending'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  "/tickets/{id}:complete":
+    post:
+      tags: [ticket]
+      operationId: completeRepair
+      summary: 完工（REQ-M3-005）
+      description: |
+        `IN_REPAIR → COMPLETED`。仅被派维修人员本人。
+        `repairNote` **必填**，缺失或空白返回 `400 REPAIR_NOTE_REQUIRED`。
+
+        本迁移**不触发** M1 调用 —— 恢复发生在验收通过时（`COMPLETED → ACCEPTED`）。
+      x-required-permission: assignee
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteRepairRequest'
+            example:
+              repairNote: 更换了出风口电机并加注冷媒，试运行 30 分钟正常
+      responses:
+        '200':
+          description: 已完工，等待上报人验收
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketStateChangeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  "/tickets/{id}:accept":
+    post:
+      tags: [ticket]
+      operationId: acceptTicket
+      summary: 验收通过（REQ-M3-005）
+      description: |
+        `COMPLETED → ACCEPTED`。仅**上报人**本人。
+
+        ★ **本状态迁移必须触发对 M1 的恢复**（REQ-X-002）：
+        `POST /api/m1/v1/room-blocks:release`，幂等键 `M3_MAINTENANCE:{ticketId}:release`。
+
+        恢复语义：只释放**本 `sourceRef` 产生的阻断**；若某些座位仍因其他来源
+        （如 M2 审批占用）被阻断，响应中的 `stillBlockedSeats` 会列出，
+        **不得覆盖已有预约**。
+
+        成功后发送 `TICKET_ACCEPTED` 通知。
+      x-required-permission: reporter
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptRequest'
+      responses:
+        '200':
+          description: 验收通过，座位已恢复
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketStateChangeResponse'
+        '202':
+          $ref: '#/components/responses/DownstreamSyncPending'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  "/tickets/{id}:reject":
+    post:
+      tags: [ticket]
+      operationId: rejectAcceptance
+      summary: 验收不通过，退回维修中（REQ-M3-005）
+      description: |
+        `COMPLETED → IN_REPAIR`。仅上报人本人。`reason` 必填（≥5 字）。
+
+        退回后**不做任何 M1 调用** —— 座位仍处于维修下架状态。
+        阻断由 `:start` 发起、`:accept` 释放，退回不影响它。
+      x-required-permission: reporter
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectAcceptanceRequest'
+            example:
+              reason: 出风口仍然有异响，未彻底修复
+      responses:
+        '200':
+          description: 已退回维修中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketStateChangeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  "/tickets/{id}:cancel":
+    post:
+      tags: [ticket]
+      operationId: cancelTicket
+      summary: 取消工单（REQ-M3-007）
+      description: |
+        仅 `REPORTED` / `DISPATCHED` 可取消（`CANCELLED` 为终态）。
+        其他状态返回 `409 ILLEGAL_STATE_TRANSITION`。
+
+        若此前已下架座位，取消时必须触发 `release`（REQ-X-002）；
+        未下架则不调用 M1。判据是"本地是否存在生效中的 block 记录"
+        （`TicketDetail.roomBlockActive`），不靠状态推断。
+      x-required-permission: reporter
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelRequest'
+      responses:
+        '200':
+          description: 已取消
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketStateChangeResponse'
+        '202':
+          $ref: '#/components/responses/DownstreamSyncPending'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tickets/{id}/rating:
+    post:
+      tags: [rating]
+      operationId: rateTicket
+      summary: 评价（REQ-M3-006）
+      description: |
+        仅 `ACCEPTED` 状态可评价，且仅上报人本人。
+
+        **同一工单只可评价一次**：重复提交返回 `409 TICKET_ALREADY_RATED`
+        （业务冲突，与幂等键冲突是两个概念）。
+        非 `ACCEPTED` 状态评价返回 `409 ILLEGAL_STATE_TRANSITION`。
+      x-required-permission: reporter
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+            example:
+              score: 5
+              comment: 当天就来修了，态度很好
+      responses:
+        '201':
+          description: 评价成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RatingResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tickets/{id}/timeline:
+    get:
+      tags: [timeline]
+      operationId: getTicketTimeline
+      summary: 流转时间线（REQ-M3-009）
+      description: |
+        按时间升序返回该工单的**全部**状态变更记录，用于还原完整过程。
+        仅相关方可见。
+
+        每条记录必须含：操作人、前后状态、动作、时间、备注。
+        `source` 区分变更来源（`USER` / `SYSTEM`：超时升级由定时任务产生）。
+      x-required-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/TicketId'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 时间线
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketTimeline'
+              example:
+                ticketId: 5521
+                ticketNo: T20261020001
+                currentStatus: ACCEPTED
+                records:
+                  - occurredAt: "2026-10-20T09:10:00+08:00"
+                    fromStatus: null
+                    toStatus: REPORTED
+                    action: REPORT
+                    source: USER
+                    operatorId: 2048
+                    operatorName: 张同学
+                    note: null
+                  - occurredAt: "2026-10-20T09:25:00+08:00"
+                    fromStatus: REPORTED
+                    toStatus: DISPATCHED
+                    action: DISPATCH
+                    source: USER
+                    operatorId: 3001
+                    operatorName: 后勤管理员
+                    note: 指派给 3 号楼维修组
+                  - occurredAt: "2026-10-20T09:40:00+08:00"
+                    fromStatus: DISPATCHED
+                    toStatus: IN_REPAIR
+                    action: START
+                    source: USER
+                    operatorId: 3041
+                    operatorName: 李师傅
+                    note: null
+                  - occurredAt: "2026-10-20T14:05:00+08:00"
+                    fromStatus: IN_REPAIR
+                    toStatus: COMPLETED
+                    action: COMPLETE
+                    source: USER
+                    operatorId: 3041
+                    operatorName: 李师傅
+                    note: 更换出风口电机
+                  - occurredAt: "2026-10-20T16:40:00+08:00"
+                    fromStatus: COMPLETED
+                    toStatus: ACCEPTED
+                    action: ACCEPT
+                    source: USER
+                    operatorId: 2048
+                    operatorName: 张同学
+                    note: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
 components:
+  # ---------------------------------------------------------------------------
+  # 可复用参数
+  # ---------------------------------------------------------------------------
+  parameters:
+    TicketId:
+      name: id
+      in: path
+      required: true
+      description: 工单 ID
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        幂等键（R-12）。客户端为每次**逻辑上的**写操作生成唯一值（推荐 UUID）。
+        同键同体重复提交返回首次结果且不产生副作用；
+        同键不同体返回 `409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`。
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+      example: 6f1a0c2e-8b4d-4f5a-9c3e-2d7b1a0e5c44
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: 调用链追踪 ID。缺省时由本服务生成并在响应头回传。
+      schema:
+        type: string
+        maxLength: 64
+
+  # ---------------------------------------------------------------------------
+  # 可复用响应头
+  # ---------------------------------------------------------------------------
+  headers:
+    XRequestId:
+      description: 追踪 ID（若请求未带则由本服务生成）
+      schema:
+        type: string
+    XServiceVersion:
+      description: 被调方版本，形如 `m3-ticket/1.0.0`
+      schema:
+        type: string
+
+  # ---------------------------------------------------------------------------
+  # 可复用响应
+  # ---------------------------------------------------------------------------
+  responses:
+    BadRequest:
+      description: |
+        参数校验失败。`code = INVALID_ARGUMENT`（缺失/格式错）
+        或业务前置条件不满足（`REPAIR_NOTE_REQUIRED`）。
+        `details.field` 指出出错字段。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INVALID_ARGUMENT
+            message: 故障类别不合法
+            traceId: b3f1c2a4-1d0e-4a77-9d31-5f2c8e7b6a10
+            details:
+              field: category
+              allowed: [AIR_CONDITIONER, LIGHTING, PROJECTOR, NETWORK, PLUMBING, FURNITURE, CLEANING, OTHER]
+    Unauthorized:
+      description: 未登录或 token 失效。`code = UNAUTHENTICATED`
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: |
+        缺少所需权限。`code = FORBIDDEN_MISSING_PERMISSION`，
+        或非被派维修人员操作。`code = NOT_ASSIGNEE`。
+        `details.missingPermission` 说明缺哪个权限（R-40：须明确告知，不得绕过）。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 工单不存在。`code = RESOURCE_NOT_FOUND`
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: |
+        冲突。具体 `code` 见响应体：
+        - `ILLEGAL_STATE_TRANSITION` —— 非法状态流转（状态保持不变）
+        - `TICKET_ALREADY_RATED` —— 已评价过
+        - `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY` —— 幂等键复用但请求体不同
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            illegalTransition:
+              summary: 非法状态流转
+              value:
+                code: ILLEGAL_STATE_TRANSITION
+                message: 工单当前状态为 ACCEPTED，不允许迁移到 IN_REPAIR
+                traceId: b3f1c2a4-1d0e-4a77-9d31-5f2c8e7b6a10
+                details:
+                  currentStatus: ACCEPTED
+                  attemptedAction: REJECT
+                  allowedFrom: [COMPLETED]
+            alreadyRated:
+              summary: 重复评价
+              value:
+                code: TICKET_ALREADY_RATED
+                message: 该工单已评价过，不可重复提交
+                traceId: b3f1c2a4-1d0e-4a77-9d31-5f2c8e7b6a10
+                details:
+                  ticketId: 5521
+    DownstreamSyncPending:
+      description: |
+        本地状态已成功变更，但对 M1 的写回调用失败，任务已进入 outbox 补偿队列
+        （REQ-X-007）。调用方**不应**重试本接口，而应查询工单状态或等待补偿完成。
+
+        管理端可通过"待补偿"列表查看 PENDING / DEAD 条目。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/DownstreamSyncPendingResponse'
+          example:
+            code: DOWNSTREAM_SYNC_PENDING
+            message: 工单状态已更新，座位下架请求已进入补偿队列
+            traceId: b3f1c2a4-1d0e-4a77-9d31-5f2c8e7b6a10
+            details:
+              ticketId: 5521
+              status: IN_REPAIR
+              pendingAction: BLOCK_ROOM
+              outboxId: 91002
+    InternalError:
+      description: 未预期错误。`code = INTERNAL_ERROR`（R-13：不得返回堆栈或 SQL）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  # ---------------------------------------------------------------------------
+  # 数据模型
+  # ---------------------------------------------------------------------------
   schemas:
-    # 统一错误结构（AGENTS.md R-13）
+    # ===== 枚举 =====
+    TicketStatus:
+      type: string
+      description: 工单状态（REQ-M3-008）。迁移规则见 info.description §1。
+      enum:
+        - REPORTED
+        - DISPATCHED
+        - IN_REPAIR
+        - COMPLETED
+        - ACCEPTED
+        - CANCELLED
+
+    FaultCategory:
+      type: string
+      description: 故障类别。用于派单时按类别匹配维修人员（REQ-M3-002）。
+      enum:
+        - AIR_CONDITIONER
+        - LIGHTING
+        - PROJECTOR
+        - NETWORK
+        - PLUMBING
+        - FURNITURE
+        - CLEANING
+        - OTHER
+
+    TimelineSource:
+      type: string
+      description: 状态变更的来源。
+      enum:
+        - USER
+        - SYSTEM
+
+    # ===== 请求体 =====
+    ReportTicketRequest:
+      type: object
+      additionalProperties: false
+      required: [roomId, category, description]
+      properties:
+        roomId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 故障所在教室 ID
+        seatId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 故障座位 ID，可选。为空表示整间教室的公共设施故障
+        category:
+          $ref: '#/components/schemas/FaultCategory'
+        description:
+          type: string
+          minLength: 5
+          maxLength: 2000
+          description: 故障描述
+        images:
+          type: array
+          maxItems: 3
+          description: 图片 URL 列表，最多 3 张（REQ-M3-001）
+          items:
+            type: string
+            format: uri
+        contactPhone:
+          type: string
+          pattern: '^1[3-9]\d{9}$'
+          description: 联系方式。不填则取当前用户档案中的手机号
+
+    DispatchRequest:
+      type: object
+      additionalProperties: false
+      required: [assigneeId]
+      properties:
+        assigneeId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 维修人员用户 ID
+        note:
+          type: string
+          maxLength: 500
+          description: 派单备注
+        reassign:
+          type: boolean
+          default: false
+          description: |
+            是否为改派。`false` 要求工单处于 `REPORTED`；
+            `true` 要求处于 `DISPATCHED`，只替换处理人并记日志，状态不变。
+
+    StartRepairRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          maxLength: 500
+          description: 接单备注（可选）
+
+    CompleteRepairRequest:
+      type: object
+      additionalProperties: false
+      required: [repairNote]
+      properties:
+        repairNote:
+          type: string
+          minLength: 5
+          maxLength: 2000
+          description: 维修说明，**必填**（REQ-M3-005）。缺失返回 `400 REPAIR_NOTE_REQUIRED`
+
+    AcceptRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          maxLength: 500
+
+    RejectAcceptanceRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 5
+          maxLength: 500
+          description: 退回原因，必填
+
+    CancelRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+
+    RatingRequest:
+      type: object
+      additionalProperties: false
+      required: [score]
+      properties:
+        score:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: 评分 1–5 星
+        comment:
+          type: string
+          maxLength: 500
+          description: 文字评价，可选
+
+    # ===== 出参 =====
+    TicketCreatedResponse:
+      type: object
+      required: [ticketId, ticketNo, status, roomId, category, createdAt, alreadyProcessed]
+      properties:
+        ticketId:
+          type: integer
+          format: int64
+        ticketNo:
+          type: string
+          description: 面向用户的工单编号，形如 `T20261020001`
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        roomId:
+          type: integer
+          format: int64
+        seatId:
+          type: integer
+          format: int64
+          nullable: true
+        category:
+          $ref: '#/components/schemas/FaultCategory'
+        createdAt:
+          type: string
+          format: date-time
+          description: ISO-8601 带时区，如 `2026-10-20T09:10:00+08:00`
+        alreadyProcessed:
+          type: boolean
+          description: 是否为幂等键重复提交（true 表示本次未产生新工单）
+
+    TicketStateChangeResponse:
+      type: object
+      required: [ticketId, ticketNo, status, occurredAt, alreadyProcessed]
+      properties:
+        ticketId:
+          type: integer
+          format: int64
+        ticketNo:
+          type: string
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        occurredAt:
+          type: string
+          format: date-time
+          description: 本次状态变更时间
+        downstream:
+          $ref: '#/components/schemas/DownstreamEffect'
+        alreadyProcessed:
+          type: boolean
+          description: 是否为幂等键重复提交
+
+    DownstreamEffect:
+      type: object
+      description: 本次迁移引发的跨模块副作用（M1 写回），无副作用时为 null。
+      nullable: true
+      properties:
+        action:
+          type: string
+          enum: [BLOCK_ROOM, RELEASE_ROOM, NONE]
+          description: 对 M1 的动作
+        applied:
+          type: boolean
+          description: 是否已成功应用
+        affectedSeatCount:
+          type: integer
+          description: 受影响座位数（来自 M1 响应）
+        stillBlockedSeats:
+          type: array
+          description: 释放后仍被其他来源阻断的座位 ID（全部释放时为空数组）
+          items:
+            type: integer
+            format: int64
+        idempotencyKey:
+          type: string
+          description: 写回 M1 所用的幂等键，形如 `M3_MAINTENANCE:5521:block`
+
+    TicketDetail:
+      type: object
+      required: [ticketId, ticketNo, status, roomId, category, description, reporterId, createdAt]
+      properties:
+        ticketId:
+          type: integer
+          format: int64
+        ticketNo:
+          type: string
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        roomId:
+          type: integer
+          format: int64
+        seatId:
+          type: integer
+          format: int64
+          nullable: true
+        category:
+          $ref: '#/components/schemas/FaultCategory'
+        description:
+          type: string
+        images:
+          type: array
+          items:
+            type: string
+            format: uri
+        reporterId:
+          type: integer
+          format: int64
+        reporterName:
+          type: string
+        contactPhone:
+          type: string
+          description: 已脱敏，形如 `138****0000`（R-07）
+        assigneeId:
+          type: integer
+          format: int64
+          nullable: true
+        assigneeName:
+          type: string
+          nullable: true
+        repairNote:
+          type: string
+          nullable: true
+        rating:
+          $ref: '#/components/schemas/Rating'
+        createdAt:
+          type: string
+          format: date-time
+        dispatchedAt:
+          type: string
+          format: date-time
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+        acceptedAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancelledAt:
+          type: string
+          format: date-time
+          nullable: true
+        roomBlockActive:
+          type: boolean
+          description: |
+            当前是否存在生效中的座位阻断。用于前端提示"该教室仍在维修下架中"，
+            也用于取消工单时判断是否需要调用 release（REQ-M3-007）。
+
+    TicketSummary:
+      type: object
+      required: [ticketId, ticketNo, status, roomId, category, createdAt]
+      properties:
+        ticketId:
+          type: integer
+          format: int64
+        ticketNo:
+          type: string
+        status:
+          $ref: '#/components/schemas/TicketStatus'
+        roomId:
+          type: integer
+          format: int64
+        seatId:
+          type: integer
+          format: int64
+          nullable: true
+        category:
+          $ref: '#/components/schemas/FaultCategory'
+        description:
+          type: string
+          description: 描述摘要（列表场景可截断）
+        assigneeName:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    TicketPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketSummary'
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+          format: int64
+          description: 满足筛选条件的总数
+
+    Rating:
+      type: object
+      required: [score, createdAt]
+      properties:
+        score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    RatingResponse:
+      type: object
+      required: [ticketId, rating, alreadyProcessed]
+      properties:
+        ticketId:
+          type: integer
+          format: int64
+        rating:
+          $ref: '#/components/schemas/Rating'
+        alreadyProcessed:
+          type: boolean
+
+    TicketTimeline:
+      type: object
+      required: [ticketId, ticketNo, currentStatus, records]
+      properties:
+        ticketId:
+          type: integer
+          format: int64
+        ticketNo:
+          type: string
+        currentStatus:
+          $ref: '#/components/schemas/TicketStatus'
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineRecord'
+
+    TimelineRecord:
+      type: object
+      required: [occurredAt, toStatus, action, source]
+      properties:
+        occurredAt:
+          type: string
+          format: date-time
+        fromStatus:
+          allOf:
+            - $ref: '#/components/schemas/TicketStatus'
+          nullable: true
+          description: 首次记录（创建）时为 null
+        toStatus:
+          $ref: '#/components/schemas/TicketStatus'
+        action:
+          type: string
+          enum: [REPORT, DISPATCH, REASSIGN, START, COMPLETE, ACCEPT, REJECT, CANCEL, ESCALATE]
+          description: 本次迁移对应的业务动作
+        source:
+          $ref: '#/components/schemas/TimelineSource'
+        operatorId:
+          type: integer
+          format: int64
+          nullable: true
+          description: 操作人 ID；`source=SYSTEM` 时为 null
+        operatorName:
+          type: string
+          nullable: true
+        note:
+          type: string
+          nullable: true
+
+    DownstreamSyncPendingResponse:
+      type: object
+      required: [code, message, details]
+      properties:
+        code:
+          type: string
+          enum: [DOWNSTREAM_SYNC_PENDING]
+        message:
+          type: string
+        traceId:
+          type: string
+        details:
+          type: object
+          properties:
+            ticketId:
+              type: integer
+              format: int64
+            status:
+              $ref: '#/components/schemas/TicketStatus'
+            pendingAction:
+              type: string
+              enum: [BLOCK_ROOM, RELEASE_ROOM]
+            outboxId:
+              type: integer
+              format: int64
+
+    # ===== 统一错误结构（AGENTS.md R-13） =====
     Error:
       type: object
       required: [code, message]
@@ -78,11 +1301,21 @@ components:
 
     ErrorCode:
       type: string
-      description: 本服务的错误码枚举
+      description: |
+        本服务的错误码枚举。新增必须写在这里，并同步 docs/02 §1.5（R-13）。
       enum:
+        # ---- 通用 ----
         - INVALID_ARGUMENT
         - UNAUTHENTICATED
         - FORBIDDEN_MISSING_PERMISSION
         - RESOURCE_NOT_FOUND
         - CONFLICT
+        - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+        - UPSTREAM_UNAVAILABLE
         - INTERNAL_ERROR
+        # ---- M3 专用 ----
+        - ILLEGAL_STATE_TRANSITION
+        - NOT_ASSIGNEE
+        - TICKET_ALREADY_RATED
+        - REPAIR_NOTE_REQUIRED
+        - DOWNSTREAM_SYNC_PENDING
