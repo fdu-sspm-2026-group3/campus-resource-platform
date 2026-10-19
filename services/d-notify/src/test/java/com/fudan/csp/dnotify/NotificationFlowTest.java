@@ -126,6 +126,39 @@ class NotificationFlowTest {
     }
 
     // --------------------------------------------------------------------------
+    // G3-08 / G3-09：模板变量校验（REQ-D-014）
+    // --------------------------------------------------------------------------
+    @Test
+    @DisplayName("REQ-D-014 模板变量缺失 → 400 且不发送半成品")
+    void req_d_014_missingTemplateVariableRejected() {
+        String bizKey = "m1:reservation:3003:remind-before";
+
+        Map<String, Object> body = Map.of(
+                "bizKey", bizKey,
+                "templateCode", TEMPLATE_CODE,
+                "channel", "LOG",
+                "recipients", List.of(Map.of("userId", 1024, "email", "z@fudan.edu.cn")),
+                // 模板要求 roomName / seatNo / timeFrom / timeTo，这里只给 roomName
+                "variables", Map.of("roomName", "3 号楼 201"));
+
+        ResponseEntity<Map> resp = post(body, bizKey);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(resp.getBody().get("code")).isEqualTo("TEMPLATE_VARIABLE_MISSING");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> details = (Map<String, Object>) resp.getBody().get("details");
+        assertThat(details).containsKey("missing");
+        assertThat((List<String>) details.get("missing"))
+                .containsExactlyInAnyOrder("seatNo", "timeFrom", "timeTo");
+
+        // 不得落库（不发半成品消息）
+        Integer rows = jdbc.queryForObject(
+                "SELECT count(*) FROM notify_message WHERE biz_key = ?", Integer.class, bizKey);
+        assertThat(rows).isZero();
+    }
+
+    // --------------------------------------------------------------------------
     // 工具
     // --------------------------------------------------------------------------
     private static Map<String, Object> requestFor(String bizKey, String seatNo) {
