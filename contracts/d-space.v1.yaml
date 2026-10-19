@@ -42,7 +42,15 @@ servers:
   - url: http://localhost:38085
     description: prod（端口段 3xxxx）
 
-tags: []
+tags:
+  - name: Rooms
+    description: 自习室主数据管理
+  - name: Seats
+    description: 座位主数据管理
+  - name: OpenWindows
+    description: 自习室开放时间查询
+  - name: Availability
+    description: 房间主数据级可用性管理
 
 # ==============================================================================
 # 接口定义（由 owner 填充）
@@ -55,10 +63,396 @@ tags: []
 #   - 成功响应（含示例）
 #   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
 # ==============================================================================
-paths: {}
+paths:
+  /rooms:
+    get:
+      tags:
+        - Rooms
+      summary: 查询自习室列表
+      description: |
+        查询自习室主数据，支持按所属院系和启用状态过滤。
+        关联需求：REQ-D-007、REQ-M1-001。
+      operationId: listRooms
+
+      parameters:
+        - name: departmentId
+          in: query
+          required: false
+          description: 所属院系ID
+          schema:
+            type: integer
+            format: int64
+
+        - name: active
+          in: query
+          required: false
+          description: 是否启用
+          schema:
+            type: boolean
+
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Room'
+
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          description: 未登录或身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - Rooms
+      summary: 创建自习室
+      description: |
+        登记新的自习室。
+        需要 SPACE_ADMIN 权限。
+        必须提供 Idempotency-Key。
+        关联需求：REQ-D-007。
+      operationId: createRoom
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          description: 写操作幂等键
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoomRequest'
+
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '400':
+          description: 参数校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 资源冲突或幂等键冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms/{roomId}:
+    parameters:
+      - name: roomId
+        in: path
+        required: true
+        description: 自习室唯一标识
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+
+    get:
+      tags:
+        - Rooms
+      summary: 查询自习室详情
+      description: |
+        根据房间ID查询自习室主数据信息。
+        需要登录用户身份。
+        关联需求：REQ-D-007。
+      operationId: getRoomById
+
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+
+        '400':
+          description: 房间ID格式或参数无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          description: 未登录或身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          description: 房间不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    put:
+      tags:
+        - Rooms
+      summary: 修改自习室
+      description: |
+        更新指定自习室的基础信息。
+        需要 SPACE_ADMIN 权限。
+        必须提供 Idempotency-Key。
+        房间可用性由独立接口维护。
+        关联需求：REQ-D-007。
+      operationId: updateRoom
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoomRequest'
+
+      responses:
+        '200':
+          description: 修改成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '400':
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 房间不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 幂等键或业务冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      tags:
+        - Rooms
+      summary: 注销自习室
+      description: |
+        注销指定自习室，使其不再出现在可预约列表中。
+        必须保留历史预约记录。
+        若仍存在在用座位，返回 ROOM_HAS_ACTIVE_SEATS。
+        需要 SPACE_ADMIN 权限。
+        必须提供 Idempotency-Key。
+        关联需求：REQ-D-007。
+      operationId: deleteRoom
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+
+      responses:
+        '204':
+          description: 注销成功，无响应体
+        '400':
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 房间不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            房间仍存在在用座位，错误码 ROOM_HAS_ACTIVE_SEATS；
+            或发生幂等键冲突。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+
 
 components:
   schemas:
+    CreateRoomRequest:
+      type: object
+      description: 创建自习室的请求数据
+      additionalProperties: false
+      required:
+        - name
+        - location
+        - departmentId
+        - capacity
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 自习室名称
+          example: 三号楼201自习室
+        location:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: 自习室位置
+          example: 三号楼2层
+        departmentId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 所属院系ID
+          example: 12
+        capacity:
+          type: integer
+          minimum: 1
+          description: 房间容量
+          example: 60
+
+    UpdateRoomRequest:
+      type: object
+      description: 修改自习室基础信息的请求数据
+      additionalProperties: false
+      required:
+        - name
+        - location
+        - departmentId
+        - capacity
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 自习室名称
+        location:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: 自习室位置
+        departmentId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 所属院系ID
+        capacity:
+          type: integer
+          minimum: 1
+          description: 房间容量
+
+    Room:
+      type: object
+      description: 自习室主数据信息
+      required:
+        - roomId
+        - name
+        - location
+        - departmentId
+        - capacity
+        - active
+      properties:
+        roomId:
+          type: integer
+          format: int64
+          description: 自习室唯一标识
+          example: 7
+        name:
+          type: string
+          description: 自习室名称
+          example: 三号楼201自习室
+        location:
+          type: string
+          description: 自习室位置
+          example: 三号楼2层
+        departmentId:
+          type: integer
+          format: int64
+          description: 所属院系ID
+          example: 12
+        capacity:
+          type: integer
+          minimum: 0
+          description: 房间容量
+          example: 60
+        active:
+          type: boolean
+          description: 房间主数据级启用状态
+          example: true
     # 统一错误结构（AGENTS.md R-13）
     Error:
       type: object
@@ -86,3 +480,6 @@ components:
         - RESOURCE_NOT_FOUND
         - CONFLICT
         - INTERNAL_ERROR
+        - SEAT_NO_DUPLICATED
+        - ROOM_HAS_ACTIVE_SEATS
+        - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
