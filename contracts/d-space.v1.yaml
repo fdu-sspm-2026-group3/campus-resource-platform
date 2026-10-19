@@ -13,7 +13,7 @@
 #
 #  契约的人读版本见 docs/02-跨模块接口契约.md（冲突时以本文件为准）。
 #
-#  当前状态：骨架（paths 为空）。内容由 owner 在对应提交块中填充，
+#  当前状态：G1-01 契约审查中，尚未冻结。
 #            见 docs/10-实施序列与提交剧本.md。
 # ==============================================================================
 
@@ -29,20 +29,42 @@ info:
     基础路径: /api/d/space/v1
     数据库: db_d_space_<env>
 
+    所有接口均需 JWT，使用缓存的 JWKS 公钥本地验签。
+    写操作另需 SPACE_ADMIN 权限，不通过比较角色名称授权。
+    所有写操作的 Idempotency-Key 必填：同键同请求返回首次结果，不重复产生副作用；
+    同键不同请求体返回 409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+    X-Caller-Service 在服务间调用时必填；终端用户直连可省略。
+    X-Request-Id 缺失时由服务端生成并回传。
+    错误响应中的 code 引用 ErrorCode：400=INVALID_ARGUMENT，401=UNAUTHENTICATED，
+    403=FORBIDDEN_MISSING_PERMISSION，404=RESOURCE_NOT_FOUND。
+    409 按操作返回 CONFLICT、SEAT_NO_DUPLICATED、ROOM_HAS_ACTIVE_SEATS
+    或 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY，具体见对应响应说明。
+
     错误码登记（R-13）：新增错误码必须写入下方 components.schemas.ErrorCode 的枚举，
     并同步更新 docs/02-跨模块接口契约.md §1.5。
   contact:
     name: G1 / P2
 
 servers:
-  - url: http://localhost:18085
+  - url: http://localhost:18085/api/d/space/v1
     description: dev（宿主机直连，端口段 1xxxx）
-  - url: http://localhost:28085
+  - url: http://localhost:28085/api/d/space/v1
     description: test（端口段 2xxxx）
-  - url: http://localhost:38085
+  - url: http://localhost:38085/api/d/space/v1
     description: prod（端口段 3xxxx）
 
-tags: []
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Rooms
+    description: 自习室主数据管理
+  - name: Seats
+    description: 座位主数据管理
+  - name: OpenWindows
+    description: 自习室开放时间查询
+  - name: Availability
+    description: 房间主数据级可用性管理
 
 # ==============================================================================
 # 接口定义（由 owner 填充）
@@ -55,17 +77,1119 @@ tags: []
 #   - 成功响应（含示例）
 #   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
 # ==============================================================================
-paths: {}
+paths:
+  /rooms:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CallerService'
+    get:
+      tags:
+        - Rooms
+      summary: 查询自习室列表
+      description: |
+        查询自习室主数据，支持按所属院系和启用状态过滤。
+        关联需求：REQ-D-007、REQ-M1-001。
+      operationId: listRooms
+
+      parameters:
+        - name: departmentId
+          in: query
+          required: false
+          description: 所属院系ID
+          schema:
+            type: integer
+            format: int64
+
+        - name: active
+          in: query
+          required: false
+          description: 是否启用
+          schema:
+            type: boolean
+
+      responses:
+        '200':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 查询成功
+          content:
+            application/json:
+              example: [{roomId: 7, name: 三号楼201自习室, location: 三号楼2层, departmentId: 12, capacity: 60, active: true}]
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Room'
+
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 未登录或身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      tags:
+        - Rooms
+      summary: 创建自习室
+      description: |
+        登记新的自习室。
+        需要 SPACE_ADMIN 权限。
+        必须提供 Idempotency-Key。
+        关联需求：REQ-D-007。
+      operationId: createRoom
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          description: 写操作幂等键
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoomRequest'
+
+      responses:
+        '201':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 创建成功
+          content:
+            application/json:
+              example: {roomId: 7, name: 三号楼201自习室, location: 三号楼2层, departmentId: 12, capacity: 60, active: true}
+              schema:
+                $ref: '#/components/schemas/Room'
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 参数校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 资源冲突或幂等键冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms/{roomId}/seats:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CallerService'
+    get:
+      tags:
+        - Seats
+      summary: 查询指定自习室的座位列表
+      description: |
+        查询指定自习室的座位主数据。
+        支持按插座类型和启用状态筛选。
+        需要登录用户身份。
+        本接口不负责判断座位是否已被预约。
+        关联需求：REQ-D-008、REQ-D-009、REQ-M1-002。
+      operationId: listRoomSeats
+
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          description: 自习室ID
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+
+        - name: powerSocketType
+          in: query
+          required: false
+          description: 插座类型筛选
+          schema:
+            $ref: '#/components/schemas/PowerSocketType'
+
+        - name: active
+          in: query
+          required: false
+          description: 座位是否启用
+          schema:
+            type: boolean
+
+      responses:
+        '200':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 查询成功
+          content:
+            application/json:
+              example: [{seatId: 10231, roomId: 7, seatNo: A-101-03, powerSocketType: FIXED, active: true}]
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Seat'
+
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 指定自习室不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /seats/{seatId}:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CallerService'
+      - name: seatId
+        in: path
+        required: true
+        description: 座位唯一标识
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+
+    get:
+      tags:
+        - Seats
+      summary: 查询座位详情
+      description: |
+        根据座位ID查询座位主数据信息。
+        需要登录用户身份。
+        关联需求：REQ-D-008、REQ-D-009。
+      operationId: getSeatById
+
+      responses:
+        '200':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 查询成功
+          content:
+            application/json:
+              example: {seatId: 10231, roomId: 7, seatNo: A-101-03, powerSocketType: FIXED, active: true}
+              schema:
+                $ref: '#/components/schemas/Seat'
+
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 座位ID无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 座位不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    put:
+      tags:
+        - Seats
+      summary: 修改座位主数据
+      description: |
+        修改座位编号、插座类型及启用状态。
+        同一房间内座位编号必须唯一。
+        需要 SPACE_ADMIN 权限与 Idempotency-Key。
+        关联需求：REQ-D-008、REQ-D-009。
+      operationId: updateSeat
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSeatRequest'
+
+      responses:
+        '200':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 修改成功
+          content:
+            application/json:
+              example: {seatId: 10231, roomId: 7, seatNo: A-101-03, powerSocketType: FIXED, active: true}
+              schema:
+                $ref: '#/components/schemas/Seat'
+
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '403':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 座位不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '409':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: |
+            座位编号重复：SEAT_NO_DUPLICATED。
+            或发生幂等键冲突。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms/{roomId}/seats:batch:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CallerService'
+    post:
+      tags:
+        - Seats
+      summary: 批量登记座位
+      description: |
+        为指定自习室批量登记座位。
+        同一房间内的座位编号不得重复。
+        重复编号返回 SEAT_NO_DUPLICATED。
+        需要 SPACE_ADMIN 权限与 Idempotency-Key。
+        关联需求：REQ-D-008、REQ-D-009。
+      operationId: batchCreateSeats
+
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - seats
+              properties:
+                seats:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: '#/components/schemas/CreateSeatItem'
+
+      responses:
+        '201':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 批量登记成功
+          content:
+            application/json:
+              example: [{seatId: 10231, roomId: 7, seatNo: A-101-03, powerSocketType: FIXED, active: true}]
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Seat'
+
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '403':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 自习室不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '409':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: |
+            座位编号重复：SEAT_NO_DUPLICATED。
+            幂等键冲突：
+            IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms/{roomId}:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CallerService'
+      - name: roomId
+        in: path
+        required: true
+        description: 自习室唯一标识
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+
+    get:
+      tags:
+        - Rooms
+      summary: 查询自习室详情
+      description: |
+        根据房间ID查询自习室主数据信息。
+        需要登录用户身份。
+        关联需求：REQ-D-007。
+      operationId: getRoomById
+
+      responses:
+        '200':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 查询成功
+          content:
+            application/json:
+              example: {roomId: 7, name: 三号楼201自习室, location: 三号楼2层, departmentId: 12, capacity: 60, active: true}
+              schema:
+                $ref: '#/components/schemas/Room'
+
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 房间ID格式或参数无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 未登录或身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 房间不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    put:
+      tags:
+        - Rooms
+      summary: 修改自习室
+      description: |
+        更新指定自习室的基础信息。
+        需要 SPACE_ADMIN 权限。
+        必须提供 Idempotency-Key。
+        房间可用性由独立接口维护。
+        关联需求：REQ-D-007。
+      operationId: updateRoom
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoomRequest'
+
+      responses:
+        '200':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 修改成功
+          content:
+            application/json:
+              example: {roomId: 7, name: 三号楼201自习室, location: 三号楼2层, departmentId: 12, capacity: 60, active: true}
+              schema:
+                $ref: '#/components/schemas/Room'
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 房间不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 幂等键或业务冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      tags:
+        - Rooms
+      summary: 注销自习室
+      description: |
+        注销指定自习室，使其不再出现在可预约列表中。
+        必须保留历史预约记录。
+        若仍存在在用座位，返回 ROOM_HAS_ACTIVE_SEATS。
+        需要 SPACE_ADMIN 权限。
+        必须提供 Idempotency-Key。
+        关联需求：REQ-D-007。
+      operationId: deleteRoom
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+
+      responses:
+        '204':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 注销成功，无响应体
+        '400':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 房间不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: |
+            房间仍存在在用座位，错误码 ROOM_HAS_ACTIVE_SEATS；
+            或发生幂等键冲突。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms/{roomId}/open-windows:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CallerService'
+    get:
+      tags: [OpenWindows]
+      summary: 查询指定日期的教室开放时段
+      operationId: getRoomOpenWindows
+      description: |
+        关联需求：REQ-D-010。登录用户按教室和日期查询开放时段，考虑节假日例外。
+        M1 必须调用本接口获取开放时间，不得复制开放时间规则。
+        本接口不计算座位预约冲突或 M2/M3 教室级阻断。
+        日期和时段采用 Asia/Shanghai 时区，时段为左闭右开 [from, to)。
+        指定日期例外完整覆盖当天的周规则；无例外时按周规则解析。
+        关闭日返回 available=false、windows=[]；无例外时 exceptionReason=null。
+        available 仅表示当天是否存在开放时段，不叠加 Room.active。
+        M1 必须另外检查 Room.active；管理员停用不改写开放时间规则。
+        跨午夜的开放时段按日期拆分，前一天以 24:00 结束，后一天从 00:00 开始。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: date
+          in: query
+          required: true
+          description: 查询日期
+          schema:
+            type: string
+            format: date
+          example: '2026-10-20'
+      responses:
+        '200':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 查询成功；日期没有开放时段属于正常查询结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomOpenWindows'
+              example:
+                roomId: 7
+                date: '2026-10-20'
+                available: true
+                windows:
+                  - {from: '08:00', to: '12:00'}
+                  - {from: '13:30', to: '22:00'}
+                exceptionReason: null
+        '400':
+          $ref: '#/components/responses/InvalidArgument'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/RoomNotFound'
+
+  /rooms/{roomId}/availability:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CallerService'
+    put:
+      tags: [Availability]
+      summary: 维护教室主数据级可用性
+      operationId: updateRoomAvailability
+      description: |
+        关联需求：REQ-D-011。需要 SPACE_ADMIN 权限。
+        仅维护管理员控制的主数据级可用性，与 M1 预约状态及 M3 维修阻断分别追溯。
+        恢复主数据可用性不释放 M1 中的 M2/M3 阻断，也不代表座位一定可预约。
+        同一 Idempotency-Key 和相同请求重复提交返回首次结果，不产生第二条副作用。
+        同一键但请求体不同返回 409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+        请求中的 active 直接维护 Room.active，修改立即生效，直到管理员再次修改。
+        本接口不接受定时生效或自动恢复时间，不修改教室注销状态。
+        操作者从已认证身份取得，不接受调用方指定操作者。
+        通过 D-identity 审计记录操作者、教室、原因、修改前后值及操作时间。
+        审计异步上报，失败进入本地待发队列重试，不阻断业务主流程。
+        幂等重放不得产生第二次状态修改或第二条审计事件。
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RoomId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 写操作幂等键
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoomAvailabilityRequest'
+            example:
+              active: false
+              reason: 考试期间暂停开放
+      responses:
+        '200':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 更新成功，返回更新后的教室主数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+              example:
+                roomId: 7
+                name: 三号楼201自习室
+                location: 三号楼2层
+                departmentId: 12
+                capacity: 60
+                active: false
+        '400':
+          $ref: '#/components/responses/InvalidArgument'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 缺少 SPACE_ADMIN 权限，错误码 FORBIDDEN_MISSING_PERMISSION
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/RoomNotFound'
+        '409':
+          headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
+          description: 同一幂等键的请求体不同，错误码 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 使用 JWT 认证；SPACE_ADMIN 权限由服务端另行校验
+  headers:
+    RequestId:
+      description: 回传请求追踪 ID；请求未提供时由服务端生成
+      schema: {type: string, format: uuid}
+    ServiceVersion:
+      description: 被调方服务名称及版本，例如 d-space/1.0.0
+      schema: {type: string}
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: 追踪 ID；省略时由服务端生成并在响应中回传
+      schema: {type: string, format: uuid}
+    CallerService:
+      name: X-Caller-Service
+      in: header
+      required: false
+      description: 服务间调用必须填写调用方服务名；终端用户直连可省略
+      schema: {type: string, minLength: 1}
+    RoomId:
+      name: roomId
+      in: path
+      required: true
+      description: 教室唯一标识
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+  responses:
+    InvalidArgument:
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+        X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}
+      description: 请求参数错误，错误码 INVALID_ARGUMENT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthenticated:
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+        X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}
+      description: 未登录或 JWT 无效，错误码 UNAUTHENTICATED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RoomNotFound:
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+        X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}
+      description: 教室不存在，错误码 RESOURCE_NOT_FOUND
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
+    RoomOpenWindows:
+      type: object
+      description: |
+        按 Asia/Shanghai 日期解析的开放时段，不包含预约冲突、维修阻断和主数据停用判定。
+        available=true 当且仅当 windows 非空；available=false 时 windows 必须为空。
+        时段按起始时间升序返回，互不重叠。
+      required: [roomId, date, available, windows, exceptionReason]
+      allOf:
+        - if:
+            properties:
+              available:
+                const: true
+          then:
+            properties:
+              windows:
+                minItems: 1
+          else:
+            properties:
+              windows:
+                maxItems: 0
+      properties:
+        roomId:
+          type: integer
+          format: int64
+          minimum: 1
+        date:
+          type: string
+          format: date
+        available:
+          type: boolean
+        windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpenWindow'
+        exceptionReason:
+          type: [string, 'null']
+          description: 节假日例外原因；无例外时为 null
+    OpenWindow:
+      type: object
+      required: [from, to]
+      description: |
+        Asia/Shanghai 的日内时段 [from, to)，from 必须早于 to。
+        to=24:00 表示该日期结束；跨日时段拆分为不同日期的时段。
+        from 不接受 24:00，避免产生零长度时段。
+      properties:
+        from:
+          type: string
+          pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'
+          example: '08:00'
+        to:
+          type: string
+          pattern: '^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00)$'
+          example: '12:00'
+    UpdateRoomAvailabilityRequest:
+      type: object
+      description: 立即设置 Room.active；原因用于审计追溯
+      additionalProperties: false
+      required: [active, reason]
+      properties:
+        active:
+          type: boolean
+          description: 管理员控制的主数据级开关，不代表 M1 最终可预约性
+        reason:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: 修改原因，至少包含一个非空白字符
+    WeeklyOpenWindows:
+      type: array
+      description: 按 Asia/Shanghai 周历配置；同一 dayOfWeek 不得重复，未配置的星期无开放时段
+      items:
+        type: object
+        required: [dayOfWeek, windows]
+        properties:
+          dayOfWeek: {type: integer, minimum: 1, maximum: 7, description: 1 为周一，7 为周日}
+          windows:
+            type: array
+            description: 升序且互不重叠的日内时段；空数组表示当天关闭
+            items: {$ref: '#/components/schemas/OpenWindow'}
+    OpenWindowExceptions:
+      type: array
+      description: 日期例外完整覆盖该日周规则，同一 date 不得重复；更新时数组完整替换
+      items:
+        type: object
+        required: [date, windows, reason]
+        properties:
+          date: {type: string, format: date}
+          windows:
+            type: array
+            description: 升序且互不重叠；空数组表示例外关闭
+            items: {$ref: '#/components/schemas/OpenWindow'}
+          reason: {type: string, minLength: 1, pattern: '\S', description: 对应查询响应中的 exceptionReason}
+    CreateRoomRequest:
+      type: object
+      description: 创建自习室；未提供开放规则时不配置开放时段和日期例外
+      additionalProperties: false
+      required:
+        - name
+        - location
+        - departmentId
+        - capacity
+      properties:
+        weeklyOpenWindows:
+          $ref: '#/components/schemas/WeeklyOpenWindows'
+        openWindowExceptions:
+          $ref: '#/components/schemas/OpenWindowExceptions'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 自习室名称
+          example: 三号楼201自习室
+        location:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: 自习室位置
+          example: 三号楼2层
+        departmentId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 所属院系ID
+          example: 12
+        capacity:
+          type: integer
+          minimum: 1
+          description: 房间容量
+          example: 60
+
+    UpdateRoomRequest:
+      type: object
+      description: 修改基础信息；开放规则数组省略时保留原值，提供时完整替换，空数组表示清空
+      additionalProperties: false
+      required:
+        - name
+        - location
+        - departmentId
+        - capacity
+      properties:
+        weeklyOpenWindows:
+          $ref: '#/components/schemas/WeeklyOpenWindows'
+        openWindowExceptions:
+          $ref: '#/components/schemas/OpenWindowExceptions'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: 自习室名称
+        location:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: 自习室位置
+        departmentId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 所属院系ID
+        capacity:
+          type: integer
+          minimum: 1
+          description: 房间容量
+    PowerSocketType:
+      type: string
+      description: |
+        座位插座类型：
+        FIXED 表示固定插座；
+        RAIL 表示轨道插座；
+        NONE 表示无插座。
+      enum:
+        - FIXED
+        - RAIL
+        - NONE
+    CreateSeatItem:
+      type: object
+      description: 批量登记中的单个座位
+      additionalProperties: false
+      required:
+        - seatNo
+        - powerSocketType
+      properties:
+        seatNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 座位编号，同一自习室内唯一
+          example: A-101-03
+        powerSocketType:
+          $ref: '#/components/schemas/PowerSocketType'
+    UpdateSeatRequest:
+      type: object
+      description: 修改座位主数据的请求
+      additionalProperties: false
+      required:
+        - seatNo
+        - powerSocketType
+        - active
+      properties:
+        seatNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 修改后的座位编号
+        powerSocketType:
+          $ref: '#/components/schemas/PowerSocketType'
+        active:
+          type: boolean
+          description: 是否启用该座位
+
+    Seat:
+      type: object
+      description: 座位主数据信息
+      required:
+        - seatId
+        - roomId
+        - seatNo
+        - powerSocketType
+        - active
+      properties:
+        seatId:
+          type: integer
+          format: int64
+          description: 座位唯一标识
+          example: 10231
+        roomId:
+          type: integer
+          format: int64
+          description: 所属房间ID
+          example: 7
+        seatNo:
+          type: string
+          description: 座位编号，在同一房间内必须唯一
+          example: A-101-03
+        powerSocketType:
+          $ref: '#/components/schemas/PowerSocketType'
+        active:
+          type: boolean
+          description: 座位主数据级启用状态
+          example: true
+
+    Room:
+      type: object
+      description: 自习室主数据信息
+      required:
+        - roomId
+        - name
+        - location
+        - departmentId
+        - capacity
+        - active
+      properties:
+        roomId:
+          type: integer
+          format: int64
+          description: 自习室唯一标识
+          example: 7
+        name:
+          type: string
+          description: 自习室名称
+          example: 三号楼201自习室
+        location:
+          type: string
+          description: 自习室位置
+          example: 三号楼2层
+        departmentId:
+          type: integer
+          format: int64
+          description: 所属院系ID
+          example: 12
+        capacity:
+          type: integer
+          minimum: 0
+          description: 房间容量
+          example: 60
+        active:
+          type: boolean
+          description: 房间主数据级启用状态
+          example: true
     # 统一错误结构（AGENTS.md R-13）
     Error:
       type: object
       required: [code, message]
       properties:
         code:
-          type: string
+          $ref: '#/components/schemas/ErrorCode'
           description: 大写下划线枚举，必须在本文件登记
         message:
           type: string
@@ -86,3 +1210,6 @@ components:
         - RESOURCE_NOT_FOUND
         - CONFLICT
         - INTERNAL_ERROR
+        - SEAT_NO_DUPLICATED
+        - ROOM_HAS_ACTIVE_SEATS
+        - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
