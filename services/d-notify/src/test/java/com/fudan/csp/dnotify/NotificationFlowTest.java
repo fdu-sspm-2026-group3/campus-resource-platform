@@ -74,16 +74,7 @@ class NotificationFlowTest {
     void req_d_012_logChannelSendsMessageImmediately() {
         String bizKey = "m1:reservation:1001:remind-before";
 
-        Map<String, Object> body = Map.of(
-                "bizKey", bizKey,
-                "templateCode", TEMPLATE_CODE,
-                "channel", "LOG",
-                "recipients", List.of(Map.of("userId", 1024, "email", "z@fudan.edu.cn")),
-                "variables", Map.of(
-                        "roomName", "3 号楼 201",
-                        "seatNo", "A-101-03",
-                        "timeFrom", "14:00",
-                        "timeTo", "16:00"));
+        Map<String, Object> body = requestFor(bizKey, "A-101-03");
 
         ResponseEntity<Map> resp = post(body, bizKey);
 
@@ -98,8 +89,58 @@ class NotificationFlowTest {
     }
 
     // --------------------------------------------------------------------------
+    // G3-05 / G3-06：业务幂等（REQ-D-012）
+    // --------------------------------------------------------------------------
+    @Test
+    @DisplayName("REQ-D-012 同一 bizKey 重复提交只发送一次")
+    void req_d_012_sameBizKeySendsOnlyOnce() {
+        String bizKey = "m1:reservation:2002:remind-before";
+        Map<String, Object> body = requestFor(bizKey, "A-101-03");
+
+        ResponseEntity<Map> first = post(body, bizKey);
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+
+        ResponseEntity<Map> second = post(body, bizKey);
+        assertThat(second.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(second.getBody().get("messageId"))
+                .isEqualTo(first.getBody().get("messageId"));
+
+        Integer rows = jdbc.queryForObject(
+                "SELECT count(*) FROM notify_message WHERE biz_key = ?", Integer.class, bizKey);
+        assertThat(rows).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("REQ-D-012 同一 bizKey 但请求体不同 → 409")
+    void req_d_012_sameBizKeyDifferentBodyRejected() {
+        String bizKey = "m1:reservation:2003:remind-before";
+
+        assertThat(post(requestFor(bizKey, "A-101-03"), bizKey).getStatusCode())
+                .isEqualTo(HttpStatus.ACCEPTED);
+
+        ResponseEntity<Map> conflict = post(requestFor(bizKey, "B-202-07"), bizKey);
+
+        assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(conflict.getBody().get("code"))
+                .isEqualTo("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY");
+    }
+
+    // --------------------------------------------------------------------------
     // 工具
     // --------------------------------------------------------------------------
+    private static Map<String, Object> requestFor(String bizKey, String seatNo) {
+        return Map.of(
+                "bizKey", bizKey,
+                "templateCode", TEMPLATE_CODE,
+                "channel", "LOG",
+                "recipients", List.of(Map.of("userId", 1024, "email", "z@fudan.edu.cn")),
+                "variables", Map.of(
+                        "roomName", "3 号楼 201",
+                        "seatNo", seatNo,
+                        "timeFrom", "14:00",
+                        "timeTo", "16:00"));
+    }
+
     private ResponseEntity<Map> post(Map<String, Object> body, String idempotencyKey) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
