@@ -1,0 +1,111 @@
+package com.fudan.csp.dnotify;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * 通知发送链路测试（G3-03 起）。
+ *
+ * <p>设计要点：本测试**只通过 HTTP 接口**驱动，不直接引用 Service / Repository，
+ * 因此可以在实现代码尚未编写时先编译通过、运行时因接口不存在而失败（A-RED）。</p>
+ *
+ * <p>硬性约定：</p>
+ * <ul>
+ *   <li>Testcontainers 起真实 PostgreSQL，禁止 H2（AGENTS.md R-18）</li>
+ *   <li>测试方法名含需求编号 <code>req_d_nnn_*</code>（AGENTS.md R-19）</li>
+ *   <li>模板通过 JDBC 直接插入，使本测试不依赖模板管理接口（G3-08/09）</li>
+ * </ul>
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Testcontainers
+class NotificationFlowTest {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    private static final String TEMPLATE_CODE = "SEAT_REMIND_BEFORE";
+
+    @Autowired
+    private TestRestTemplate rest;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    void seedTemplate() {
+        jdbc.update("""
+            INSERT INTO notify_template (code, name, subject, body, variables)
+            VALUES (?, ?, ?, ?, CAST(? AS jsonb))
+            ON CONFLICT (code) DO NOTHING
+            """,
+            TEMPLATE_CODE,
+            "自习座位开始前提醒",
+            "提醒：${roomName} ${timeFrom} 开始",
+            "您的座位 ${seatNo} 将于 ${timeFrom} 开始使用，请在 ${timeTo} 前完成使用。",
+            "[\"roomName\",\"seatNo\",\"timeFrom\",\"timeTo\"]");
+    }
+
+    // --------------------------------------------------------------------------
+    // G3-03 / G3-04：LOG 渠道立即发送（REQ-D-012）
+    // --------------------------------------------------------------------------
+    @Test
+    @DisplayName("REQ-D-012 LOG 渠道立即发送：202 且 status=SENT")
+    void req_d_012_logChannelSendsMessageImmediately() {
+        String bizKey = "m1:reservation:1001:remind-before";
+
+        Map<String, Object> body = Map.of(
+                "bizKey", bizKey,
+                "templateCode", TEMPLATE_CODE,
+                "channel", "LOG",
+                "recipients", List.of(Map.of("userId", 1024, "email", "z@fudan.edu.cn")),
+                "variables", Map.of(
+                        "roomName", "3 号楼 201",
+                        "seatNo", "A-101-03",
+                        "timeFrom", "14:00",
+                        "timeTo", "16:00"));
+
+        ResponseEntity<Map> resp = post(body, bizKey);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(resp.getBody()).isNotNull();
+        assertThat(resp.getBody().get("status")).isEqualTo("SENT");
+        assertThat(resp.getBody().get("channel")).isEqualTo("LOG");
+        assertThat((String) resp.getBody().get("messageId")).startsWith("ntf_");
+        assertThat((String) resp.getBody().get("body"))
+                .contains("A-101-03")
+                .doesNotContain("${");
+    }
+
+    // --------------------------------------------------------------------------
+    // 工具
+    // --------------------------------------------------------------------------
+    private ResponseEntity<Map> post(Map<String, Object> body, String idempotencyKey) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Idempotency-Key", idempotencyKey);
+        headers.set("X-Caller-Service", "m1-seat");
+        return rest.exchange("/api/d/notify/v1/messages", HttpMethod.POST,
+                new HttpEntity<>(body, headers), Map.class);
+    }
+}
