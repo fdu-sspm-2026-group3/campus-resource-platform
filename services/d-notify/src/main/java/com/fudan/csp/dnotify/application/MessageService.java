@@ -59,7 +59,19 @@ public class MessageService {
     }
 
     @Transactional
-    public MessageView create(CreateMessageCommand cmd) {
+    public CreateResult create(CreateMessageCommand cmd) {
+        String fingerprint = fingerprint(cmd);
+
+        // ---- 幂等：同一 bizKey 只处理一次（REQ-D-012 / R-12）------------------
+        var existing = messages.findByBizKey(cmd.bizKey());
+        if (existing.isPresent()) {
+            NotifyMessageEntity prev = existing.get();
+            if (!prev.getRequestFingerprint().equals(fingerprint)) {
+                throw NotifyException.idempotencyConflict(cmd.bizKey());
+            }
+            return new CreateResult(toView(prev), true);
+        }
+
         var template = templates.findByCode(cmd.templateCode())
                 .orElseThrow(() -> NotifyException.templateNotFound(cmd.templateCode()));
 
@@ -104,7 +116,7 @@ public class MessageService {
         }
 
         messages.save(entity);
-        return toView(entity);
+        return new CreateResult(toView(entity), false);
     }
 
     // --------------------------------------------------------------------------
@@ -134,12 +146,26 @@ public class MessageService {
 
     /**
      * 请求体指纹：用于判定「同一幂等键是否被用于不同请求体」（R-12 / G3-05）。
+     *
+     * <p><b>必须稳定</b>：收件人按 userId 排序、变量按 key 排序后再拼接，
+     * 否则 {@code Map.of} 的迭代顺序差异会让同一请求算出不同指纹，
+     * 误判成"同键不同体"。</p>
      */
     private static String fingerprint(CreateMessageCommand cmd) {
+        String recipients = cmd.recipients().stream()
+                .sorted(java.util.Comparator.comparing(r -> r.userId() == null ? 0L : r.userId()))
+                .map(r -> r.userId() + ":" + r.email() + ":" + r.wechatOpenId())
+                .collect(java.util.stream.Collectors.joining(","));
+
+        String vars = cmd.variables().entrySet().stream()
+                .sorted(java.util.Map.Entry.comparingByKey())
+                .map(e -> e.getKey() + "=" + e.getValue())
+                .collect(java.util.stream.Collectors.joining("&"));
+
         String raw = cmd.templateCode()
                 + "|" + (cmd.channel() == null ? "AUTO" : cmd.channel().name())
-                + "|" + cmd.recipients()
-                + "|" + cmd.variables();
+                + "|" + recipients
+                + "|" + vars;
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(raw.getBytes(StandardCharsets.UTF_8));

@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.fudan.csp.dnotify.api.dto.CreateMessageRequest;
 import com.fudan.csp.dnotify.api.dto.MessagePageResponse;
 import com.fudan.csp.dnotify.api.dto.MessageResponse;
+import com.fudan.csp.dnotify.application.CreateResult;
 import com.fudan.csp.dnotify.application.MessageService;
 import com.fudan.csp.dnotify.application.MessageView;
 
@@ -43,6 +44,8 @@ public class MessageController {
      *
      * <p>{@code Idempotency-Key} 必填，由 {@code @RequestHeader} 强制；
      * 缺失时由 {@link GlobalExceptionHandler} 转为 400。</p>
+     *
+     * <p>返回码区分幂等命中：新建 → 202，命中已有 bizKey → 200（契约约定）。</p>
      */
     @PostMapping("/messages")
     public ResponseEntity<MessageResponse> create(
@@ -50,8 +53,9 @@ public class MessageController {
             @RequestHeader(value = "X-Caller-Service", required = false) String callerService,
             @Valid @RequestBody CreateMessageRequest request) {
 
-        MessageView view = service.create(request.toCommand());
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(MessageResponse.from(view));
+        CreateResult result = service.create(request.toCommand());
+        HttpStatus status = result.idempotentHit() ? HttpStatus.OK : HttpStatus.ACCEPTED;
+        return ResponseEntity.status(status).body(MessageResponse.from(result.view()));
     }
 
     /** 查询单条（REQ-D-016）。 */
