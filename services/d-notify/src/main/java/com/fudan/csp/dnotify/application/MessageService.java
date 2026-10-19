@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -23,6 +24,7 @@ import com.fudan.csp.dnotify.domain.NotificationChannel.DeliveryTarget;
 import com.fudan.csp.dnotify.domain.NotifyException;
 import com.fudan.csp.dnotify.infrastructure.NotifyMessageEntity;
 import com.fudan.csp.dnotify.infrastructure.NotifyMessageRepository;
+import com.fudan.csp.dnotify.infrastructure.NotifyTemplateEntity;
 import com.fudan.csp.dnotify.infrastructure.NotifyTemplateRepository;
 import com.fudan.csp.dnotify.infrastructure.channel.ChannelRouter;
 
@@ -74,6 +76,9 @@ public class MessageService {
 
         var template = templates.findByCode(cmd.templateCode())
                 .orElseThrow(() -> NotifyException.templateNotFound(cmd.templateCode()));
+
+        // ---- 模板变量校验：缺失即拒绝，绝不发送半成品（REQ-D-014）--------------
+        validateVariables(template, cmd.variables());
 
         String subject = renderer.render(template.getSubject(), cmd.variables());
         String body = renderer.render(template.getBody(), cmd.variables());
@@ -139,6 +144,26 @@ public class MessageService {
     }
 
     // --------------------------------------------------------------------------
+
+    /**
+     * 校验模板声明的变量是否全部提供（REQ-D-014）。
+     *
+     * <p>空字符串也视为缺失：调用方传 {@code ""} 与不传等价，
+     * 都会产出「您的座位 将于 开始」这类半成品。</p>
+     */
+    private static void validateVariables(NotifyTemplateEntity template, Map<String, String> provided) {
+        List<String> required = template.getVariables() == null ? List.of() : template.getVariables();
+        List<String> missing = required.stream()
+                .filter(v -> provided == null
+                        || provided.get(v) == null
+                        || provided.get(v).isBlank())
+                .toList();
+        if (!missing.isEmpty()) {
+            throw new NotifyException(ErrorCode.TEMPLATE_VARIABLE_MISSING, 400,
+                    "模板变量缺失：" + String.join("、", missing),
+                    Map.of("missing", missing, "templateCode", template.getCode()));
+        }
+    }
 
     private static String newMessageId() {
         return "ntf_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);

@@ -9,9 +9,9 @@ import org.springframework.stereotype.Component;
 /**
  * 模板渲染：把 {@code ${var}} 占位替换为变量值。
  *
- * <p><b>当前行为（G3-04）</b>：变量缺失时替换为空字符串。
- * 这是<b>故意留下的缺陷</b>——G3-08 的测试会断言"缺失变量应拒绝发送"，
- * 此时变红；G3-09 加入校验后变绿。这样"测试先行"有真实证据。</p>
+ * <p><b>变量校验不在这里</b>：由 {@code MessageService.validateVariables} 在渲染前完成
+ * （缺失即抛 {@code TEMPLATE_VARIABLE_MISSING}，REQ-D-014）。本类的空串兜底只用于
+ * 防御性编程，正常路径不会走到。</p>
  */
 @Component
 public class TemplateRenderer {
@@ -27,7 +27,7 @@ public class TemplateRenderer {
         while (m.find()) {
             String key = m.group(1);
             String value = variables == null ? null : variables.get(key);
-            // TODO(G3-09): 改为缺失即抛 TEMPLATE_VARIABLE_MISSING
+            // 兜底：正常路径已被 validateVariables 拦截，这里只是防止 NPE
             m.appendReplacement(sb, Matcher.quoteReplacement(value == null ? "" : value));
         }
         m.appendTail(sb);
