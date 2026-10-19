@@ -92,6 +92,8 @@ public class MessageService {
         }
 
         Instant now = clock.instant();
+        boolean scheduled = cmd.scheduledAt() != null && cmd.scheduledAt().isAfter(now);
+
         NotifyMessageEntity entity = new NotifyMessageEntity();
         entity.setMessageId(newMessageId());
         entity.setBizKey(cmd.bizKey());
@@ -101,14 +103,22 @@ public class MessageService {
         entity.setVariables(cmd.variables());
         entity.setSubjectRendered(subject);
         entity.setBodyRendered(body);
-        entity.setRequestFingerprint(fingerprint(cmd));
-        entity.setAttemptCount(1);
+        entity.setRequestFingerprint(fingerprint);
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);
 
-        // TODO(G3-10): 按 scheduledAt 判断是否 SCHEDULED；当前一律立即发送
+        if (scheduled) {
+            // 定时：只落库，由 ScheduledDispatcher 到期投递（REQ-D-015）
+            entity.setStatus(MessageStatus.SCHEDULED);
+            entity.setScheduledAt(cmd.scheduledAt());
+            entity.setAttemptCount(0);
+            messages.save(entity);
+            return new CreateResult(toView(entity), false);
+        }
+
         entity.setStatus(MessageStatus.SENT);
         entity.setSentAt(now);
+        entity.setAttemptCount(1);
 
         List<String> addresses = cmd.recipients().stream().map(r -> r.address()).toList();
         NotificationChannel.DeliveryResult result =
@@ -133,6 +143,27 @@ public class MessageService {
         return messages.findByMessageId(messageId)
                 .map(MessageService::toView)
                 .orElseThrow(() -> NotifyException.messageNotFound(messageId));
+    }
+
+    /**
+     * 取消尚未发送的定时通知（REQ-D-015）。
+     *
+     * <p>只允许 {@code SCHEDULED} → {@code CANCELLED}；已发送或已取消的一律 409，
+     * 避免调用方误以为"撤回了"而实际已经发出。</p>
+     */
+    @Transactional
+    public MessageView cancel(String messageId) {
+        NotifyMessageEntity entity = messages.findByMessageId(messageId)
+                .orElseThrow(() -> NotifyException.messageNotFound(messageId));
+
+        if (entity.getStatus() != MessageStatus.SCHEDULED) {
+            throw NotifyException.notCancellable(messageId, entity.getStatus().name());
+        }
+
+        entity.setStatus(MessageStatus.CANCELLED);
+        entity.setUpdatedAt(clock.instant());
+        messages.save(entity);
+        return toView(entity);
     }
 
     @Transactional(readOnly = true)

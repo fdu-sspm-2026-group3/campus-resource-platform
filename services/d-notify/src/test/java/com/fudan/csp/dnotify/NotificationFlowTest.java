@@ -37,7 +37,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  *   <li>模板通过 JDBC 直接插入，使本测试不依赖模板管理接口（G3-08/09）</li>
  * </ul>
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "notify.scheduling.enabled=false")
 @Testcontainers
 class NotificationFlowTest {
 

@@ -2,6 +2,7 @@ package com.fudan.csp.dnotify;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * D-notify 通知服务
@@ -15,8 +16,12 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  *
  * <p>实现顺序必须是：契约 → 测试 → 实现（AGENTS.md R-08 / R-15）。
  * 提交按四段式拆分：contract → test → feat → docs（R-42）。</p>
+ *
+ * <p>{@code @EnableScheduling} 供 {@code ScheduledDispatcher} 定时投递
+ * 到期的 SCHEDULED 消息（REQ-D-015）。</p>
  */
 @SpringBootApplication
+@EnableScheduling
 public class DNotifyApplication {
 
     public static void main(String[] args) {

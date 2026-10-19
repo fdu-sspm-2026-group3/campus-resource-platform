@@ -5,6 +5,7 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -62,6 +63,16 @@ public class MessageController {
     @GetMapping("/messages/{messageId}")
     public MessageResponse get(@PathVariable String messageId) {
         return MessageResponse.from(service.findById(messageId));
+    }
+
+    /**
+     * 取消未发送的定时通知（REQ-D-015）。
+     *
+     * <p>用于预约取消 / 申请撤销时撤销待发提醒。非 {@code SCHEDULED} 状态返回 409。</p>
+     */
+    @DeleteMapping("/messages/{messageId}")
+    public MessageResponse cancel(@PathVariable String messageId) {
+        return MessageResponse.from(service.cancel(messageId));
     }
 
     /** 查询列表（REQ-D-016）。 */
