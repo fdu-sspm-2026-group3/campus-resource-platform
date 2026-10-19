@@ -2,6 +2,7 @@ package com.fudan.csp.dnotify;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -159,10 +160,60 @@ class NotificationFlowTest {
     }
 
     // --------------------------------------------------------------------------
+    // G3-10 / G3-11：定时发送与取消（REQ-D-015）
+    // --------------------------------------------------------------------------
+    @Test
+    @DisplayName("REQ-D-015 未来时间点创建 → SCHEDULED 且未发送")
+    void req_d_015_scheduledMessageStaysScheduled() {
+        String bizKey = "m1:reservation:4004:remind-before";
+        Map<String, Object> body = requestFor(bizKey, "A-101-03",
+                OffsetDateTime.now().plusHours(1));
+
+        ResponseEntity<Map> resp = post(body, bizKey);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(resp.getBody().get("status")).isEqualTo("SCHEDULED");
+        assertThat(resp.getBody().get("sentAt")).isNull();
+        assertThat(resp.getBody().get("scheduledAt")).isNotNull();
+    }
+
+    @Test
+    @DisplayName("REQ-D-015 取消未发送的定时通知 → CANCELLED")
+    void req_d_015_cancelScheduledMessage() {
+        String bizKey = "m1:reservation:5005:remind-before";
+        ResponseEntity<Map> created = post(
+                requestFor(bizKey, "A-101-03", OffsetDateTime.now().plusHours(1)), bizKey);
+        String messageId = (String) created.getBody().get("messageId");
+
+        ResponseEntity<Map> resp = delete(messageId);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(resp.getBody().get("status")).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    @DisplayName("REQ-D-015 已发送的通知不可取消 → 409")
+    void req_d_015_cannotCancelSentMessage() {
+        String bizKey = "m1:reservation:6006:remind-before";
+        ResponseEntity<Map> created = post(requestFor(bizKey, "A-101-03"), bizKey);
+        assertThat(created.getBody().get("status")).isEqualTo("SENT");
+        String messageId = (String) created.getBody().get("messageId");
+
+        ResponseEntity<Map> resp = delete(messageId);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    // --------------------------------------------------------------------------
     // 工具
     // --------------------------------------------------------------------------
     private static Map<String, Object> requestFor(String bizKey, String seatNo) {
-        return Map.of(
+        return requestFor(bizKey, seatNo, null);
+    }
+
+    private static Map<String, Object> requestFor(String bizKey, String seatNo,
+                                                  OffsetDateTime scheduledAt) {
+        Map<String, Object> base = new java.util.HashMap<>(Map.of(
                 "bizKey", bizKey,
                 "templateCode", TEMPLATE_CODE,
                 "channel", "LOG",
@@ -171,7 +222,16 @@ class NotificationFlowTest {
                         "roomName", "3 号楼 201",
                         "seatNo", seatNo,
                         "timeFrom", "14:00",
-                        "timeTo", "16:00"));
+                        "timeTo", "16:00")));
+        if (scheduledAt != null) {
+            base.put("scheduledAt", scheduledAt.toString());
+        }
+        return base;
+    }
+
+    private ResponseEntity<Map> delete(String messageId) {
+        return rest.exchange("/api/d/notify/v1/messages/" + messageId,
+                HttpMethod.DELETE, null, Map.class);
     }
 
     private ResponseEntity<Map> post(Map<String, Object> body, String idempotencyKey) {
