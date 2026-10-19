@@ -83,13 +83,16 @@
           </configuration>
         </plugin>
 
-        <!-- 单元测试：*Test.java -->
+        <!-- 单元测试：*Test.java / *Tests.java -->
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-plugin</artifactId>
           <configuration>
             <includes>
               <include>**/*Test.java</include>
+              <!-- ★ 骨架冒烟测试命名为 *ApplicationTests，只写 *Test 会导致它们
+                   根本不被执行（W0 阶段的 make verify 因此是假绿）。 -->
+              <include>**/*Tests.java</include>
             </includes>
             <excludes>
               <exclude>**/*IT.java</exclude>
