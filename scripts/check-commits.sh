@@ -5,11 +5,19 @@
 #  依据：docs/09-提交与版本管理规范.md §5
 #        AGENTS.md R-22 R-23 R-28 R-42 R-43 R-45
 #
-#  用法：bash scripts/check-commits.sh [<base-ref>]
+#  用法：bash scripts/check-commits.sh [<base-ref>] [--full]
 #        STRICT=1 bash scripts/check-commits.sh      # 警告也视为失败（发布前）
 #
+#  范围模式（重要）：
+#    PR 模式（默认）  —— 只检查 <base-ref>..HEAD，即本分支新增的提交。
+#                        适用于 CI 的 PR 检查：只看"这次 PR 干了什么"。
+#                        此时 C-05/C-06/C-07 这三条**统计全组节奏**的指标不适用，
+#                        会自动跳过（否则每个 PR 都必然报 100% / 覆盖率极低）。
+#    --full 模式       —— 检查从首个提交到 HEAD 的全部历史。
+#                        适用于发布前自检、期末展示。STRICT=1 隐含 --full。
+#
 #  硬门禁：C-01 C-02 C-03 C-04 C-08 C-09
-#  警告  ：C-05 C-06 C-07
+#  警告  ：C-05 C-06 C-07（仅 --full 模式）
 # ==============================================================================
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
@@ -20,12 +28,36 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
 }
 cd "${REPO_ROOT}" || exit 1
 
-BASE="$(resolve_base "${1:-origin/main}")"
+# ---- 参数解析 ----------------------------------------------------------------
+FULL_HISTORY=0
+BASE_ARG="origin/main"
+for arg in "$@"; do
+  case "${arg}" in
+    --full) FULL_HISTORY=1 ;;
+    -*)     ;;                      # 忽略未知选项，保持向后兼容
+    *)      BASE_ARG="${arg}" ;;
+  esac
+done
+
+# 发布前用 STRICT=1：警告视为失败，且必须覆盖全程历史才有意义
+[ "${STRICT:-0}" = "1" ] && FULL_HISTORY=1
+
+if [ "${FULL_HISTORY}" -eq 1 ]; then
+  BASE="$(git rev-list --max-parents=0 HEAD 2>/dev/null | tail -1)"
+  BASE="${BASE:-HEAD}"
+else
+  BASE="$(resolve_base "${BASE_ARG}")"
+fi
 RANGE="${BASE}..HEAD"
 
 section "提交规范检查（C-01 ~ C-09）"
 info "仓库：${REPO_ROOT}"
 info "范围：${RANGE}"
+if [ "${FULL_HISTORY}" -eq 1 ]; then
+  info "模式：全量历史（C-05/C-06/C-07 生效）"
+else
+  info "模式：分支范围（C-05/C-06/C-07 跳过，发布前请用 --full 或 STRICT=1）"
+fi
 
 TOTAL="$(git rev-list --count "${RANGE}" 2>/dev/null || echo 0)"
 NON_MERGE="$(list_commits "${RANGE}" | wc -l | tr -d ' ')"
@@ -131,9 +163,15 @@ else
 fi
 
 # ==============================================================================
-# C-05 每周提交数 ≥ 3（警告）
+# C-05 每周提交数 ≥ 3（警告；仅全量历史模式）
+#
+# 为什么跳过分支范围：PR 只包含分支上的几个提交，若 PR 只有 1~2 个提交，
+# 必然报"本周 <3 次"——但那是分支的局部视角，不代表全组的提交节奏。
+# 这条指标衡量的是"整个开发周期是否持续提交"，只能在 --full 模式下判断。
 # ==============================================================================
-if [ "${TOTAL}" -gt 0 ]; then
+if [ "${FULL_HISTORY}" -ne 1 ]; then
+  info "C-05 跳过（分支范围模式；发布前用 --full 或 STRICT=1 检查）"
+elif [ "${TOTAL}" -gt 0 ]; then
   weekly="$(git log --no-merges --format='%ad' --date=format:'%Y-W%V' "${RANGE}" \
     | sort | uniq -c | awk '{printf "%s %s\n", $2, $1}')"
   low_weeks="$(printf '%s\n' "${weekly}" | awk '$2 < 3 {print $1"（"$2" 次）"}' | grep -c . || true)"
@@ -146,9 +184,13 @@ if [ "${TOTAL}" -gt 0 ]; then
 fi
 
 # ==============================================================================
-# C-06 最后 2 周提交占比 ≤ 30%（警告）
+# C-06 最后 2 周提交占比 ≤ 30%（警告；仅全量历史模式）
+#
+# 分支范围内所有提交都在最近 2 周内，占比必然 100%，因此 PR 模式下必须跳过。
 # ==============================================================================
-if [ "${NON_MERGE}" -gt 0 ]; then
+if [ "${FULL_HISTORY}" -ne 1 ]; then
+  info "C-06 跳过（分支范围模式；发布前用 --full 或 STRICT=1 检查）"
+elif [ "${NON_MERGE}" -gt 0 ]; then
   newest_ts="$(git log -1 --format=%ct "${RANGE}" 2>/dev/null || echo 0)"
   if [ "${newest_ts}" -gt 0 ]; then
     cutoff=$((newest_ts - 14 * 86400))
@@ -164,10 +206,16 @@ if [ "${NON_MERGE}" -gt 0 ]; then
 fi
 
 # ==============================================================================
-# C-07 需求 → 提交覆盖率（警告）
+# C-07 需求 → 提交覆盖率（警告；仅全量历史模式）
+#
+# 单个 PR 只覆盖少数需求（如 2/70），分支范围内算覆盖率必然极低，
+# 无法反映"需求是否被逐步实现"。因此 PR 模式跳过。
+# 需求是否被实现的判断请用 `make check-traceability`（看测试覆盖）。
 # ==============================================================================
 REQ_DOC="docs/00-需求基线与验收清单.md"
-if [ -f "${REQ_DOC}" ]; then
+if [ "${FULL_HISTORY}" -ne 1 ]; then
+  info "C-07 跳过（分支范围模式；发布前用 --full 或 STRICT=1 检查）"
+elif [ -f "${REQ_DOC}" ]; then
   total_reqs="$(grep -oE 'REQ-[A-Z]+-[0-9]{3}' "${REQ_DOC}" | sort -u | wc -l | tr -d ' ')"
   used_reqs="$(git log --format=%B "${RANGE}" 2>/dev/null \
     | grep -oE 'REQ-[A-Z]+-[0-9]{3}' | sort -u | wc -l | tr -d ' ')"
