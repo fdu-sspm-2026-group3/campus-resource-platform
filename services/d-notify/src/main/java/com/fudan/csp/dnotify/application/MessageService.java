@@ -1,0 +1,147 @@
+package com.fudan.csp.dnotify.application;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.fudan.csp.dnotify.domain.Channel;
+import com.fudan.csp.dnotify.domain.ErrorCode;
+import com.fudan.csp.dnotify.domain.MessageStatus;
+import com.fudan.csp.dnotify.domain.NotificationChannel;
+import com.fudan.csp.dnotify.domain.NotificationChannel.DeliveryTarget;
+import com.fudan.csp.dnotify.domain.NotifyException;
+import com.fudan.csp.dnotify.infrastructure.NotifyMessageEntity;
+import com.fudan.csp.dnotify.infrastructure.NotifyMessageRepository;
+import com.fudan.csp.dnotify.infrastructure.NotifyTemplateRepository;
+import com.fudan.csp.dnotify.infrastructure.channel.ChannelRouter;
+
+/**
+ * 通知创建与投递（REQ-D-012）。
+ *
+ * <p><b>当前阶段（G3-04）</b>：只做「查模板 → 渲染 → 落库 → 投递」。
+ * 幂等冲突检测（G3-05/06）、变量校验（G3-08/09）、定时与取消（G3-10/11）
+ * 由后续块补齐，对应测试会先红后绿。</p>
+ *
+ * <p><b>关于事务边界</b>：LOG 渠道是本地日志操作，放在事务内无副作用。
+ * 接入真实 EMAIL 时（G3-32）必须改为「先提交落库 → 事务外投递 → 更新状态」，
+ * 避免外部调用长时间占用数据库连接与行锁。</p>
+ */
+@Service
+public class MessageService {
+
+    private final NotifyTemplateRepository templates;
+    private final NotifyMessageRepository messages;
+    private final ChannelRouter router;
+    private final TemplateRenderer renderer;
+    private final Clock clock;
+
+    public MessageService(NotifyTemplateRepository templates,
+                          NotifyMessageRepository messages,
+                          ChannelRouter router,
+                          TemplateRenderer renderer,
+                          Clock clock) {
+        this.templates = templates;
+        this.messages = messages;
+        this.router = router;
+        this.renderer = renderer;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public MessageView create(CreateMessageCommand cmd) {
+        var template = templates.findByCode(cmd.templateCode())
+                .orElseThrow(() -> NotifyException.templateNotFound(cmd.templateCode()));
+
+        String subject = renderer.render(template.getSubject(), cmd.variables());
+        String body = renderer.render(template.getBody(), cmd.variables());
+
+        Channel requested = cmd.channel() == null ? Channel.AUTO : cmd.channel();
+        NotificationChannel channel = router.resolve(requested);
+        if (channel == null) {
+            throw new NotifyException(ErrorCode.CHANNEL_UNAVAILABLE, 503,
+                    "渠道不可用：" + requested + "，调用方应降级且不阻断主流程（REQ-D-017）",
+                    java.util.Map.of("channel", requested.name()));
+        }
+
+        Instant now = clock.instant();
+        NotifyMessageEntity entity = new NotifyMessageEntity();
+        entity.setMessageId(newMessageId());
+        entity.setBizKey(cmd.bizKey());
+        entity.setTemplateCode(cmd.templateCode());
+        entity.setChannel(channel.channel());
+        entity.setRecipients(cmd.recipients());
+        entity.setVariables(cmd.variables());
+        entity.setSubjectRendered(subject);
+        entity.setBodyRendered(body);
+        entity.setRequestFingerprint(fingerprint(cmd));
+        entity.setAttemptCount(1);
+        entity.setCreatedAt(now);
+        entity.setUpdatedAt(now);
+
+        // TODO(G3-10): 按 scheduledAt 判断是否 SCHEDULED；当前一律立即发送
+        entity.setStatus(MessageStatus.SENT);
+        entity.setSentAt(now);
+
+        List<String> addresses = cmd.recipients().stream().map(r -> r.address()).toList();
+        NotificationChannel.DeliveryResult result =
+                channel.send(new DeliveryTarget(subject, body, addresses));
+
+        if (!result.success()) {
+            entity.setStatus(MessageStatus.FAILED);
+            entity.setLastError(result.error());
+            entity.setSentAt(null);
+        }
+
+        messages.save(entity);
+        return toView(entity);
+    }
+
+    // --------------------------------------------------------------------------
+
+    private static String newMessageId() {
+        return "ntf_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
+
+    /**
+     * 请求体指纹：用于判定「同一幂等键是否被用于不同请求体」（R-12 / G3-05）。
+     */
+    private static String fingerprint(CreateMessageCommand cmd) {
+        String raw = cmd.templateCode()
+                + "|" + (cmd.channel() == null ? "AUTO" : cmd.channel().name())
+                + "|" + cmd.recipients()
+                + "|" + cmd.variables();
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(raw.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    private static MessageView toView(NotifyMessageEntity e) {
+        return new MessageView(
+                e.getMessageId(),
+                e.getBizKey(),
+                e.getTemplateCode(),
+                e.getChannel(),
+                e.getStatus(),
+                e.getRecipients(),
+                e.getSubjectRendered(),
+                e.getBodyRendered(),
+                e.getScheduledAt(),
+                e.getSentAt(),
+                e.getAttemptCount(),
+                e.getLastError(),
+                e.getCreatedAt(),
+                e.getUpdatedAt());
+    }
+}
