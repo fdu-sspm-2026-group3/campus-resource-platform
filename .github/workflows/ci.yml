@@ -139,21 +139,35 @@ jobs:
 
   # ============================================================================
   # 质量门禁汇总：所有必需检查通过才允许合并（配置为分支保护的必需检查）
+  #
+  # ★ commit 必须列入 needs —— 否则提交规范检查失败时门禁仍然通过，
+  #   C-01~C-09 就变成了"仅供参考"，而它们是"人机协作能力"的核心证据。
+  # ★ commit 作业只在 PR 事件运行；push 事件下为 skipped，按通过处理。
   # ============================================================================
   quality-gate:
     name: 质量门禁
     runs-on: ubuntu-latest
-    needs: [build, contract, static]
+    needs: [build, contract, static, commit]
     if: always()
     steps:
       - name: 汇总
         run: |
-          echo "build=${{ needs.build.result }}"
-          echo "contract=${{ needs.contract.result }}"
-          echo "static=${{ needs.static.result }}"
+          echo "build    = ${{ needs.build.result }}"
+          echo "contract = ${{ needs.contract.result }}"
+          echo "static   = ${{ needs.static.result }}"
+          echo "commit   = ${{ needs.commit.result }}"
+
+          # commit 仅在 PR 事件运行；push 到 main 时为 skipped，视为通过
+          commit_result="${{ needs.commit.result }}"
+          if [ "${commit_result}" = "skipped" ]; then
+            echo "commit 检查在非 PR 事件中跳过，视为通过"
+            commit_result="success"
+          fi
+
           if [ "${{ needs.build.result }}" != "success" ] \
           || [ "${{ needs.contract.result }}" != "success" ] \
-          || [ "${{ needs.static.result }}" != "success" ]; then
+          || [ "${{ needs.static.result }}" != "success" ] \
+          || [ "${commit_result}" != "success" ]; then
             echo "::error::质量门禁未通过，禁止合并（REQ-P-013）"
             exit 1
           fi
@@ -223,12 +237,22 @@ jobs:
 
   # ============================================================================
   # 变异测试（抽样，不阻塞主流程）
+  #
+  # ★ 默认关闭：当前父 POM 尚未配置 pitest 插件（targetClasses /
+  #   mutationThreshold / targetTests），直接执行 mutationCoverage 会报
+  #   "targetClasses not configured" 而必然失败——虽然 continue-on-error
+  #   兜底不阻塞，但会持续显示失败标记并浪费 CI 时间。
+  #
+  # 启用条件（两者都满足）：
+  #   ① 在父 POM 的 <build><plugins> 中配置 org.pitest:pitest-maven，
+  #      至少设置 targetClasses 与 mutationThreshold（docs/08 要求存活率 ≤20%）
+  #   ② 在 GitHub 仓库 Settings → Variables 中设置 ENABLE_MUTATION = true
   # ============================================================================
   mutation:
     name: 变异测试（抽样）
     runs-on: ubuntu-latest
     needs: build
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && vars.ENABLE_MUTATION == 'true'
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4

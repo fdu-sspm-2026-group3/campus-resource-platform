@@ -33,7 +33,7 @@ C_DIM   := \033[2m
 
 .PHONY: help doctor env-init up up-min up-agent down logs ps restart reset \
         migrate seed test it ct pit mutation-report \
-        check check-commits check-contract check-cross-db check-fake-tests check-traceability \
+        check check-commits check-commits-full check-contract check-cross-db check-fake-tests check-traceability \
         verify verify-strict build package run-svc \
         deploy-test deploy-prod rollback info e2e e2e-down \
         db-shell psql sql clean
@@ -155,8 +155,11 @@ mutation-report: ## 打开最近一次变异测试报告
 check: check-contract check-cross-db check-fake-tests check-traceability ## 全部静态检查
 	@echo "静态检查完成。"
 
-check-commits: ## 提交规范检查 C-01 ~ C-09
+check-commits: ## 提交规范检查 C-01 ~ C-09（分支范围：只看本分支新增的提交）
 	@bash scripts/check-commits.sh
+
+check-commits-full: ## 提交规范检查（全量历史：C-05/C-06/C-07 生效，发布前用）
+	@bash scripts/check-commits.sh --full
 
 check-contract: ## 契约检查：OpenAPI 合法性 + 破坏性变更（openapi-diff）
 	@bash scripts/check-contract.sh
