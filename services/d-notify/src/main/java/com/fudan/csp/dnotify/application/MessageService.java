@@ -9,6 +9,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -102,6 +105,25 @@ public class MessageService {
 
         messages.save(entity);
         return toView(entity);
+    }
+
+    // --------------------------------------------------------------------------
+    // 查询（REQ-D-016）
+    // --------------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public MessageView findById(String messageId) {
+        return messages.findByMessageId(messageId)
+                .map(MessageService::toView)
+                .orElseThrow(() -> NotifyException.messageNotFound(messageId));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<MessageView> search(String bizKey, String status, String channel,
+                                    Long recipientUserId, int page, int size) {
+        Pageable pageable = PageRequest.of(page, size);
+        return messages.search(bizKey, status, channel, recipientUserId, pageable)
+                .map(MessageService::toView);
     }
 
     // --------------------------------------------------------------------------
