@@ -173,6 +173,289 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /rooms/{roomId}/seats:
+    get:
+      tags:
+        - Seats
+      summary: 查询指定自习室的座位列表
+      description: |
+        查询指定自习室的座位主数据。
+        支持按插座类型和启用状态筛选。
+        需要登录用户身份。
+        本接口不负责判断座位是否已被预约。
+        关联需求：REQ-D-008、REQ-D-009、REQ-M1-002。
+      operationId: listRoomSeats
+
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          description: 自习室ID
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+
+        - name: powerSocketType
+          in: query
+          required: false
+          description: 插座类型筛选
+          schema:
+            $ref: '#/components/schemas/PowerSocketType'
+
+        - name: active
+          in: query
+          required: false
+          description: 座位是否启用
+          schema:
+            type: boolean
+
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Seat'
+
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          description: 指定自习室不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /seats/{seatId}:
+    parameters:
+      - name: seatId
+        in: path
+        required: true
+        description: 座位唯一标识
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+
+    get:
+      tags:
+        - Seats
+      summary: 查询座位详情
+      description: |
+        根据座位ID查询座位主数据信息。
+        需要登录用户身份。
+        关联需求：REQ-D-008、REQ-D-009。
+      operationId: getSeatById
+
+      responses:
+        '200':
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seat'
+
+        '400':
+          description: 座位ID无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          description: 座位不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    put:
+      tags:
+        - Seats
+      summary: 修改座位主数据
+      description: |
+        修改座位编号、插座类型及启用状态。
+        同一房间内座位编号必须唯一。
+        需要 SPACE_ADMIN 权限与 Idempotency-Key。
+        关联需求：REQ-D-008、REQ-D-009。
+      operationId: updateSeat
+
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSeatRequest'
+
+      responses:
+        '200':
+          description: 修改成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seat'
+
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '403':
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          description: 座位不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '409':
+          description: |
+            座位编号重复：SEAT_NO_DUPLICATED。
+            或发生幂等键冲突。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms/{roomId}/seats:batch:
+    post:
+      tags:
+        - Seats
+      summary: 批量登记座位
+      description: |
+        为指定自习室批量登记座位。
+        同一房间内的座位编号不得重复。
+        重复编号返回 SEAT_NO_DUPLICATED。
+        需要 SPACE_ADMIN 权限与 Idempotency-Key。
+        关联需求：REQ-D-008、REQ-D-009。
+      operationId: batchCreateSeats
+
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - seats
+              properties:
+                seats:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: '#/components/schemas/CreateSeatItem'
+
+      responses:
+        '201':
+          description: 批量登记成功
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Seat'
+
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '401':
+          description: 身份认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '403':
+          description: 缺少 SPACE_ADMIN 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '404':
+          description: 自习室不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '409':
+          description: |
+            座位编号重复：SEAT_NO_DUPLICATED。
+            幂等键冲突：
+            IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /rooms/{roomId}:
     parameters:
       - name: roomId
@@ -414,6 +697,83 @@ components:
           type: integer
           minimum: 1
           description: 房间容量
+    PowerSocketType:
+      type: string
+      description: |
+        座位插座类型：
+        FIXED 表示固定插座；
+        RAIL 表示轨道插座；
+        NONE 表示无插座。
+      enum:
+        - FIXED
+        - RAIL
+        - NONE
+    CreateSeatItem:
+      type: object
+      description: 批量登记中的单个座位
+      additionalProperties: false
+      required:
+        - seatNo
+        - powerSocketType
+      properties:
+        seatNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 座位编号，同一自习室内唯一
+          example: A-101-03
+        powerSocketType:
+          $ref: '#/components/schemas/PowerSocketType'
+    UpdateSeatRequest:
+      type: object
+      description: 修改座位主数据的请求
+      additionalProperties: false
+      required:
+        - seatNo
+        - powerSocketType
+        - active
+      properties:
+        seatNo:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 修改后的座位编号
+        powerSocketType:
+          $ref: '#/components/schemas/PowerSocketType'
+        active:
+          type: boolean
+          description: 是否启用该座位
+
+    Seat:
+      type: object
+      description: 座位主数据信息
+      required:
+        - seatId
+        - roomId
+        - seatNo
+        - powerSocketType
+        - active
+      properties:
+        seatId:
+          type: integer
+          format: int64
+          description: 座位唯一标识
+          example: 10231
+        roomId:
+          type: integer
+          format: int64
+          description: 所属房间ID
+          example: 7
+        seatNo:
+          type: string
+          description: 座位编号，在同一房间内必须唯一
+          example: A-101-03
+        powerSocketType:
+          $ref: '#/components/schemas/PowerSocketType'
+        active:
+          type: boolean
+          description: 座位主数据级启用状态
+          example: true
 
     Room:
       type: object
