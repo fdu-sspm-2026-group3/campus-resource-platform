@@ -8,6 +8,8 @@
 #
 #  ★ 开工时把 @csp/g1 @csp/g2 @csp/g3 @csp/all 替换为真实 GitHub 账号或团队
 #    见 docs/11 §9 启动动作清单
+#
+#  2026-10-18：P5 = wangyang → @BAIJIXXX（m3-ticket 系列路径已填入），其余仍为占位
 # ==============================================================================
 
 # ===== 默认：全组共同维护 =====
@@ -44,12 +46,14 @@
 /web/src/admin/identity/            @csp/g2
 
 # ===== G3：M3 物业报修工单 + D-notify =====
-/services/m3-ticket/                @csp/g3
+# P5 = wangyang（@BAIJIXXX）→ m3-ticket 系列已落实名 owner
+# P6 真名待填（docs/11 §9），d-notify 系列仍用 @csp/g3 占位
+/services/m3-ticket/                @BAIJIXXX
+/contracts/m3-ticket.v1.yaml        @BAIJIXXX
+/web/src/admin/ticket/              @BAIJIXXX
 /services/d-notify/                 @csp/g3
-/contracts/m3-ticket.v1.yaml        @csp/g3
 /contracts/d-notify.v1.yaml         @csp/g3
 /web/src/student/repair/            @csp/g3
-/web/src/admin/ticket/              @csp/g3
 /web/src/admin/notify/              @csp/g3
 
 # ===== 前端共用基础设施：变更需三组中任意 2 人 approve（docs/03 B-05） =====
