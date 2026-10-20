@@ -45,6 +45,12 @@
     <springdoc.version>2.3.0</springdoc.version>
     <pitest.version>1.15.3</pitest.version>
     <pitest-junit5.version>1.2.1</pitest-junit5.version>
+
+    <!-- Testcontainers 请求的 Docker API 版本。
+         Docker 29+ 的 MinAPIVersion 为 1.40，而 docker-java 默认 1.32 会被 400 拒绝。
+         1.44 在本地 Docker 29.9 与 CI 的 Docker 27+ 上都可用。
+         如遇更老的 daemon，可用 -Ddocker.api.version=1.43 覆盖。 -->
+    <docker.api.version>1.44</docker.api.version>
   </properties>
 
   <dependencyManagement>
@@ -97,6 +103,13 @@
             <excludes>
               <exclude>**/*IT.java</exclude>
             </excludes>
+            <!-- ★ Docker 29+ 的 MinAPIVersion 是 1.40，而 Testcontainers 依赖的
+                 docker-java 默认请求 1.32，会被 daemon 以 400 拒绝，表现为
+                 "Could not find a valid Docker environment"。
+                 显式指定一个两边都支持的版本（本地 Docker 29.9 / CI Docker 27+）。 -->
+            <systemPropertyVariables>
+              <api.version>${docker.api.version}</api.version>
+            </systemPropertyVariables>
           </configuration>
         </plugin>
 
