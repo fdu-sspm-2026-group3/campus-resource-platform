@@ -1,0 +1,57 @@
+package com.fudan.csp.dnotify.infrastructure;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import com.fudan.csp.dnotify.domain.MessageStatus;
+
+/**
+ * 通知消息仓储。
+ */
+public interface NotifyMessageRepository extends JpaRepository<NotifyMessageEntity, Long> {
+
+    Optional<NotifyMessageEntity> findByMessageId(String messageId);
+
+    Optional<NotifyMessageEntity> findByBizKey(String bizKey);
+
+    /** 调度器扫描：到点且仍为 SCHEDULED 的消息（REQ-D-015）。 */
+    List<NotifyMessageEntity> findTop100ByStatusAndScheduledAtLessThanEqualOrderByScheduledAtAsc(
+            MessageStatus status, Instant now);
+
+    /**
+     * 多条件查询（REQ-D-016）。用原生 SQL 是因为需要查询 recipients 这个 JSONB 数组。
+     * 参数全部显式 CAST，避免 PostgreSQL 在 NULL 参数时无法推断类型。
+     */
+    @Query(value = """
+            SELECT * FROM notify_message m
+            WHERE (CAST(:bizKey AS text) IS NULL OR m.biz_key = CAST(:bizKey AS text))
+              AND (CAST(:status AS text) IS NULL OR m.status = CAST(:status AS text))
+              AND (CAST(:channel AS text) IS NULL OR m.channel = CAST(:channel AS text))
+              AND (CAST(:recipientUserId AS bigint) IS NULL
+                   OR m.recipients @> jsonb_build_array(
+                          jsonb_build_object('userId', CAST(:recipientUserId AS bigint))))
+            ORDER BY m.created_at DESC
+            """,
+            countQuery = """
+            SELECT count(*) FROM notify_message m
+            WHERE (CAST(:bizKey AS text) IS NULL OR m.biz_key = CAST(:bizKey AS text))
+              AND (CAST(:status AS text) IS NULL OR m.status = CAST(:status AS text))
+              AND (CAST(:channel AS text) IS NULL OR m.channel = CAST(:channel AS text))
+              AND (CAST(:recipientUserId AS bigint) IS NULL
+                   OR m.recipients @> jsonb_build_array(
+                          jsonb_build_object('userId', CAST(:recipientUserId AS bigint))))
+            """,
+            nativeQuery = true)
+    Page<NotifyMessageEntity> search(@Param("bizKey") String bizKey,
+                                     @Param("status") String status,
+                                     @Param("channel") String channel,
+                                     @Param("recipientUserId") Long recipientUserId,
+                                     Pageable pageable);
+}

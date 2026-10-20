@@ -1,0 +1,94 @@
+package com.fudan.csp.dnotify.infrastructure;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import com.fudan.csp.dnotify.domain.Channel;
+import com.fudan.csp.dnotify.domain.MessageStatus;
+import com.fudan.csp.dnotify.domain.Recipient;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+/**
+ * 通知消息（表 {@code notify_message}）。
+ *
+ * <p>{@code bizKey} 唯一，保证同一业务动作只发送一次（REQ-D-012）。
+ * {@code requestFingerprint} 用于判定"同键不同请求体"（R-12）。</p>
+ */
+@Entity
+@Table(name = "notify_message")
+@Getter
+@Setter
+@NoArgsConstructor
+public class NotifyMessageEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "message_id", nullable = false, length = 64)
+    private String messageId;
+
+    @Column(name = "biz_key", nullable = false, length = 200)
+    private String bizKey;
+
+    @Column(name = "template_code", nullable = false, length = 64)
+    private String templateCode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "channel", nullable = false, length = 16)
+    private Channel channel;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 16)
+    private MessageStatus status;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "recipients", nullable = false, columnDefinition = "jsonb")
+    private List<Recipient> recipients;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "variables", nullable = false, columnDefinition = "jsonb")
+    private Map<String, String> variables;
+
+    @Column(name = "subject_rendered", length = 200)
+    private String subjectRendered;
+
+    @Column(name = "body_rendered", columnDefinition = "text")
+    private String bodyRendered;
+
+    @Column(name = "request_fingerprint", nullable = false, length = 64)
+    private String requestFingerprint;
+
+    @Column(name = "scheduled_at")
+    private Instant scheduledAt;
+
+    @Column(name = "sent_at")
+    private Instant sentAt;
+
+    @Column(name = "attempt_count", nullable = false)
+    private int attemptCount;
+
+    @Column(name = "last_error", columnDefinition = "text")
+    private String lastError;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+}

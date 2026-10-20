@@ -1,0 +1,251 @@
+package com.fudan.csp.dnotify.application;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.fudan.csp.dnotify.domain.Channel;
+import com.fudan.csp.dnotify.domain.ErrorCode;
+import com.fudan.csp.dnotify.domain.MessageStatus;
+import com.fudan.csp.dnotify.domain.NotificationChannel;
+import com.fudan.csp.dnotify.domain.NotificationChannel.DeliveryTarget;
+import com.fudan.csp.dnotify.domain.NotifyException;
+import com.fudan.csp.dnotify.infrastructure.NotifyMessageEntity;
+import com.fudan.csp.dnotify.infrastructure.NotifyMessageRepository;
+import com.fudan.csp.dnotify.infrastructure.NotifyTemplateEntity;
+import com.fudan.csp.dnotify.infrastructure.NotifyTemplateRepository;
+import com.fudan.csp.dnotify.infrastructure.channel.ChannelRouter;
+
+/**
+ * 通知创建与投递（REQ-D-012）。
+ *
+ * <p><b>当前阶段（G3-04）</b>：只做「查模板 → 渲染 → 落库 → 投递」。
+ * 幂等冲突检测（G3-05/06）、变量校验（G3-08/09）、定时与取消（G3-10/11）
+ * 由后续块补齐，对应测试会先红后绿。</p>
+ *
+ * <p><b>关于事务边界</b>：LOG 渠道是本地日志操作，放在事务内无副作用。
+ * 接入真实 EMAIL 时（G3-32）必须改为「先提交落库 → 事务外投递 → 更新状态」，
+ * 避免外部调用长时间占用数据库连接与行锁。</p>
+ */
+@Service
+public class MessageService {
+
+    private final NotifyTemplateRepository templates;
+    private final NotifyMessageRepository messages;
+    private final ChannelRouter router;
+    private final TemplateRenderer renderer;
+    private final Clock clock;
+
+    public MessageService(NotifyTemplateRepository templates,
+                          NotifyMessageRepository messages,
+                          ChannelRouter router,
+                          TemplateRenderer renderer,
+                          Clock clock) {
+        this.templates = templates;
+        this.messages = messages;
+        this.router = router;
+        this.renderer = renderer;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public CreateResult create(CreateMessageCommand cmd) {
+        String fingerprint = fingerprint(cmd);
+
+        // ---- 幂等：同一 bizKey 只处理一次（REQ-D-012 / R-12）------------------
+        var existing = messages.findByBizKey(cmd.bizKey());
+        if (existing.isPresent()) {
+            NotifyMessageEntity prev = existing.get();
+            if (!prev.getRequestFingerprint().equals(fingerprint)) {
+                throw NotifyException.idempotencyConflict(cmd.bizKey());
+            }
+            return new CreateResult(toView(prev), true);
+        }
+
+        var template = templates.findByCode(cmd.templateCode())
+                .orElseThrow(() -> NotifyException.templateNotFound(cmd.templateCode()));
+
+        // ---- 模板变量校验：缺失即拒绝，绝不发送半成品（REQ-D-014）--------------
+        validateVariables(template, cmd.variables());
+
+        String subject = renderer.render(template.getSubject(), cmd.variables());
+        String body = renderer.render(template.getBody(), cmd.variables());
+
+        Channel requested = cmd.channel() == null ? Channel.AUTO : cmd.channel();
+        NotificationChannel channel = router.resolve(requested);
+        if (channel == null) {
+            throw new NotifyException(ErrorCode.CHANNEL_UNAVAILABLE, 503,
+                    "渠道不可用：" + requested + "，调用方应降级且不阻断主流程（REQ-D-017）",
+                    java.util.Map.of("channel", requested.name()));
+        }
+
+        Instant now = clock.instant();
+        boolean scheduled = cmd.scheduledAt() != null && cmd.scheduledAt().isAfter(now);
+
+        NotifyMessageEntity entity = new NotifyMessageEntity();
+        entity.setMessageId(newMessageId());
+        entity.setBizKey(cmd.bizKey());
+        entity.setTemplateCode(cmd.templateCode());
+        entity.setChannel(channel.channel());
+        entity.setRecipients(cmd.recipients());
+        entity.setVariables(cmd.variables());
+        entity.setSubjectRendered(subject);
+        entity.setBodyRendered(body);
+        entity.setRequestFingerprint(fingerprint);
+        entity.setCreatedAt(now);
+        entity.setUpdatedAt(now);
+
+        if (scheduled) {
+            // 定时：只落库，由 ScheduledDispatcher 到期投递（REQ-D-015）
+            entity.setStatus(MessageStatus.SCHEDULED);
+            entity.setScheduledAt(cmd.scheduledAt());
+            entity.setAttemptCount(0);
+            messages.save(entity);
+            return new CreateResult(toView(entity), false);
+        }
+
+        entity.setStatus(MessageStatus.SENT);
+        entity.setSentAt(now);
+        entity.setAttemptCount(1);
+
+        List<String> addresses = cmd.recipients().stream().map(r -> r.address()).toList();
+        NotificationChannel.DeliveryResult result =
+                channel.send(new DeliveryTarget(subject, body, addresses));
+
+        if (!result.success()) {
+            entity.setStatus(MessageStatus.FAILED);
+            entity.setLastError(result.error());
+            entity.setSentAt(null);
+        }
+
+        messages.save(entity);
+        return new CreateResult(toView(entity), false);
+    }
+
+    // --------------------------------------------------------------------------
+    // 查询（REQ-D-016）
+    // --------------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public MessageView findById(String messageId) {
+        return messages.findByMessageId(messageId)
+                .map(MessageService::toView)
+                .orElseThrow(() -> NotifyException.messageNotFound(messageId));
+    }
+
+    /**
+     * 取消尚未发送的定时通知（REQ-D-015）。
+     *
+     * <p>只允许 {@code SCHEDULED} → {@code CANCELLED}；已发送或已取消的一律 409，
+     * 避免调用方误以为"撤回了"而实际已经发出。</p>
+     */
+    @Transactional
+    public MessageView cancel(String messageId) {
+        NotifyMessageEntity entity = messages.findByMessageId(messageId)
+                .orElseThrow(() -> NotifyException.messageNotFound(messageId));
+
+        if (entity.getStatus() != MessageStatus.SCHEDULED) {
+            throw NotifyException.notCancellable(messageId, entity.getStatus().name());
+        }
+
+        entity.setStatus(MessageStatus.CANCELLED);
+        entity.setUpdatedAt(clock.instant());
+        messages.save(entity);
+        return toView(entity);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<MessageView> search(String bizKey, String status, String channel,
+                                    Long recipientUserId, int page, int size) {
+        Pageable pageable = PageRequest.of(page, size);
+        return messages.search(bizKey, status, channel, recipientUserId, pageable)
+                .map(MessageService::toView);
+    }
+
+    // --------------------------------------------------------------------------
+
+    /**
+     * 校验模板声明的变量是否全部提供（REQ-D-014）。
+     *
+     * <p>空字符串也视为缺失：调用方传 {@code ""} 与不传等价，
+     * 都会产出「您的座位 将于 开始」这类半成品。</p>
+     */
+    private static void validateVariables(NotifyTemplateEntity template, Map<String, String> provided) {
+        List<String> required = template.getVariables() == null ? List.of() : template.getVariables();
+        List<String> missing = required.stream()
+                .filter(v -> provided == null
+                        || provided.get(v) == null
+                        || provided.get(v).isBlank())
+                .toList();
+        if (!missing.isEmpty()) {
+            throw new NotifyException(ErrorCode.TEMPLATE_VARIABLE_MISSING, 400,
+                    "模板变量缺失：" + String.join("、", missing),
+                    Map.of("missing", missing, "templateCode", template.getCode()));
+        }
+    }
+
+    private static String newMessageId() {
+        return "ntf_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    }
+
+    /**
+     * 请求体指纹：用于判定「同一幂等键是否被用于不同请求体」（R-12 / G3-05）。
+     *
+     * <p><b>必须稳定</b>：收件人按 userId 排序、变量按 key 排序后再拼接，
+     * 否则 {@code Map.of} 的迭代顺序差异会让同一请求算出不同指纹，
+     * 误判成"同键不同体"。</p>
+     */
+    private static String fingerprint(CreateMessageCommand cmd) {
+        String recipients = cmd.recipients().stream()
+                .sorted(java.util.Comparator.comparing(r -> r.userId() == null ? 0L : r.userId()))
+                .map(r -> r.userId() + ":" + r.email() + ":" + r.wechatOpenId())
+                .collect(java.util.stream.Collectors.joining(","));
+
+        String vars = cmd.variables().entrySet().stream()
+                .sorted(java.util.Map.Entry.comparingByKey())
+                .map(e -> e.getKey() + "=" + e.getValue())
+                .collect(java.util.stream.Collectors.joining("&"));
+
+        String raw = cmd.templateCode()
+                + "|" + (cmd.channel() == null ? "AUTO" : cmd.channel().name())
+                + "|" + recipients
+                + "|" + vars;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(raw.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    private static MessageView toView(NotifyMessageEntity e) {
+        return new MessageView(
+                e.getMessageId(),
+                e.getBizKey(),
+                e.getTemplateCode(),
+                e.getChannel(),
+                e.getStatus(),
+                e.getRecipients(),
+                e.getSubjectRendered(),
+                e.getBodyRendered(),
+                e.getScheduledAt(),
+                e.getSentAt(),
+                e.getAttemptCount(),
+                e.getLastError(),
+                e.getCreatedAt(),
+                e.getUpdatedAt());
+    }
+}

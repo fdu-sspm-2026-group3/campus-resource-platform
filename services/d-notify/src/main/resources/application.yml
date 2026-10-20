@@ -28,6 +28,11 @@ spring:
     locations: classpath:db/migration
     # 已合并的迁移脚本不得修改，否则 checksum 校验失败（AGENTS.md R-02）
     validate-on-migrate: true
+    # ★ 关闭占位符替换：模板正文含 ${roomName} 这类业务占位符，
+    #   Flyway 默认会把 ${...} 当成迁移占位符，因未定义对应值而抛
+    #   "No value provided for placeholder"，导致迁移失败、应用起不来。
+    #   本服务的迁移脚本不使用 Flyway 占位符（表名固定，环境靠独立库隔离）。
+    placeholder-replacement: false
 
 server:
   port: ${SERVER_PORT:8080}
