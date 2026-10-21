@@ -224,7 +224,8 @@ services:
       - m2-room
       - m3-ticket
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:80/ >/dev/null || exit 1"]
+      # 与 web.Dockerfile 的 HEALTHCHECK 一致：镜像里显式安装的是 curl
+      test: ["CMD-SHELL", "curl -fsS http://localhost:80/ >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 6

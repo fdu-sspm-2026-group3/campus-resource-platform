@@ -13,8 +13,12 @@ docs
 *.md
 !services/*/README.md
 
-# 前端（由 web.Dockerfile 单独构建）
-web
+# 前端构建产物与依赖（源码不能排除，见下）
+#
+# ★ 不要写 `web`：service.Dockerfile 与 web.Dockerfile 共用仓库根作为构建上下文，
+#   而 .dockerignore 对整个上下文生效。一旦排除 web/，web.Dockerfile 的
+#   `COPY web/package.json` 会直接报 "/web": not found。
+#   源码体量很小（~20 个文件），排除 node_modules 与 dist 已足够。
 node_modules
 
 # 测试与脚本（镜像不需要）
