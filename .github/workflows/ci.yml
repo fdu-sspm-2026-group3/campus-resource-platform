@@ -101,8 +101,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 契约静态检查（骨架完整性 + 破坏性变更）
-        run: bash scripts/check-contract.sh
+      - name: 契约静态检查与路径解析回归测试
+        run: make check-contract
 
   # ============================================================================
   # 静态检查（跨库 / 伪测试 / 需求追踪矩阵）

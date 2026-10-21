@@ -32,7 +32,7 @@ C_BOLD  := \033[1m
 C_DIM   := \033[2m
 
 .PHONY: help doctor env-init up up-min up-db up-agent down logs ps health restart reset \
-        migrate seed test it ct pit mutation-report \
+        migrate seed test it ct test-contract-parser pit mutation-report \
         check check-commits check-commits-full check-contract check-cross-db check-fake-tests check-traceability \
         verify verify-strict build build-java build-web package run-svc \
         deploy-test deploy-prod rollback info e2e e2e-down \
@@ -150,6 +150,9 @@ it: ## 集成测试（*IT.java，Testcontainers 起真实 PostgreSQL）
 ct: ## 契约测试（实现是否符合 contracts/*.yaml）
 	@bash scripts/check-contract.sh --runtime
 
+test-contract-parser: ## 契约路径解析器回归测试（REQ-X-013 / REQ-P-013）
+	@python3 tests/scripts/test_contract_paths.py
+
 pit: ## 变异测试（阈值：存活率 ≤ 20%）
 	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
 
@@ -169,7 +172,7 @@ check-commits: ## 提交规范检查 C-01 ~ C-09（分支范围：只看本分�
 check-commits-full: ## 提交规范检查（全量历史：C-05/C-06/C-07 生效，发布前用）
 	@bash scripts/check-commits.sh --full
 
-check-contract: ## 契约检查：OpenAPI 合法性 + 破坏性变更（openapi-diff）
+check-contract: test-contract-parser ## 契约检查：OpenAPI 合法性 + 破坏性变更（openapi-diff）
 	@bash scripts/check-contract.sh
 
 check-cross-db: ## 跨库访问扫描（AGENTS.md R-05）
