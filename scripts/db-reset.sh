@@ -37,41 +37,57 @@ info "1/5 删除数据卷（这会清空 ${ENV} 环境的全部数据）"
 ${COMPOSE} down -v >/dev/null 2>&1 || true
 pass "数据卷已清除"
 
+DBS="db_m1 db_m2 db_m3 db_d_identity db_d_space db_d_notify"
+
 # ---- 2. 起 PostgreSQL --------------------------------------------------------
 info "2/5 启动 PostgreSQL"
 ${COMPOSE} up -d postgres >/dev/null
 
-for i in $(seq 1 40); do
-  if ${COMPOSE} exec -T postgres pg_isready -U csp >/dev/null 2>&1; then
-    break
-  fi
+# ★ pg_isready 只说明「进程能接受连接」，不等于「初始化脚本已跑完」。
+#   官方镜像首次初始化时会先起一个临时实例执行 /docker-entrypoint-initdb.d/*.sh
+#   （建 6 个业务库），此时 pg_isready 已经返回 0，但目标库还不存在。
+#   若据此判定「数据库就绪」并立刻检查库，会稳定误报 0/6。
+#   因此这里只把 pg_isready 当作「容器起来了」的初判，真正的就绪以库存在为准。
+for i in $(seq 1 30); do
+  ${COMPOSE} exec -T postgres pg_isready -U csp >/dev/null 2>&1 && break
   sleep 1
 done
 
 if ${COMPOSE} exec -T postgres pg_isready -U csp >/dev/null 2>&1; then
-  pass "PostgreSQL 就绪"
+  pass "PostgreSQL 进程已接受连接"
 else
-  fail "PostgreSQL 未在 40 秒内就绪 —— 查看 \`make logs SVC=postgres\`"
+  fail "PostgreSQL 未在 30 秒内启动 —— 查看 \`make logs SVC=postgres\`"
   summary "db-reset"
 fi
 
-# ---- 3. 确认 6 个库已创建 ----------------------------------------------------
-info "3/5 确认 6 个 database 已创建"
-expected=0
-for db in db_m1 db_m2 db_m3 db_d_identity db_d_space db_d_notify; do
-  full="${db}_${ENV}"
-  if ${COMPOSE} exec -T postgres psql -U csp -d postgres -tAc \
-       "SELECT 1 FROM pg_database WHERE datname='${full}'" 2>/dev/null | grep -q 1; then
-    expected=$((expected + 1))
-  else
-    detail "缺失：${full}"
-  fi
+# ---- 3. 等 6 个库建完（初始化脚本可能仍在执行）--------------------------------
+info "3/5 等待 6 个 database 创建完成"
+
+db_list=""
+for db in ${DBS}; do
+  db_list="${db_list}${db_list:+,}'${db}_${ENV}'"
 done
 
-if [ "${expected}" -eq 6 ]; then
+expected=0
+for i in $(seq 1 90); do
+  expected="$(${COMPOSE} exec -T postgres psql -U csp -d postgres -tAc \
+              "SELECT count(*) FROM pg_database WHERE datname IN (${db_list})" 2>/dev/null \
+              | tr -d ' \r')"
+  [ "${expected:-0}" -eq 6 ] && break
+  sleep 1
+done
+
+if [ "${expected:-0}" -eq 6 ]; then
   pass "6 个 database 全部就绪（*_${ENV}）"
 else
-  fail "仅 ${expected}/6 个 database 就绪 —— 检查 infra/docker/postgres/init/01-create-databases.sh"
+  fail "90 秒内仅 ${expected:-0}/6 个 database 就绪"
+  for db in ${DBS}; do
+    full="${db}_${ENV}"
+    cnt="$(${COMPOSE} exec -T postgres psql -U csp -d postgres -tAc \
+           "SELECT 1 FROM pg_database WHERE datname='${full}'" 2>/dev/null | tr -d ' \r')"
+    [ "${cnt:-0}" = "1" ] || detail "缺失：${full}"
+  done
+  detail "检查 infra/docker/postgres/init/01-create-databases.sh 与 \`make logs SVC=postgres\`"
 fi
 
 # ---- 4. 执行迁移与种子 -------------------------------------------------------
