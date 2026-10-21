@@ -7,6 +7,11 @@
 # ==============================================================================
 
 spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${D_IDENTITY_JWKS_URI:http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json}
   application:
     name: d-space
   profiles:
