@@ -17,6 +17,7 @@
 #  这类接口必须登记在 tests/e2e/smoke-pending.txt，并关联 docs/05 的 GAP 编号：
 #    - 登记项返回 404/405/连接失败 → 记为 PENDING（黄色），不算通过
 #    - 未登记项返回 404/405        → 记为 FAIL（红色）
+#    - 未登记项返回 404 且契约本身声明了 404 → 视为路由存在（详情类接口的正常结果）
 #    - 登记项已能返回 2xx/4xx      → 提示从清单移除（避免清单腐化）
 #
 #  用法：bash tests/e2e/contract-smoke.sh [dev|test|prod]
@@ -144,13 +145,19 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
     continue
   fi
 
-  # 抽取契约中登记的「路径 + 方法」
+  # 抽取契约中登记的「路径 + 方法 + 是否声明 404」
+  #
+  # 第三列很关键：详情类接口（GET /messages/{id}）对不存在的资源本来就该返回
+  # 404，若把它当作「路由不存在」，每个这样的接口都会永久误报。
   ops="$(awk '
-    /^  \/[^:]*:[[:space:]]*$/ { p = $1; sub(/:$/, "", p); next }
-    /^    (get|post|put|patch|delete):[[:space:]]*$/ {
-      m = $1; sub(/:$/, "", m)
-      if (p != "") printf "%s %s\n", toupper(m), p
+    function flush() {
+      if (m != "" && p != "") printf "%s %s %d\n", toupper(m), p, has404
+      m = ""; has404 = 0
     }
+    /^  \/[^:]*:[[:space:]]*$/ { flush(); p = $1; sub(/:$/, "", p); next }
+    /^    (get|post|put|patch|delete):[[:space:]]*$/ { flush(); m = $1; sub(/:$/, "", m); next }
+    /^        .404.:[[:space:]]*$/ { if (m != "") has404 = 1; next }
+    END { flush() }
   ' "${contract}" | sort -u)"
 
   n_ops="$(printf '%s\n' "${ops}" | grep -c . || true)"
@@ -173,7 +180,9 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   while IFS= read -r op; do
     [ -z "${op}" ] && continue
     method="${op%% *}"
-    path="${op#* }"
+    rest="${op#* }"
+    path="${rest% *}"
+    decl404="${rest##* }"
     url="${base}${path}"
 
     # 只读接口直接 GET；写接口需要合法请求体，此处仅探测「路由是否存在」
@@ -183,14 +192,29 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
     entry="$(pending_line "${svc}" "${method}" "${path}" || true)"
 
     case "${code}" in
-      000|404|405)
+      404)
+        if [ -n "${entry}" ]; then
+          pending=$((pending + 1))
+          info "待实现 ${svc} ${method} ${path} —— ${entry#*#}"
+        elif [ "${decl404}" = "1" ]; then
+          # 契约本身声明了 404（资源不存在），说明路由存在、处理器已生效。
+          # 详情类接口（GET /messages/{id}）用不存在的 id 探测必然得到 404，
+          # 不能据此判「实现不存在」。
+          checked=$((checked + 1))
+          info "404 属契约声明（资源不存在）→ 视为路由存在：${svc} ${method} ${path}"
+        else
+          fail "${svc} ${method} ${path} → 404（契约登记了但实现不存在，违反 R-08 契约先行）"
+          detail "若确实尚未开工，登记到 ${PENDING_FILE} 并关联 docs/05 的 GAP 编号"
+          failed=$((failed + 1))
+        fi
+        ;;
+      000|405)
         if [ -n "${entry}" ]; then
           pending=$((pending + 1))
           info "待实现 ${svc} ${method} ${path} —— ${entry#*#}"
         else
           case "${code}" in
             000) fail "${svc} ${method} ${path} → 连接失败" ;;
-            404) fail "${svc} ${method} ${path} → 404（契约登记了但实现不存在，违反 R-08 契约先行）" ;;
             405) fail "${svc} ${method} ${path} → 405（方法不匹配）" ;;
           esac
           detail "若确实尚未开工，登记到 ${PENDING_FILE} 并关联 docs/05 的 GAP 编号"
