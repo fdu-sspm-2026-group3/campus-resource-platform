@@ -10,8 +10,18 @@
 #  ★ 这是「附加项推迟后保留集成诊断能力」的替代手段（ADR-0008 §6.2）。
 #    它属阶段 1 的 P0 工作，**不随附加项一并推迟**。
 #
+#  前置条件：`make up` 已起全栈。服务全部不可达时本脚本判为「未执行」，
+#            不是「通过」——STRICT=1 下仍然失败。
+#
+#  契约先行（R-08）意味着必然存在「契约已登记、实现尚未开始」的窗口。
+#  这类接口必须登记在 tests/e2e/smoke-pending.txt，并关联 docs/05 的 GAP 编号：
+#    - 登记项返回 404/405/连接失败 → 记为 PENDING（黄色），不算通过
+#    - 未登记项返回 404/405        → 记为 FAIL（红色）
+#    - 登记项已能返回 2xx/4xx      → 提示从清单移除（避免清单腐化）
+#
 #  用法：bash tests/e2e/contract-smoke.sh [dev|test|prod]
 #        make ct            # 等价于 make check-contract --runtime
+#        STRICT=1 bash tests/e2e/contract-smoke.sh   # PENDING 也视为失败
 # ==============================================================================
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)/lib/common.sh"
@@ -20,25 +30,31 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 1
 cd "${REPO_ROOT}" || exit 1
 
 ENV="${1:-dev}"
+PENDING_FILE="tests/e2e/smoke-pending.txt"
+GAP_DOC="docs/05-未完成项.md"
 
 # Bash 3.2 compatible — no associative arrays
-port_base() {
+#
+# 端口规则（ADR-0007 §4.1）：dev=1808x / test=2808x / prod=3808x
+# ★ 不能把「环境前缀 1」与「服务偏移 81」直接拼接——那会得到 181（特权端口），
+#   正确的做法是「环境段 18 + 08 + 服务位 1」= 18081。
+env_band() {
   case "$1" in
-    dev)  echo 1 ;;
-    test) echo 2 ;;
-    prod) echo 3 ;;
+    dev)  echo 18 ;;
+    test) echo 28 ;;
+    prod) echo 38 ;;
     *)    echo "" ;;
   esac
 }
 
-svc_offset() {
+svc_digit() {
   case "$1" in
-    m1-seat)    echo 81 ;;
-    m2-room)    echo 82 ;;
-    m3-ticket)  echo 83 ;;
-    d-identity) echo 84 ;;
-    d-space)    echo 85 ;;
-    d-notify)   echo 86 ;;
+    m1-seat)    echo 1 ;;
+    m2-room)    echo 2 ;;
+    m3-ticket)  echo 3 ;;
+    d-identity) echo 4 ;;
+    d-space)    echo 5 ;;
+    d-notify)   echo 6 ;;
     *)          echo "" ;;
   esac
 }
@@ -55,6 +71,16 @@ svc_prefix() {
   esac
 }
 
+# 在待实现清单中查找一条记录（命中时输出整行）
+pending_line() {
+  [ -f "${PENDING_FILE}" ] || return 1
+  awk -v s="$1" -v m="$2" -v p="$3" '
+    /^[[:space:]]*#/ { next }
+    /^[[:space:]]*$/ { next }
+    $1 == s && toupper($2) == m && $3 == p { print; exit }
+  ' "${PENDING_FILE}"
+}
+
 section "契约可用性冒烟（REQ-X-013，ENV=${ENV}）"
 
 if ! have curl; then
@@ -62,21 +88,55 @@ if ! have curl; then
   summary "contract-smoke"
 fi
 
+# ------------------------------------------------------------------------------
+# 0. 校验待实现清单本身（防止用无依据的条目「假装通过」）
+# ------------------------------------------------------------------------------
+if [ -f "${PENDING_FILE}" ]; then
+  bad_pending=0
+  lineno=0
+  while IFS= read -r line; do
+    lineno=$((lineno + 1))
+    case "${line}" in
+      ''|'#'*) continue ;;
+    esac
+    if ! printf '%s' "${line}" | grep -qE 'GAP-[0-9]{3}'; then
+      fail "${PENDING_FILE}:${lineno} 缺少 GAP 编号"
+      bad_pending=$((bad_pending + 1))
+      continue
+    fi
+    gap="$(printf '%s' "${line}" | grep -oE 'GAP-[0-9]{3}' | head -1)"
+    if [ -f "${GAP_DOC}" ] && ! grep -q "${gap}" "${GAP_DOC}"; then
+      fail "${PENDING_FILE}:${lineno} 引用的 ${gap} 未登记在 ${GAP_DOC}"
+      bad_pending=$((bad_pending + 1))
+    fi
+  done < "${PENDING_FILE}"
+
+  if [ "${bad_pending}" -eq 0 ]; then
+    pass "待实现清单格式合法（${PENDING_FILE}）"
+  else
+    detail "每条待实现接口必须形如：d-space  GET /rooms  # GAP-024 实现未开始"
+  fi
+fi
+
 total_ops=0
 checked=0
 failed=0
+pending=0
+probed=0
+unreachable=0
+down_services=""
 
 for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   contract="contracts/${svc}.v1.yaml"
-  pbase="$(port_base "${ENV}")"
-  off="$(svc_offset "${svc}")"
+  band="$(env_band "${ENV}")"
+  digit="$(svc_digit "${svc}")"
   prefix="$(svc_prefix "${svc}")"
 
-  if [ -z "${pbase}" ] || [ -z "${off}" ] || [ -z "${prefix}" ]; then
+  if [ -z "${band}" ] || [ -z "${digit}" ] || [ -z "${prefix}" ]; then
     continue
   fi
 
-  port="${pbase}${off}"
+  port="${band}08${digit}"
   base="http://localhost:${port}${prefix}"
 
   if [ ! -f "${contract}" ]; then
@@ -102,9 +162,11 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   fi
 
   # 服务可达性
+  probed=$((probed + 1))
   if ! curl -fsS --max-time 3 "http://localhost:${port}/actuator/health" >/dev/null 2>&1; then
-    fail "${svc}：服务不可达（http://localhost:${port}）"
-    failed=$((failed + 1))
+    info "${svc}：不可达（http://localhost:${port}）"
+    unreachable=$((unreachable + 1))
+    down_services="${down_services} ${svc}"
     continue
   fi
 
@@ -118,18 +180,22 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
     # （完整校验见 docs/10 的 I-01 块，需配合测试数据隔离方案，GAP-018）
     code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X "${method}" "${url}" 2>/dev/null || echo 000)"
 
+    entry="$(pending_line "${svc}" "${method}" "${path}" || true)"
+
     case "${code}" in
-      000)
-        fail "${svc} ${method} ${path} → 连接失败"
-        failed=$((failed + 1))
-        ;;
-      404)
-        fail "${svc} ${method} ${path} → 404（契约登记了但实现不存在，违反 R-08 契约先行）"
-        failed=$((failed + 1))
-        ;;
-      405)
-        fail "${svc} ${method} ${path} → 405（方法不匹配）"
-        failed=$((failed + 1))
+      000|404|405)
+        if [ -n "${entry}" ]; then
+          pending=$((pending + 1))
+          info "待实现 ${svc} ${method} ${path} —— ${entry#*#}"
+        else
+          case "${code}" in
+            000) fail "${svc} ${method} ${path} → 连接失败" ;;
+            404) fail "${svc} ${method} ${path} → 404（契约登记了但实现不存在，违反 R-08 契约先行）" ;;
+            405) fail "${svc} ${method} ${path} → 405（方法不匹配）" ;;
+          esac
+          detail "若确实尚未开工，登记到 ${PENDING_FILE} 并关联 docs/05 的 GAP 编号"
+          failed=$((failed + 1))
+        fi
         ;;
       5*)
         fail "${svc} ${method} ${path} → ${code}（服务端错误）"
@@ -138,10 +204,28 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
       *)
         # 2xx / 4xx（业务校验拒绝）都说明路由存在且契约与实现一致
         checked=$((checked + 1))
+        if [ -n "${entry}" ]; then
+          warn "${svc} ${method} ${path} 已可访问，请从 ${PENDING_FILE} 移除该条"
+        fi
         ;;
     esac
   done <<< "${ops}"
 done
+
+# ------------------------------------------------------------------------------
+# 环境未启动 ≠ 检查通过
+# ------------------------------------------------------------------------------
+if [ "${probed}" -gt 0 ] && [ "${unreachable}" -eq "${probed}" ]; then
+  warn "全部 ${probed} 个已登记契约的服务都不可达：运行时冒烟【未执行】（需要先 make up）"
+  detail "这不等于通过。CI 由 e2e 阶段在容器内执行；本地请先 make up 再跑 make ct"
+  if [ "${STRICT}" = "1" ]; then
+    fail "STRICT=1：不允许跳过运行时冒烟"
+  fi
+  summary "contract-smoke"
+elif [ "${unreachable}" -gt 0 ]; then
+  fail "${unreachable}/${probed} 个服务不可达：${down_services# }"
+  failed=$((failed + unreachable))
+fi
 
 if [ "${total_ops}" -eq 0 ]; then
   warn "全部契约尚无登记接口 —— 填充契约后本检查才会产生效果"
@@ -150,9 +234,12 @@ fi
 
 if [ "${failed}" -eq 0 ]; then
   pass "契约登记的 ${checked} 个接口全部可达且与实现一致"
+  if [ "${pending}" -gt 0 ]; then
+    warn "${pending} 个接口按开发阶段待实现（已登记 ${PENDING_FILE}，非通过）"
+  fi
 else
   fail "${failed} 个接口不可用（共 ${total_ops} 个）"
-  detail "常见原因：契约先行但实现未跟进（R-08），或路由前缀与契约不一致"
+  detail "常见原因：契约先行但实现未跟进且未登记待实现清单，或路由前缀与契约不一致"
 fi
 
 summary "contract-smoke"

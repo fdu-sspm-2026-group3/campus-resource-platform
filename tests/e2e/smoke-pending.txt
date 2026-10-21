@@ -1,0 +1,43 @@
+# ==============================================================================
+#  契约运行时冒烟 —— 「待实现」清单
+#
+#  为什么需要这个文件：
+#    AGENTS.md R-08 要求契约先行，因此必然存在「契约已登记、实现尚未开始」的
+#    窗口。这类接口若直接判 FAIL，契约先行本身就会让门禁变红；若直接判 PASS，
+#    就是造假。故单列一档 PENDING：
+#      - 不计入通过（汇总里单独显示）
+#      - 每条必须关联 docs/05 的 GAP 编号，脚本会校验编号是否存在
+#      - 接口一旦可访问，脚本提示从本文件移除（防止清单腐化）
+#      - STRICT=1 时 PENDING 视为失败（发布前必须清空）
+#
+#  格式：<服务名> <METHOD> <契约中的路径> # GAP-nnn 说明
+#  维护：接口实现完成 → 从本文件删除对应行（与 GAP 关闭同一次提交）
+# ==============================================================================
+
+# ---- D-space：契约已冻结，业务实现尚未开始（GAP-024）-------------------------
+d-space  GET     /rooms                          # GAP-024 房间列表未实现
+d-space  POST    /rooms                          # GAP-024 房间创建未实现
+d-space  GET     /rooms/{roomId}                 # GAP-024 房间详情未实现
+d-space  PUT     /rooms/{roomId}                 # GAP-024 房间修改未实现
+d-space  DELETE  /rooms/{roomId}                 # GAP-024 房间注销未实现
+d-space  PUT     /rooms/{roomId}/availability    # GAP-024 开放规则更新未实现
+d-space  GET     /rooms/{roomId}/open-windows    # GAP-024 开放窗口查询未实现
+d-space  GET     /rooms/{roomId}/seats           # GAP-024 房间座位列表未实现
+d-space  GET     /seats/{seatId}                 # GAP-024 座位详情未实现
+d-space  PUT     /seats/{seatId}                 # GAP-024 座位修改未实现
+d-space  POST    /seats/{seatId}                 # GAP-024 座位状态变更未实现
+
+# ---- M3 工单：已有 schema / 状态机 / 迁移，尚无 Controller（GAP-025）----------
+m3-ticket  GET   /tickets                        # GAP-025 工单列表未实现
+m3-ticket  POST  /tickets                        # GAP-025 工单创建未实现
+m3-ticket  GET   /tickets/{id}                   # GAP-025 工单详情未实现
+m3-ticket  POST  /tickets/{id}                   # GAP-025 工单流转未实现
+m3-ticket  GET   /tickets/{id}/timeline          # GAP-025 流转时间线未实现
+m3-ticket  POST  /tickets/{id}/rating            # GAP-025 工单评价未实现
+
+# ---- D-notify：发送主链路已交付，模板管理与渠道列表待补 ------------------------
+d-notify  GET    /templates                      # GAP-026 模板列表未实现
+d-notify  GET    /templates/{templateCode}       # GAP-026 模板详情未实现
+d-notify  GET    /channels                       # GAP-026 渠道列表未实现
+d-notify  POST   /templates                      # GAP-020 模板创建未实现
+d-notify  PUT    /templates/{templateCode}       # GAP-020 模板更新未实现
