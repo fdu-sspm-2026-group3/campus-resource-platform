@@ -1,0 +1,259 @@
+package com.fudan.csp.dspace.api;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.math.BigInteger;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.security.interfaces.RSAPublicKey;
+import java.time.Clock;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Map;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+@Transactional
+class SpaceQueryTest {
+    private static final String BASE = "/api/d/space/v1";
+    private static final String TS = "TIMESTAMPTZ '2026-10-21 00:00:00+00'";
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final KeyPair KEY = keyPair();
+    private static final HttpServer JWKS = jwksServer();
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    private long roomOne;
+    private long roomTwo;
+    private long inactiveRoom;
+    private long deletedRoom;
+    private long fixedSeat;
+    private long railSeat;
+    private long inactiveSeat;
+    private long deletedSeat;
+    private String bearer;
+
+    @DynamicPropertySource
+    static void identityProperties(DynamicPropertyRegistry properties) {
+        properties.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri",
+                () -> "http://localhost:" + JWKS.getAddress().getPort() + "/jwks");
+    }
+
+    @AfterAll
+    static void stopJwks() {
+        JWKS.stop(0);
+    }
+
+    @BeforeEach
+    void fixtures() throws Exception {
+        // 直接准备本服务的测试数据，避免依赖尚未实现的写接口；事务回滚隔离用例。
+        roomOne = room("一号教室", 12, true, false);
+        roomTwo = room("二号教室", 13, true, false);
+        inactiveRoom = room("停用教室", 12, false, false);
+        deletedRoom = room("注销教室", 12, true, true);
+        fixedSeat = seat(roomOne, "A01", "FIXED", true, false);
+        railSeat = seat(roomOne, "A02", "RAIL", true, false);
+        inactiveSeat = seat(roomOne, "A03", "NONE", false, false);
+        deletedSeat = seat(roomOne, "A04", "FIXED", true, true);
+        seat(roomTwo, "A01", "NONE", true, false);
+        bearer = token();
+    }
+
+    @Test
+    void req_p_022_databaseAndApplicationAreReady() throws Exception {
+        mvc.perform(get("/actuator/health")).andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200))
+                .andExpect(jsonPath("$.status").value("UP"));
+        assertThat(jdbc.queryForObject("SELECT success FROM flyway_schema_history WHERE version='1'",
+                Boolean.class)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room", Integer.class)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat", Integer.class)).isEqualTo(5);
+    }
+
+    @Test
+    void req_d_007_listRoomsExcludesDeleted() throws Exception {
+        query("/rooms").andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200)).andExpect(jsonPath("$", hasSize(3)))
+                .andExpect(jsonPath("$[*].roomId", containsInAnyOrder(
+                        (int) roomOne, (int) roomTwo, (int) inactiveRoom)));
+    }
+
+    @Test
+    void req_d_007_filterRoomsByDepartmentAndActive() throws Exception {
+        query("/rooms?departmentId=12&active=true").andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].roomId").value(roomOne))
+                .andExpect(jsonPath("$[0].departmentId").value(12));
+    }
+
+    @Test
+    void req_d_007_filterInactiveRooms() throws Exception {
+        query("/rooms?active=false").andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].roomId").value(inactiveRoom));
+    }
+
+    @Test
+    void req_d_007_roomDetailsMatchContract() throws Exception {
+        query("/rooms/" + roomOne).andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200))
+                .andExpect(jsonPath("$.roomId").value(roomOne))
+                .andExpect(jsonPath("$.name").value("一号教室"))
+                .andExpect(jsonPath("$.location").value("三号楼2层"))
+                .andExpect(jsonPath("$.departmentId").value(12))
+                .andExpect(jsonPath("$.capacity").value(60))
+                .andExpect(jsonPath("$.active").value(true));
+    }
+
+    @Test
+    void req_d_007_missingRoomUsesUnifiedError() throws Exception {
+        assertThat(notFound("/rooms/9223372036854775807")).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void req_d_007_deletedRoomIsNotFound() throws Exception {
+        assertThat(notFound("/rooms/" + deletedRoom)).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void req_d_008_listSeatsStaysWithinRoomAndExcludesDeleted() throws Exception {
+        query("/rooms/" + roomOne + "/seats").andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200))
+                .andExpect(jsonPath("$", hasSize(3)))
+                .andExpect(jsonPath("$[*].seatId", containsInAnyOrder(
+                        (int) fixedSeat, (int) railSeat, (int) inactiveSeat)));
+    }
+
+    @Test
+    void req_d_008_filterSeatsBySocketAndActive() throws Exception {
+        query("/rooms/" + roomOne + "/seats?powerSocketType=FIXED&active=true")
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200)).andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].seatId").value(fixedSeat));
+    }
+
+    @Test
+    void req_d_008_seatDetailsMatchContract() throws Exception {
+        query("/seats/" + fixedSeat).andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200))
+                .andExpect(jsonPath("$.seatId").value(fixedSeat))
+                .andExpect(jsonPath("$.roomId").value(roomOne))
+                .andExpect(jsonPath("$.seatNo").value("A01"))
+                .andExpect(jsonPath("$.powerSocketType").value("FIXED"))
+                .andExpect(jsonPath("$.active").value(true));
+    }
+
+    @Test
+    void req_d_008_missingSeatUsesUnifiedError() throws Exception {
+        assertThat(notFound("/seats/9223372036854775807")).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void req_d_008_deletedSeatIsNotFound() throws Exception {
+        assertThat(notFound("/seats/" + deletedSeat)).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void req_d_008_missingRoomSeatListIsNotFound() throws Exception {
+        assertThat(notFound("/rooms/9223372036854775807/seats")).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
+    private ResultActions query(String path) throws Exception {
+        return mvc.perform(get(BASE + path).header("Authorization", "Bearer " + bearer));
+    }
+
+    private String notFound(String path) throws Exception {
+        var result = query(path).andExpect(status().isNotFound()).andReturn();
+        var body = JSON.readTree(result.getResponse().getContentAsString());
+        assertThat(body.path("message").asText()).isNotBlank();
+        return body.path("code").asText();
+    }
+
+    private long room(String name, int department, boolean active, boolean deleted) {
+        return jdbc.queryForObject("INSERT INTO room(name,location,department_id,capacity,active,"
+                + "created_at,updated_at,deleted_at) VALUES (?, '三号楼2层', ?, 60, ?, "
+                + TS + ", " + TS + ", " + (deleted ? TS : "NULL") + ") RETURNING id",
+                Long.class, name, department, active);
+    }
+
+    private long seat(long room, String number, String socket, boolean active, boolean deleted) {
+        return jdbc.queryForObject("INSERT INTO seat(room_id,seat_no,power_socket_type,active,"
+                + "created_at,updated_at,deleted_at) VALUES (?, ?, ?, ?, " + TS + ", " + TS
+                + ", " + (deleted ? TS : "NULL") + ") RETURNING id", Long.class,
+                room, number, socket, active);
+    }
+
+    private static KeyPair keyPair() {
+        try {
+            var generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            return generator.generateKeyPair();
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot create test signing key", e);
+        }
+    }
+
+    private static String encoded(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String unsigned(BigInteger number) {
+        byte[] bytes = number.toByteArray();
+        return encoded(bytes[0] == 0 ? Arrays.copyOfRange(bytes, 1, bytes.length) : bytes);
+    }
+
+    private static HttpServer jwksServer() {
+        try {
+            var key = (RSAPublicKey) KEY.getPublic();
+            byte[] body = JSON.writeValueAsBytes(Map.of("keys", new Object[]{Map.of(
+                    "kty", "RSA", "kid", "g1-03-test", "use", "sig", "alg", "RS256",
+                    "n", unsigned(key.getModulus()), "e", unsigned(key.getPublicExponent()))}));
+            var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            server.createContext("/jwks", exchange -> {
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                try (var output = exchange.getResponseBody()) { output.write(body); }
+            });
+            server.start();
+            return server;
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot start test JWKS endpoint", e);
+        }
+    }
+
+    private static String token() throws Exception {
+        long now = Clock.systemUTC().instant().getEpochSecond();
+        String header = encoded(JSON.writeValueAsBytes(Map.of("alg", "RS256", "kid", "g1-03-test")));
+        String payload = encoded(JSON.writeValueAsBytes(Map.of("sub", "g1-03-reader",
+                "iat", now, "exp", now + 300)));
+        String input = header + "." + payload;
+        var signature = Signature.getInstance("SHA256withRSA");
+        signature.initSign(KEY.getPrivate());
+        signature.update(input.getBytes(StandardCharsets.US_ASCII));
+        return input + "." + encoded(signature.sign());
+    }
+}
