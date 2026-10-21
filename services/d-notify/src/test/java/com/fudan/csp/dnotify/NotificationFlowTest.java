@@ -206,6 +206,18 @@ class NotificationFlowTest {
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     }
 
+    @Test
+    @DisplayName("REQ-X-013 未匹配的路由返回 404 而非 500")
+    void req_x_013_unknownRouteReturns404() {
+        // 契约冒烟会探测契约登记但实现未跟进的接口。若这类请求被全局异常处理器
+        // 兜底成 500，调用方与冒烟脚本都会把「接口不存在」误判为「服务内部错误」。
+        ResponseEntity<Map> resp = rest.getForEntity(
+                "/api/d/notify/v1/no-such-endpoint", Map.class);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(resp.getBody().get("code")).isEqualTo("RESOURCE_NOT_FOUND");
+    }
+
     // --------------------------------------------------------------------------
     // 工具
     // --------------------------------------------------------------------------

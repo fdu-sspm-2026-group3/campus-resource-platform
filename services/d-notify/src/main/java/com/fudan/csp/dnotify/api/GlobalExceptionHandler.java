@@ -13,6 +13,8 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import com.fudan.csp.dnotify.api.dto.ErrorResponse;
 import com.fudan.csp.dnotify.domain.NotifyException;
@@ -47,6 +49,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleBadRequest(Exception e) {
         return ResponseEntity.badRequest()
                 .body(ErrorResponse.of("INVALID_ARGUMENT", e.getMessage(), traceId()));
+    }
+
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<ErrorResponse> handleNoRoute(Exception e) {
+        // 必须单独处理：否则会被下面的 Exception 兜底捕获并转成 500，
+        // 调用方与契约冒烟会把「接口不存在」误判为「服务内部错误」。
+        return ResponseEntity.status(404)
+                .body(ErrorResponse.of("RESOURCE_NOT_FOUND", "请求的接口不存在", traceId()));
     }
 
     @ExceptionHandler(Exception.class)

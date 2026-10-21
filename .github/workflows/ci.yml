@@ -56,6 +56,19 @@ jobs:
           distribution: temurin
           cache: maven
 
+      - name: 安装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: 构建前端（全栈构建的一部分，REQ-P-011）
+        run: |
+          cd web
+          npm ci --no-audit --no-fund
+          npm run build
+
       - name: 构建 + 单元测试 + 集成测试
         run: mvn -B -ntp verify
 
