@@ -1,88 +1,460 @@
-# ==============================================================================
-#  D-identity RBAC 身份权限与审计 —— 服务契约
-#
-#  ★ 本文件是本服务对外接口的唯一真源（single source of truth）。
-#    Owner: G2 / P4
-#
-#  硬性规则：
-#    R-08  修改任何对外行为的顺序必须是：本文件 → 测试 → 实现
-#    R-11  破坏性变更（删字段/改语义/改必填/改错误码含义）必须升版本（/v2）
-#    R-12  所有写操作必须支持幂等（Idempotency-Key）
-#    R-13  错误响应统一结构 { code, message, traceId, details }，code 必须在此登记
-#    R-10  禁止在本服务中重新实现其他服务的业务逻辑
-#
-#  契约的人读版本见 docs/02-跨模块接口契约.md（冲突时以本文件为准）。
-#
-#  当前状态：骨架（paths 为空）。内容由 owner 在对应提交块中填充，
-#            见 docs/10-实施序列与提交剧本.md。
-# ==============================================================================
-
+# G2-01：D-identity v1 接口契约草案；接口定义不代表业务实现或需求验收完成。
+# Owner: G2 / P4。依据 docs/00 REQ-D-002/003/004/005、docs/02 §1/§3/§13.3。
+# R-08 契约 → 测试 → 实现；R-11 破坏性修改升版本；R-12 写操作幂等；R-13 统一错误。
 openapi: 3.1.0
-
 info:
   title: D-identity RBAC 身份权限与审计 服务契约
   version: 1.0.0
+  contact: { name: G2 / P4 }
   description: |
-    校园资源服务平台 —— D-identity RBAC 身份权限与审计
-
-    Owner: G2 / P4
-    基础路径: /api/d/identity/v1
-    数据库: db_d_identity_<env>
-
-    错误码登记（R-13）：新增错误码必须写入下方 components.schemas.ErrorCode 的枚举，
-    并同步更新 docs/02-跨模块接口契约.md §1.5。
-  contact:
-    name: G2 / P4
-
+    基础路径 /api/d/identity/v1，数据仅属于 db_d_identity_<env>。
+    JWT 至少包含 sub、roles、permissions、exp；消费方通过 JWKS 本地验签。
+    本块仅定义契约；后续迁移、测试、实现按 docs/10 分块进行。
+    错误码复用 docs/02 §1.5；新增错误码须同步该文档，不返回异常栈或 SQL。
+  x-status: draft
+x-task:
+  id: TASK-G2-01
+  block: G2-01
+  requirements: [REQ-D-002, REQ-D-003, REQ-D-004, REQ-D-005]
+  scope: contracts/d-identity.v1.yaml
+  sequence: contract(d-identity) → 人工验收；不自动执行下一块
+  validation: A-NONE；make check-contract、make verify；运行时失败如实报告
+x-pending-decisions:
+  - docs/02 登录示例含 refreshToken，但刷新、撤销和轮换流程未定义；该字段暂为可选，不新增刷新端点。
+  - GAP-003 完整权限码待冻结；权限字段为可扩展字符串，不凭本契约示例冻结权限全集。
+  - ADR-0002 U-02 的审批人解析、资源范围和人员交接未决；authorize 不承担审批人枚举或选择。
+  - 审计分页/时间边界、配置响应裁剪及幂等作用域和保留期限为本草案提出的接口细节，待消费方评审。
 servers:
-  - url: http://localhost:18084
-    description: dev（宿主机直连，端口段 1xxxx）
-  - url: http://localhost:28084
-    description: test（端口段 2xxxx）
-  - url: http://localhost:38084
-    description: prod（端口段 3xxxx）
-
-tags: []
-
-# ==============================================================================
-# 接口定义（由 owner 填充）
-#
-# 路径写法：以 /api/d/identity/v1 之后的部分为 key。
-#   例：/api/d/identity/v1/reservations  →  /reservations
-#
-# 每个接口必须写全：
-#   - parameters / requestBody 的必填性与校验规则
-#   - 成功响应（含示例）
-#   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
-# ==============================================================================
-paths: {}
-
+  - { url: 'http://localhost:18084/api/d/identity/v1', description: dev }
+  - { url: 'http://localhost:28084/api/d/identity/v1', description: test }
+  - { url: 'http://localhost:38084/api/d/identity/v1', description: prod }
+tags:
+  - { name: Identity, description: 登录、当前用户及公钥 }
+  - { name: Authorization, description: 动态权限查询 }
+  - { name: Audit, description: 审计采集与受控查询 }
+  - { name: Config, description: 配置读取与变更 }
+security:
+  - { bearerAuth: [] }
+paths:
+  /auth/login:
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+      - { $ref: '#/components/parameters/CallerService' }
+    post:
+      tags: [Identity]
+      operationId: login
+      summary: 校验凭据并签发 JWT
+      x-requirements: [REQ-D-002]
+      security: []
+      description: |
+        公开端点。校验账号启用状态及密码，不泄露密码或令牌到日志、审计或错误详情。
+        Idempotency-Key 与凭据请求、channel 及本端点绑定；不能仅凭相同键取回其他账号的令牌。
+        重放必须再次校验请求与凭据，返回首次成功结果，不重复签发；不同请求体返回 409。
+        JWT 的 sub 为用户 ID 字符串，roles/permissions 为字符串数组，exp 为过期的 Unix 秒。
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/LoginRequest' }, example: { username: example-student, password: example-password, channel: WEB } }
+      responses:
+        '200': { $ref: '#/components/responses/LoginOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/BadCredentials' }
+        '403': { $ref: '#/components/responses/AccountDisabled' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /me:
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+      - { $ref: '#/components/parameters/CallerService' }
+    get:
+      tags: [Identity]
+      operationId: getCurrentUser
+      summary: 获取当前用户的最小身份资料
+      x-requirements: [REQ-D-002]
+      description: 主体取自已验证 JWT 的 sub；不接受调用方指定其他用户。仅返回联调所需资料，不返回密码、手机号或邮箱。
+      responses:
+        '200': { $ref: '#/components/responses/UserOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/AccountDisabled' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /.well-known/jwks.json:
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+      - { $ref: '#/components/parameters/CallerService' }
+    get:
+      tags: [Identity]
+      operationId: getJwks
+      summary: 获取 JWT 验签用 RSA 公钥集合
+      x-requirements: [REQ-D-002]
+      security: []
+      description: 公开端点；仅返回公钥，不含任何私钥参数。消费服务启动时获取并缓存 10 分钟，不逐次调用身份服务验签。
+      responses:
+        '200': { $ref: '#/components/responses/JwksOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /authorize:
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+      - { $ref: '#/components/parameters/CallerService' }
+    post:
+      tags: [Authorization]
+      operationId: authorize
+      summary: 判断主体是否拥有指定权限
+      x-requirements: [REQ-D-003]
+      description: |
+        只读查询，无业务副作用，不要求 Idempotency-Key。拒绝判定是正常 200，allowed=false，不返回权限判定的 403。
+        401/403 仅表示调用者未认证或无权查询该主体/资源；跨主体查询须经授权，不能信任请求中的 subjectId 或调用方标头。
+        matchedRoles 不是候选审批人列表；resource 仅为判定上下文，资源范围规则待 ADR-0002 U-02 确认。
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/AuthorizeRequest' }, example: { subjectId: 1024, permission: ROOM_BOOKING_APPROVE, resource: { roomId: 7, type: CLASSROOM } } }
+      responses:
+        '200': { $ref: '#/components/responses/AuthorizationOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /audit-events:
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+      - { $ref: '#/components/parameters/CallerService' }
+    post:
+      tags: [Audit]
+      operationId: submitAuditEvent
+      summary: 幂等接收审计事件
+      x-requirements: [REQ-D-004]
+      description: |
+        服务间调用必须带 X-Caller-Service，并以已认证且获授权的调用方身份校验 service；标头本身不证明身份。
+        eventId 为业务幂等键，建议也用作 Idempotency-Key；同一事件重放仍返回 202，不重复落库。
+        eventId 全局唯一，去重独立于标头；同一 eventId 或同一作用域的幂等键对应不同请求体返回 409。
+        上报幂等键按已认证调用者、方法及完整路径隔离；即使更换幂等键，重复 eventId 也不能重复落库。
+        202 表示已可靠接收待异步落库，不等于查询已可见；可靠接收失败返回 503。
+        调用方异步上报并保留本地待发重试，失败不得阻断业务；连接 1s/读取 3s，最多重试 2 次后进入本地待发流程。
+        before/after 仅上报必要变更，不含密码、令牌或完整个人数据。
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/AuditEvent' }, example: { eventId: 'm2-room:booking-5521:approved:1', service: m2-room, actorId: 1024, actorType: USER, action: ROOM_BOOKING_APPROVED, resourceType: ROOM_BOOKING, resourceId: '5521', before: { status: PENDING_L2 }, after: { status: APPROVED }, occurredAt: '2026-10-20T14:03:11+08:00', requestId: 'b3f1c2a4-0000-4000-8000-000000000001' } }
+      responses:
+        '202': { $ref: '#/components/responses/AuditAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      tags: [Audit]
+      operationId: listAuditEvents
+      summary: 按条件查询审计记录
+      x-requirements: [REQ-D-004]
+      description: 仅限具备审计查询权限的调用方，不能凭普通登录身份读取全量审计。过滤条件取交集，时间为 [from,to)，from 必须早于 to；按 occurredAt 降序、eventId 升序分页。权限码待 GAP-003 冻结。
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: service, in: query, schema: { type: string, minLength: 1 } }
+        - { name: actorId, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: resourceType, in: query, schema: { type: string, minLength: 1 } }
+        - { name: resourceId, in: query, schema: { type: string, minLength: 1 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/AuditPageOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /configs:
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+      - { $ref: '#/components/parameters/CallerService' }
+    get:
+      tags: [Config]
+      operationId: listConfigs
+      summary: 按前缀读取已授权的配置
+      x-requirements: [REQ-D-005]
+      description: prefix 按字面前缀匹配；不传时返回调用方可读集合，无匹配返回空 items。仅返回已授权配置，不得用公共参数接口存放或泄露密钥。
+      parameters:
+        - { name: prefix, in: query, schema: { type: string, maxLength: 128 }, example: m1. }
+      responses:
+        '200': { $ref: '#/components/responses/ConfigListOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /configs/{key}:
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+      - { $ref: '#/components/parameters/CallerService' }
+      - { name: key, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 128 }, example: m1.booking.max-hours }
+    get:
+      tags: [Config]
+      operationId: getConfig
+      summary: 读取配置值及版本
+      x-requirements: [REQ-D-005]
+      description: 仅返回调用方可读的配置。响应 ETag 为带双引号的十进制 version，如 "3"；消费服务通过推送或短 TTL 缓存刷新，不要求重新部署。本块不新增条件请求语义。
+      responses:
+        '200': { $ref: '#/components/responses/ConfigOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/ConfigNotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    put:
+      tags: [Config]
+      operationId: updateConfig
+      summary: 在线修改既有配置并保存变更历史
+      x-requirements: [REQ-D-005]
+      description: |
+        需 SYSTEM_CONFIG_WRITE，操作人取自已验证身份。配置值按 key 对应规则校验，不接受伪造操作人、版本或更新时间。
+        写入与不可丢失的变更留痕一并成功后返回 200；记录操作人、旧值、新值及变更时间，不仅记录最后一次修改者。
+        version 单调递增；幂等重放返回首次结果，不重复递增或新增历史。幂等键按认证调用者、方法及完整路径隔离。
+        不存在的 key 返回 404，不借本接口创建配置键。已约定键和值沿用 docs/02 §3.5，不在本块修改默认值。
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/ConfigUpdate' }, example: { value: 4 } }
+      responses:
+        '200': { $ref: '#/components/responses/ConfigOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/ConfigNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT, description: 验证签名、有效期及既定签发方约束；调用方标头不能替代认证 }
+  parameters:
+    RequestId: { name: X-Request-Id, in: header, required: false, description: UUID；缺失由服务生成并回传，格式错误返回 400, schema: { type: string, format: uuid } }
+    CallerService: { name: X-Caller-Service, in: header, required: false, description: 服务间调用必填；受保护端点须与认证调用方匹配；浏览器可省略，不凭此标头授权, schema: { type: string, minLength: 1, maxLength: 64 } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, description: 写操作必填；同一作用域同键同请求返回首次结果，不同请求返回 409；重放也须认证或重新校验凭据，不存储明文密码, schema: { type: string, minLength: 1, maxLength: 128 } }
+  headers:
+    RequestId: { description: 回传请求追踪 UUID, schema: { type: string, format: uuid } }
+    ServiceVersion: { description: 当前服务版本, schema: { type: string }, example: d-identity/0.1.0 }
+    ETag: { description: 带双引号的配置版本, schema: { type: string, pattern: '^"[1-9][0-9]*"$' }, example: '"3"' }
   schemas:
-    # 统一错误结构（AGENTS.md R-13）
+    Id: { type: integer, format: int64, minimum: 1 }
+    StringSet: { type: array, uniqueItems: true, items: { type: string, minLength: 1 } }
+    User:
+      type: object
+      required: [id, username, displayName, departmentId, roles, permissions]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        username: { type: string, minLength: 1 }
+        displayName: { type: string, minLength: 1 }
+        departmentId: { type: [integer, 'null'], format: int64, minimum: 1, description: 未关联院系时为 null }
+        roles: { $ref: '#/components/schemas/StringSet' }
+        permissions: { $ref: '#/components/schemas/StringSet' }
+      example: { id: 1024, username: example-student, displayName: 示例学生, departmentId: 12, roles: [STUDENT], permissions: [SEAT_BOOK, ROOM_BOOKING_SUBMIT] }
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, channel]
+      properties:
+        username: { type: string, minLength: 1 }
+        password: { type: string, minLength: 1, format: password, writeOnly: true }
+        channel: { type: string, enum: [WEB], description: 当前仅 Web 学生端和管理端，不实现微信小程序 }
+    LoginResult:
+      type: object
+      required: [accessToken, expiresIn, user]
+      properties:
+        accessToken: { type: string, minLength: 1, description: JWT，生产环境通过 HTTPS 传输，不得写日志 }
+        refreshToken: { type: string, minLength: 1, description: 基线示例保留的可选字段；刷新生命周期未定义，消费方不能依赖其存在 }
+        expiresIn: { type: integer, minimum: 1, description: accessToken 有效秒数，不在契约中冻结时长 }
+        user: { $ref: '#/components/schemas/User' }
+      example: { accessToken: example.jwt.token, expiresIn: 3600, user: { id: 1024, username: example-student, displayName: 示例学生, departmentId: 12, roles: [STUDENT], permissions: [SEAT_BOOK, ROOM_BOOKING_SUBMIT] } }
+    RsaPublicJwk:
+      type: object
+      additionalProperties: false
+      required: [kty, kid, use, alg, n, e]
+      properties:
+        kty: { type: string, const: RSA }
+        kid: { type: string, minLength: 1 }
+        use: { type: string, const: sig }
+        alg: { type: string, const: RS256 }
+        n: { type: string, pattern: '^[A-Za-z0-9_-]+$', description: RSA 模数的无填充 base64url 编码 }
+        e: { type: string, pattern: '^[A-Za-z0-9_-]+$', description: RSA 公共指数的无填充 base64url 编码 }
+    Jwks:
+      type: object
+      required: [keys]
+      properties:
+        keys: { type: array, minItems: 1, items: { $ref: '#/components/schemas/RsaPublicJwk' } }
+      example: { keys: [{ kty: RSA, kid: example-public-key, use: sig, alg: RS256, n: xajXHFQDE03ADTbFeIW_HLBHJe9H4AtAIb1UMqc_aVhoOfGr4uhu9Sn3d6-jD4igNQJrICvei36cdgOS_4-lFdcWE6Ukl5T0XVTb7RfLCwAA2Q2tLMsNZhRsJcetsXca4B4xrpGPlNidGBjhOM1RF1wBSQ_OE0LX-tMDh5q8jBnusl885I_Fuva24b9AOU5Ey-tF5nQnHbhPZRAQphzEFbtwknk3hLXwNUlLVGSSCf2iF5Sdq0_gnKGvqYmO3ZrB812pBdQnpkMx3gD7l6YqG-_UKvOBMeL_uR0pTyapwWhM6D0Km6O9g1X3KDJH-ohoV-kNg5ewOBc9su_5dM8A1w, e: AQAB }] }
+    AuthorizeRequest:
+      type: object
+      additionalProperties: false
+      required: [subjectId, permission]
+      properties:
+        subjectId: { $ref: '#/components/schemas/Id' }
+        permission: { type: string, minLength: 1, example: ROOM_BOOKING_APPROVE }
+        resource: { type: object, additionalProperties: true, description: 可选资源上下文；不作为免认证的授权依据 }
+    AuthorizationResult:
+      type: object
+      required: [allowed, reason, matchedRoles]
+      properties:
+        allowed: { type: boolean }
+        reason: { type: string, minLength: 1, description: 判定原因，例如 ROLE_MISSING；拒绝不是错误响应，不冻结原因全集 }
+        matchedRoles: { $ref: '#/components/schemas/StringSet' }
+      example: { allowed: false, reason: ROLE_MISSING, matchedRoles: [TEACHER] }
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [eventId, service, actorId, actorType, action, resourceType, resourceId, occurredAt, requestId]
+      allOf:
+        - if: { properties: { actorType: { const: USER } }, required: [actorType] }
+          then: { properties: { actorId: { $ref: '#/components/schemas/Id' } } }
+      properties:
+        eventId: { type: string, minLength: 1 }
+        service: { type: string, minLength: 1 }
+        actorId: { type: [integer, 'null'], format: int64, minimum: 1, description: USER 必须为有效用户 ID；无用户的系统事件可为 null }
+        actorType: { type: string, minLength: 1, example: USER }
+        action: { type: string, minLength: 1 }
+        resourceType: { type: string, minLength: 1 }
+        resourceId: { type: string, minLength: 1 }
+        before: { type: object, additionalProperties: true }
+        after: { type: object, additionalProperties: true }
+        occurredAt: { type: string, format: date-time }
+        requestId: { type: string, format: uuid, description: 原业务请求追踪 ID；重试保持不变，不要求等于上报请求的 X-Request-Id }
+    AuditPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, format: int64, minimum: 0 }
+      example: { items: [], page: 0, size: 20, total: 0 }
+    ConfigValue: { type: [string, number, boolean, object, array, 'null'], description: JSON 配置值，按具体 key 的业务类型和范围校验 }
+    ConfigUpdate:
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value: { $ref: '#/components/schemas/ConfigValue' }
+    ConfigEntry:
+      type: object
+      required: [key, value, version, updatedAt, updatedBy]
+      properties:
+        key: { type: string, minLength: 1, maxLength: 128 }
+        value: { $ref: '#/components/schemas/ConfigValue' }
+        version: { type: integer, format: int64, minimum: 1 }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: [integer, 'null'], format: int64, minimum: 1, description: 最后修改的用户 ID；种子配置尚无人工修改时为 null，不替代完整变更历史 }
+      example: { key: m1.booking.max-hours, value: 4, version: 3, updatedAt: '2026-10-21T09:00:00+08:00', updatedBy: 1024 }
+    ConfigList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ConfigEntry' } }
+      example: { items: [] }
     Error:
       type: object
       required: [code, message]
       properties:
-        code:
-          type: string
-          description: 大写下划线枚举，必须在本文件登记
-        message:
-          type: string
-          description: 面向用户的可读信息，不得包含堆栈或 SQL
-        traceId:
-          type: string
-        details:
-          type: object
-          additionalProperties: true
-
+        code: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string, description: 面向用户的可读信息，不得含堆栈或 SQL }
+        traceId: { type: string, format: uuid }
+        details: { type: object, additionalProperties: true }
+      example: { code: INVALID_ARGUMENT, message: 参数校验失败, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} }
     ErrorCode:
       type: string
-      description: 本服务的错误码枚举
-      enum:
-        - INVALID_ARGUMENT
-        - UNAUTHENTICATED
-        - FORBIDDEN_MISSING_PERMISSION
-        - RESOURCE_NOT_FOUND
-        - CONFLICT
-        - INTERNAL_ERROR
+      description: 复用 docs/02 §1.5；PERMISSION_DENIED 表示正常拒绝判定，不作为错误码。
+      enum: [INVALID_ARGUMENT, UNAUTHENTICATED, FORBIDDEN_MISSING_PERMISSION, RESOURCE_NOT_FOUND, CONFLICT, INTERNAL_ERROR, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, RATE_LIMITED, UPSTREAM_UNAVAILABLE, BAD_CREDENTIALS, ACCOUNT_DISABLED, CONFIG_KEY_NOT_FOUND]
+  responses:
+    LoginOk:
+      description: 登录成功；示例令牌是无效的展示文本，所有身份示例均为虚构。
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/LoginResult' } } }
+    UserOk:
+      description: 当前用户资料与角色、权限
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/User' } } }
+    JwksOk:
+      description: RSA 公钥集合；示例仅含一次性生成的公开材料，不得用于真实签发。
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Jwks' } } }
+    AuthorizationOk:
+      description: 判定完成；allowed=false 仍为 200
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/AuthorizationResult' } } }
+    AuditAccepted:
+      description: 已可靠接收等待异步落库；幂等重放同样返回 202，无响应体
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+    AuditPageOk:
+      description: 审计记录分页结果
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/AuditPage' } } }
+    ConfigOk:
+      description: 配置值及版本；修改成功时旧值、新值与操作人已持久留痕
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' }, ETag: { $ref: '#/components/headers/ETag' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/ConfigEntry' } } }
+    ConfigListOk:
+      description: 调用方可读的配置集合
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/ConfigList' } } }
+    BadRequest:
+      description: INVALID_ARGUMENT：缺失必填字段、标头或参数校验失败
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: INVALID_ARGUMENT, message: 参数校验失败, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    Unauthenticated:
+      description: UNAUTHENTICATED：未认证、令牌无效或过期
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: UNAUTHENTICATED, message: 请重新登录, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    BadCredentials:
+      description: BAD_CREDENTIALS：用户名或密码错误；不提示账号是否存在
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: BAD_CREDENTIALS, message: 用户名或密码错误, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    AccountDisabled:
+      description: ACCOUNT_DISABLED：账户已停用
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: ACCOUNT_DISABLED, message: 账户已停用, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    Forbidden:
+      description: FORBIDDEN_MISSING_PERMISSION：调用者缺少此操作所需权限
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: FORBIDDEN_MISSING_PERMISSION, message: 缺少所需权限, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    ConfigNotFound:
+      description: CONFIG_KEY_NOT_FOUND：配置键不存在
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: CONFIG_KEY_NOT_FOUND, message: 配置项不存在, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    Conflict:
+      description: CONFLICT / IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY：状态冲突或同一幂等键/事件 ID 对应不同请求体
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, message: 幂等键已用于不同请求, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    RateLimited:
+      description: RATE_LIMITED：请求被限流
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: RATE_LIMITED, message: 请求过于频繁, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    InternalError:
+      description: INTERNAL_ERROR：未预期错误；不返回内部实现细节
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: INTERNAL_ERROR, message: 服务内部错误, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
+    Unavailable:
+      description: UPSTREAM_UNAVAILABLE：必要依赖不可用；调用方按既定超时、重试与降级规则处理
+      headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' }, example: { code: UPSTREAM_UNAVAILABLE, message: 必要依赖暂时不可用, traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} } } }
