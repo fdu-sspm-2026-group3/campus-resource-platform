@@ -14,6 +14,17 @@
 #  维护：接口实现完成 → 从本文件删除对应行（与 GAP 关闭同一次提交）
 # ==============================================================================
 
+# ---- D-identity：契约先行阶段，HTTP 实现待完成（GAP-032）---------------------
+d-identity  POST  /auth/login                 # GAP-032 登录与 JWT 签发未实现
+d-identity  GET   /me                         # GAP-032 当前用户查询未实现
+d-identity  GET   /.well-known/jwks.json       # GAP-032 验签公钥接口未实现
+d-identity  POST  /authorize                  # GAP-032 动态权限查询未实现
+d-identity  POST  /audit-events               # GAP-032 审计上报未实现
+d-identity  GET   /audit-events               # GAP-032 审计查询未实现
+d-identity  GET   /configs                    # GAP-032 配置列表未实现
+d-identity  GET   /configs/{key}              # GAP-032 单项配置查询未实现
+d-identity  PUT   /configs/{key}              # GAP-032 配置更新未实现
+
 # ---- M2：G2-12 已交付契约草案，HTTP 实现按后续块推进（GAP-030）--------------
 m2-room  POST   /room-bookings                    # GAP-030 申请提交未实现（G2-14/15）
 m2-room  GET    /room-bookings                    # GAP-030 申请列表未实现

@@ -48,12 +48,14 @@ ${COMPOSE} up -d postgres >/dev/null
 #   （建 6 个业务库），此时 pg_isready 已经返回 0，但目标库还不存在。
 #   若据此判定「数据库就绪」并立刻检查库，会稳定误报 0/6。
 #   因此这里只把 pg_isready 当作「容器起来了」的初判，真正的就绪以库存在为准。
+# 初始化临时实例只监听 Unix socket；探测 TCP 避免将临时实例当成正式实例。
+# 显式连接已存在的 postgres 库，避免默认尝试不存在的 csp 库。
 for i in $(seq 1 30); do
-  ${COMPOSE} exec -T postgres pg_isready -U csp >/dev/null 2>&1 && break
+  ${COMPOSE} exec -T postgres pg_isready -h 127.0.0.1 -U csp -d postgres >/dev/null 2>&1 && break
   sleep 1
 done
 
-if ${COMPOSE} exec -T postgres pg_isready -U csp >/dev/null 2>&1; then
+if ${COMPOSE} exec -T postgres pg_isready -h 127.0.0.1 -U csp -d postgres >/dev/null 2>&1; then
   pass "PostgreSQL 进程已接受连接"
 else
   fail "PostgreSQL 未在 30 秒内启动 —— 查看 \`make logs SVC=postgres\`"
