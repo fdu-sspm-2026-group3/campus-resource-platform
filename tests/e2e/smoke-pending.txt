@@ -14,6 +14,15 @@
 #  维护：接口实现完成 → 从本文件删除对应行（与 GAP 关闭同一次提交）
 # ==============================================================================
 
+# ---- M2：G2-12 已交付契约草案，HTTP 实现按后续块推进（GAP-030）--------------
+m2-room  POST   /room-bookings                    # GAP-030 申请提交未实现（G2-14/15）
+m2-room  GET    /room-bookings                    # GAP-030 申请列表未实现
+m2-room  GET    /room-bookings/{id}               # GAP-030 申请详情未实现
+m2-room  POST   /room-bookings/{id}:approve       # GAP-030 审批通过未实现（G2-16/17）
+m2-room  POST   /room-bookings/{id}:reject        # GAP-030 审批驳回未实现（G2-16/17）
+m2-room  POST   /room-bookings/{id}:cancel        # GAP-030 待审批申请撤销未实现（G2-30）
+m2-room  GET    /room-bookings/{id}/timeline      # GAP-030 申请时间线未实现（G2-27）
+
 # ---- D-space：契约已冻结，业务实现尚未开始（GAP-024）-------------------------
 d-space  GET     /rooms                          # GAP-024 房间列表未实现
 d-space  POST    /rooms                          # GAP-024 房间创建未实现

@@ -58,9 +58,14 @@ d-space   GET       /rooms          # GAP-024 房间列表未实现
 ## 运行
 
 ```bash
+make test-contract-parser  # 两个实际 AWK 解析器的回归，不需要启动服务
+make check-contract       # 含解析回归及契约静态检查
+make ct                   # 运行时冒烟；待实现操作按清单独立报告
 make e2e          # 起 test 环境并跑全部用例
 make e2e-down     # 清理
 ```
+
+路径回归位于 `tests/scripts/test_contract_paths.py`，使用 Python 标准库调用脚本中的实际 AWK 程序，覆盖普通路径、冒号动作路径、M2 的 7 个操作及 404 元数据。它验证现有缩进格式下的操作抽取，不是完整 YAML/OpenAPI 校验器。M2 尚未实现的操作归属 GAP-030；解析器缺陷 GAP-031 的修复不代表这些接口已实现。
 
 ## 当前状态
 
