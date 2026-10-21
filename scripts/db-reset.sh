@@ -90,26 +90,68 @@ else
   detail "检查 infra/docker/postgres/init/01-create-databases.sh 与 \`make logs SVC=postgres\`"
 fi
 
+# 库存在 ≠ 可连接（权限、连接数上限、初始化未完成都可能拒绝连接）
+unconnectable=""
+for db in ${DBS}; do
+  if ! ${COMPOSE} exec -T postgres psql -U csp -d "${db}_${ENV}" -tAc 'SELECT 1' >/dev/null 2>&1; then
+    unconnectable="${unconnectable} ${db}_${ENV}"
+  fi
+done
+
+if [ -z "${unconnectable}" ]; then
+  pass "6 个 database 均可连接"
+else
+  fail "以下 database 无法连接：${unconnectable# }"
+  detail "查看 \`make logs SVC=postgres\`；常见原因：初始化脚本失败、权限或连接数问题"
+fi
+
 # ---- 4. 执行迁移与种子 -------------------------------------------------------
+SERVICES="d-identity d-space d-notify m1-seat m2-room m3-ticket"
+
+# 单个服务是否健康。
+# ★ 服务镜像（eclipse-temurin:17-jre-jammy + apt install curl）里**只有 curl，
+#   没有 wget**；原先用 wget 探测，健康检查永远失败。这里与镜像的 HEALTHCHECK
+#   保持一致优先用 curl，同时保留 wget 回退以兼容换基础镜像的情况。
+svc_healthy() {
+  local svc="$1"
+  ${COMPOSE} exec -T "${svc}" sh -c \
+    'curl -fsS --max-time 3 http://localhost:8080/actuator/health 2>/dev/null | grep -q "UP"' \
+    >/dev/null 2>&1 && return 0
+  ${COMPOSE} exec -T "${svc}" sh -c \
+    'wget -qO- --timeout=3 http://localhost:8080/actuator/health 2>/dev/null | grep -q "UP"' \
+    >/dev/null 2>&1
+}
+
+# 轮询等待全部服务健康；超时后把未就绪的服务写入 MISSING_SERVICES。
+# ★ 串行等待 6×90s 最长要 9 分钟且会掩盖「哪个服务慢」；改为按轮并行探测。
+MISSING_SERVICES=""
+wait_services_ready() {
+  local rounds="${1:-90}" i svc ok
+  for i in $(seq 1 "${rounds}"); do
+    ok=0
+    MISSING_SERVICES=""
+    for svc in ${SERVICES}; do
+      if svc_healthy "${svc}"; then
+        ok=$((ok + 1))
+      else
+        MISSING_SERVICES="${MISSING_SERVICES} ${svc}"
+      fi
+    done
+    [ "${ok}" -eq 6 ] && return 0
+    sleep 2
+  done
+  return 1
+}
+
 info "4/5 执行迁移与幂等种子（通过各服务启动触发 Flyway）"
 ${COMPOSE} up -d >/dev/null
 
-ready=0
-for svc in d-identity d-space d-notify m1-seat m2-room m3-ticket; do
-  for i in $(seq 1 90); do
-    if ${COMPOSE} exec -T "${svc}" sh -c \
-         'wget -qO- http://localhost:8080/actuator/health 2>/dev/null | grep -q "UP"' >/dev/null 2>&1; then
-      ready=$((ready + 1))
-      break
-    fi
-    sleep 1
-  done
-done
-
-if [ "${ready}" -eq 6 ]; then
-  pass "6 个服务全部启动并通过健康检查"
+info "     等待 6 个服务通过健康检查（首次启动需等 JVM 与 Flyway，最长约 3 分钟）"
+if wait_services_ready 90; then
+  pass "6 个服务全部启动且健康状态为 UP"
 else
-  fail "仅 ${ready}/6 个服务就绪 —— 查看 \`make logs\`"
+  fail "以下服务未在 180 秒内就绪：${MISSING_SERVICES# }"
+  detail "查看 \`make logs SVC=<服务名>\`；常见原因：迁移失败、端口冲突、依赖未就绪"
 fi
 
 # 校验 Flyway 迁移记录存在
@@ -127,30 +169,43 @@ else
 fi
 
 # ---- 5. 幂等性验证 -----------------------------------------------------------
-info "5/5 验证种子数据幂等性（重启一次服务，观察数据行数是否变化）"
-snapshot_before=""
-snapshot_after=""
+info "5/5 验证种子数据幂等性（重启后等全部服务重新就绪，再比对精确行数）"
 
+# ★ 原先用 pg_stat_user_tables.n_live_tup 求和：那是**统计收集器的估算值**，
+#   更新有延迟，重启后立刻读可能读到旧值，造成「非幂等」误报。
+#   改为对每张业务表做真实 count(*)（库内小，代价可忽略）。
 snapshot() {
-  local total=0
-  for db in db_m1 db_m2 db_m3 db_d_identity db_d_space db_d_notify; do
+  local total=0 n
+  for db in ${DBS}; do
     n="$(${COMPOSE} exec -T postgres psql -U csp -d "${db}_${ENV}" -tAc \
-          "SELECT coalesce(sum(n_live_tup),0) FROM pg_stat_user_tables" 2>/dev/null | tr -d ' \r')"
+      "SELECT coalesce(sum((xpath('/row/c/text()',
+                query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name),
+                             false, true, '')))[1]::text::bigint), 0)
+         FROM information_schema.tables
+        WHERE table_schema = 'public' AND table_type = 'BASE TABLE'" 2>/dev/null | tr -d ' \r')"
     total=$((total + ${n:-0}))
   done
   printf '%s' "${total}"
 }
 
 snapshot_before="$(snapshot)"
-${COMPOSE} restart >/dev/null 2>&1
-sleep 12
-snapshot_after="$(snapshot)"
+info "     重启前总行数：${snapshot_before}"
 
-if [ "${snapshot_before}" = "${snapshot_after}" ]; then
-  pass "种子数据幂等（重启前后行数一致：${snapshot_before}）"
+${COMPOSE} restart >/dev/null 2>&1
+
+# ★ 不用固定 sleep：重启后服务要重新跑 Flyway validate 才对外可用，
+#   固定等待要么不够（误报非幂等）要么过长。等健康检查全绿再取快照。
+if wait_services_ready 90; then
+  snapshot_after="$(snapshot)"
+  if [ "${snapshot_before}" = "${snapshot_after}" ]; then
+    pass "种子数据幂等（重启前后行数一致：${snapshot_before}）"
+  else
+    fail "种子数据非幂等（重启前 ${snapshot_before} → 重启后 ${snapshot_after}）"
+    detail "检查 R__seed_*.sql 是否使用了 ON CONFLICT DO NOTHING（AGENTS.md R-04）"
+  fi
 else
-  fail "种子数据非幂等（重启前 ${snapshot_before} → 重启后 ${snapshot_after}）"
-  detail "检查 R__seed_*.sql 是否使用了 ON CONFLICT DO NOTHING（AGENTS.md R-04）"
+  fail "重启后服务未在 180 秒内就绪，无法验证幂等性：${MISSING_SERVICES# }"
+  detail "查看 \`make logs SVC=<服务名>\`"
 fi
 
 summary "db-reset"
