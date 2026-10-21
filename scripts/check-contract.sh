@@ -105,7 +105,7 @@ extract_ops() {
   # 从 OpenAPI yaml 中抽取「路径 + 方法」集合
   # 输出形如：/reservations POST
   awk '
-    /^  \/[^:]*:[[:space:]]*$/ {
+    /^  \/.*:[[:space:]]*$/ {
       path = $1; sub(/:$/, "", path); next
     }
     /^    (get|post|put|patch|delete|head|options):[[:space:]]*$/ {
