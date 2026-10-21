@@ -88,6 +88,19 @@ fi
 # ==============================================================================
 BASE="$(resolve_base "${1:-origin/main}")"
 
+# ★ 只对本分支实际修改过的契约做破坏性检测。
+#
+# 原因：分支落后 origin/main 时，队友在 main 上新增的接口会让「工作区里的旧文件」
+# 与「origin/main 上的新文件」对比，从而被误判为「移除了接口」（假破坏性变更）。
+# 破坏性检测的语义应是「这个分支删掉了什么」，因此以 merge-base 为界取本分支
+# 改动的文件；未改动的契约一律跳过。
+MERGE_BASE="$(git merge-base "${BASE}" HEAD 2>/dev/null || true)"
+if [ -n "${MERGE_BASE}" ]; then
+  CHANGED_CONTRACTS="$(git diff --name-only "${MERGE_BASE}" HEAD -- contracts/ 2>/dev/null || true)"
+else
+  CHANGED_CONTRACTS=""
+fi
+
 extract_ops() {
   # 从 OpenAPI yaml 中抽取「路径 + 方法」集合
   # 输出形如：/reservations POST
@@ -113,6 +126,11 @@ for f in "${CONTRACTS[@]}"; do
   p="contracts/${f}"
   [ -f "${p}" ] || continue
 
+  # 本分支没改过这个契约 → 与破坏性检测无关
+  if [ -z "${CHANGED_CONTRACTS}" ] || ! printf '%s\n' "${CHANGED_CONTRACTS}" | grep -qx "${p}"; then
+    continue
+  fi
+
   if ! git cat-file -e "${BASE}:${p}" 2>/dev/null; then
     continue   # 新增契约，不构成破坏性变更
   fi
@@ -135,8 +153,13 @@ for f in "${CONTRACTS[@]}"; do
 done
 
 if [ "${breaking}" -eq 0 ]; then
-  pass "未检测到破坏性契约变更（base = ${BASE}）"
-  detail "注：当前为路径/方法/错误码级别的粗粒度检测；字段级 diff 待引入 openapi-diff 后补强"
+  if [ -z "${CHANGED_CONTRACTS}" ]; then
+    info "本分支未修改 contracts/ 下任何文件，跳过破坏性检测（base = ${BASE}）"
+  else
+    pass "本分支修改的契约未引入破坏性变更（base = ${BASE}）"
+    detail "检测范围：$(printf '%s' "${CHANGED_CONTRACTS}" | tr '\n' ' ')"
+    detail "注：当前为路径/方法/错误码级别的粗粒度检测；字段级 diff 待引入 openapi-diff 后补强"
+  fi
 fi
 
 summary "check-contract"
