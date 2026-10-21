@@ -14,11 +14,36 @@ cd "${REPO_ROOT}" || exit 1
 
 ENV="${1:-dev}"
 
-declare -A PORT_BASE=([dev]=1 [test]=2 [prod]=3)
-declare -A SVC_OFFSET=(
-  ["m1-seat"]=81 ["m2-room"]=82 ["m3-ticket"]=83
-  ["d-identity"]=84 ["d-space"]=85 ["d-notify"]=86
-)
+# Bash 3.2 compatible — 不使用 declare -A（macOS 自带 bash 3.2 不支持关联数组）
+#
+# 端口规则（ADR-0007 §4.1）：dev=1808x / test=2808x / prod=3808x
+# ★ 不能把「环境前缀 1」与「服务偏移 81」直接拼接——那会得到 181（特权端口）。
+env_band() {
+  case "$1" in
+    dev)  echo 18 ;;
+    test) echo 28 ;;
+    prod) echo 38 ;;
+    *)    echo "" ;;
+  esac
+}
+
+svc_digit() {
+  case "$1" in
+    m1-seat)    echo 1 ;;
+    m2-room)    echo 2 ;;
+    m3-ticket)  echo 3 ;;
+    d-identity) echo 4 ;;
+    d-space)    echo 5 ;;
+    d-notify)   echo 6 ;;
+    *)          echo "" ;;
+  esac
+}
+
+BAND="$(env_band "${ENV}")"
+if [ -z "${BAND}" ]; then
+  fail "未知环境：${ENV}（应为 dev | test | prod）"
+  summary "service-info"
+fi
 
 section "服务版本信息（ENV=${ENV}）"
 printf "  %-14s %-10s %-12s %-22s %s\n" "服务" "端口" "状态" "版本" "提交"
@@ -26,7 +51,7 @@ printf "  %s\n" "---------------------------------------------------------------
 
 all_up=1
 for svc in d-identity d-space d-notify m1-seat m2-room m3-ticket; do
-  port="${PORT_BASE[$ENV]}${SVC_OFFSET[$svc]}"
+  port="${BAND}08$(svc_digit "${svc}")"
   url="http://localhost:${port}/actuator/info"
 
   if body="$(curl -fsS --max-time 3 "${url}" 2>/dev/null)"; then

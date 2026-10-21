@@ -31,10 +31,10 @@ C_RESET := \033[0m
 C_BOLD  := \033[1m
 C_DIM   := \033[2m
 
-.PHONY: help doctor env-init up up-min up-agent down logs ps restart reset \
+.PHONY: help doctor env-init up up-min up-db up-agent down logs ps health restart reset \
         migrate seed test it ct pit mutation-report \
         check check-commits check-commits-full check-contract check-cross-db check-fake-tests check-traceability \
-        verify verify-strict build package run-svc \
+        verify verify-strict build build-java build-web package run-svc \
         deploy-test deploy-prod rollback info e2e e2e-down \
         db-shell psql sql clean
 
@@ -80,6 +80,10 @@ up-min: env-init ## 只起指定服务（本组开发用）SVC=m1-seat,d-space
 	done
 	@$(MAKE) --no-print-directory ps
 
+up-db: env-init ## 只起 PostgreSQL（纯本地调试：IDE 里跑单个服务时用）
+	$(COMPOSE) up -d postgres
+	@$(MAKE) --no-print-directory ps
+
 up-agent: env-init ## 追加启动 DSH + agent 插件（附加项，go/no-go 通过后可用）
 	@if [ ! -d agent ]; then \
 	  echo "  agent/ 不存在：附加项当前未启动（P2，见 ADR-0008）。"; \
@@ -98,6 +102,10 @@ logs: ## 跟踪日志 SVC=m1-seat（留空看全部）
 
 ps: ## 查看容器状态与健康
 	@$(COMPOSE) ps
+
+health: ## 确认全栈健康：容器健康状态 + 6 个服务 /actuator 可达性
+	@$(COMPOSE) ps
+	@bash scripts/service-info.sh $(ENV)
 
 clean: ## 停全栈并删除数据卷（★ 仅 dev/test 可用，prod 被禁止）
 	@if [ "$(ENV)" = "prod" ]; then \
@@ -187,8 +195,14 @@ verify-strict: ## 发布前使用：警告也视为失败（CI 的 release 阶�
 # 构建
 # ==============================================================================
 
-build: ## 编译全部服务（跳过测试）
+build: build-java build-web ## 全栈构建：后端 jar + 前端 dist（跳过测试）
+
+build-java: ## 只构建后端（Maven 聚合，跳过测试）
 	$(MVN) -B -ntp clean package -DskipTests
+
+build-web: ## 只构建前端（web/ → web/dist，与镜像内构建命令一致）
+	@cd web && (npm ci --no-audit --no-fund 2>/dev/null || npm install --no-audit --no-fund)
+	@cd web && npm run build
 
 package: build ## build 的别名
 
