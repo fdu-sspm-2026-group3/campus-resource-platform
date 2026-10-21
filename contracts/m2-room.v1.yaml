@@ -1,88 +1,431 @@
-# ==============================================================================
-#  M2 整教室预约与审批 —— 服务契约
-#
-#  ★ 本文件是本服务对外接口的唯一真源（single source of truth）。
-#    Owner: G2 / P3
-#
-#  硬性规则：
-#    R-08  修改任何对外行为的顺序必须是：本文件 → 测试 → 实现
-#    R-11  破坏性变更（删字段/改语义/改必填/改错误码含义）必须升版本（/v2）
-#    R-12  所有写操作必须支持幂等（Idempotency-Key）
-#    R-13  错误响应统一结构 { code, message, traceId, details }，code 必须在此登记
-#    R-10  禁止在本服务中重新实现其他服务的业务逻辑
-#
-#  契约的人读版本见 docs/02-跨模块接口契约.md（冲突时以本文件为准）。
-#
-#  当前状态：骨架（paths 为空）。内容由 owner 在对应提交块中填充，
-#            见 docs/10-实施序列与提交剧本.md。
-# ==============================================================================
-
-openapi: 3.1.0
-
+# G2-12：M2 v1 接口契约草案。仅定义接口，尚无业务实现。
+openapi: "3.1.0"
 info:
-  title: M2 整教室预约与审批 服务契约
-  version: 1.0.0
+  title: "M2 整教室预约与审批服务契约"
+  version: "1.0.0"
+  contact: { name: "G2 / M2 owner" }
   description: |
-    校园资源服务平台 —— M2 整教室预约与审批
-
-    Owner: G2 / P3
-    基础路径: /api/m2/v1
-    数据库: db_m2_<env>
-
-    错误码登记（R-13）：新增错误码必须写入下方 components.schemas.ErrorCode 的枚举，
-    并同步更新 docs/02-跨模块接口契约.md §1.5。
-  contact:
-    name: G2 / P3
-
+    G2-12 契约草案；接口定义不代表已实现、已验收或已冻结。
+    基础路径 /api/m2/v1。仅访问 db_m2_<env>，跨服务能力只能通过 HTTP 获取。
+    本次按任务发起人确认，定义明确流程；已通过申请的撤销审批、转交、通过后再驳回另行确认。
+    JWT 使用 D-identity JWKS 本地验签；提交权限调用 D-identity 判定，不硬编码角色名。
+    所有写操作必须幂等；外部副作用在本地状态事务提交后执行，失败保留待发/补偿记录。
+    通知、审计失败不阻断业务。冲突、占用和释放只调用 M1，不在 M2 重复实现。
+    依据 docs/00 §2、docs/02 §7、ADR-0002（提议中）。
+  x-status: "draft"
+x-task:
+  id: "TASK-M2-CONTRACT-001"
+  block: "G2-12"
+  scope: "contracts/m2-room.v1.yaml"
+  requirements: ["REQ-M2-001", "REQ-M2-002", "REQ-M2-003", "REQ-M2-004", "REQ-M2-007", "REQ-M2-008"]
+  sequence: "contract(m2-room) → 人工验收；迁移、测试、实现、文档同步分别执行后续块"
+  validation: "A-NONE；make check-contract 与 make verify，运行时失败如实报告，不为绿灯伪造服务"
+x-pending-decisions:
+  - "ADR-0002 U-01/U-02：规则匹配歧义、审批人解析和资源范围须与 D-identity 对齐。"
+  - "U-03/U-04/U-05：已通过撤销审批、转交、通过后驳回未定义；REQ-M2-007/008 仅部分覆盖。"
+  - "U-06：教室最长申请时长的数据/配置来源未定；不得采用 M1 四小时常量。"
+  - "U-07/U-08：按级超时、截止边界及跨服务竞争后续确认；预校验不是资源锁。"
+  - "分页、时间筛选、响应裁剪及幂等作用域为草案提出的接口细节，待消费方评审后冻结。"
 servers:
-  - url: http://localhost:18082
-    description: dev（宿主机直连，端口段 1xxxx）
-  - url: http://localhost:28082
-    description: test（端口段 2xxxx）
-  - url: http://localhost:38082
-    description: prod（端口段 3xxxx）
-
-tags: []
-
-# ==============================================================================
-# 接口定义（由 owner 填充）
-#
-# 路径写法：以 /api/m2/v1 之后的部分为 key。
-#   例：/api/m2/v1/reservations  →  /reservations
-#
-# 每个接口必须写全：
-#   - parameters / requestBody 的必填性与校验规则
-#   - 成功响应（含示例）
-#   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
-# ==============================================================================
-paths: {}
-
+  - { url: "http://localhost:18082/api/m2/v1", description: "dev" }
+  - { url: "http://localhost:28082/api/m2/v1", description: "test" }
+  - { url: "http://localhost:38082/api/m2/v1", description: "prod" }
+tags:
+  - { name: "RoomBookings", description: "教室申请与当前节点审批" }
+security:
+  - { bearerAuth: [] }
+paths:
+  /room-bookings:
+    parameters:
+      - { $ref: "#/components/parameters/RequestId" }
+      - { $ref: "#/components/parameters/CallerService" }
+    post:
+      tags: ["RoomBookings"]
+      operationId: "createRoomBooking"
+      summary: "提交教室申请"
+      x-requirements: ["REQ-M2-001", "REQ-M2-002", "REQ-M2-006"]
+      description: |
+        需 ROOM_BOOKING_SUBMIT，调用 D-identity 判定；申请人取自已验证 JWT 的 sub，不接受代填身份。
+        时间必须带时区，起止为整点，开始早于结束，date 与 timeFrom 在校区时区的日期一致。
+        时长不得超过该教室配置上限（来源待 U-06 确认），用途去除首尾空白后不得为空。
+        通过 D-space 获取教室信息，通过 M1 availability-check 在提交阶段提示冲突。
+        bookable=false 返回 ROOM_TIME_CONFLICT，不创建申请；必要校验依赖不可用时不猜测通过。
+        成功按匹配配置创建 PENDING_L1 及有序节点，配置修改不静默替换在途安排。
+        冲突预校验不因契约已定义而被登记为 G2-22 已实现。
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: "#/components/schemas/CreateBooking" }, example: { roomId: 7, date: "2026-10-21", timeFrom: "2026-10-21T09:00:00+08:00", timeTo: "2026-10-21T11:00:00+08:00", purpose: "课程小组讨论", expectedAttendees: 25, contactPhone: "00000000000" } }
+      responses:
+        "201": { $ref: "#/components/responses/Created" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      tags: ["RoomBookings"]
+      operationId: "listRoomBookings"
+      summary: "查询当前用户可见的申请列表"
+      x-requirements: ["REQ-M2-007"]
+      description: |
+        申请人只看自己的申请，审批人只看其有权处理/查看的申请，管理员按 D-identity 授权范围查询。
+        applicantId 仅作过滤，不授予权限；先按主体及资源授权裁剪，再筛选、计数、分页。
+        from/to 按申请 timeFrom 筛选，边界 [from,to)，同时提供时 from 必须早于 to。
+        按 createdAt 倒序、bookingId 倒序稳定分页；空结果 items=[]、total=0。
+        不返回明文联系电话，仅在授权允许时返回 contactPhoneMasked。
+      parameters:
+        - { name: "applicantId", in: "query", schema: { $ref: "#/components/schemas/Id" } }
+        - { name: "status", in: "query", schema: { $ref: "#/components/schemas/BookingStatus" } }
+        - { name: "from", in: "query", schema: { type: "string", format: "date-time" } }
+        - { name: "to", in: "query", schema: { type: "string", format: "date-time" } }
+        - { name: "page", in: "query", schema: { type: "integer", minimum: 1, default: 1 } }
+        - { name: "pageSize", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { $ref: "#/components/responses/BookingPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/BookingId" }
+      - { $ref: "#/components/parameters/RequestId" }
+      - { $ref: "#/components/parameters/CallerService" }
+    get:
+      tags: ["RoomBookings"]
+      operationId: "getRoomBooking"
+      summary: "查询申请详情和当前审批节点"
+      x-requirements: ["REQ-M2-007"]
+      description: "仅申请人、有权查看该申请的审批人或管理员可查询；主体与资源范围由服务端验证，不返回明文手机号。"
+      responses:
+        "200": { $ref: "#/components/responses/BookingResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:approve:
+    parameters:
+      - { $ref: "#/components/parameters/BookingId" }
+      - { $ref: "#/components/parameters/RequestId" }
+      - { $ref: "#/components/parameters/CallerService" }
+    post:
+      tags: ["RoomBookings"]
+      operationId: "approveRoomBooking"
+      summary: "当前节点审批通过"
+      x-requirements: ["REQ-M2-003", "REQ-X-003", "REQ-X-007"]
+      description: |
+        需 ROOM_BOOKING_APPROVE，并满足当前节点审批资格及资源范围；不能越级。
+        只处理 PENDING_Ln；有下一节点时进入 PENDING_L(n+1)，最后节点通过才进入 APPROVED。
+        申请状态、节点及业务审批记录原子更新，并发竞争只能一个结果成功，其余返回 409。
+        终审后调用 M1 room-blocks:block，仅占用申请时段，幂等键 M2_APPROVAL:{id}:block。
+        先提交本地状态，再调用外部服务；M1 超时/5xx 等失败返回 202，待补偿可见，不能宣称已同步。
+        终态再次操作返回 BOOKING_ALREADY_FINALIZED；同键重试返回首次结果，不重复审批。
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: false
+        content: { application/json: { schema: { $ref: "#/components/schemas/ApprovalOpinion" }, example: { opinion: "同意按申请用途使用" } } }
+      responses:
+        "200": { $ref: "#/components/responses/BookingResult" }
+        "202": { $ref: "#/components/responses/SyncPending" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:reject:
+    parameters:
+      - { $ref: "#/components/parameters/BookingId" }
+      - { $ref: "#/components/parameters/RequestId" }
+      - { $ref: "#/components/parameters/CallerService" }
+    post:
+      tags: ["RoomBookings"]
+      operationId: "rejectRoomBooking"
+      summary: "当前节点驳回申请"
+      x-requirements: ["REQ-M2-004", "REQ-X-004"]
+      description: |
+        与通过操作使用相同权限和当前节点资格校验。仅待审批状态可驳回，理由去除首尾空白后至少五个字符。
+        进入 REJECTED，原子写入节点和审批记录；若此前确有本申请阻断，在事务后调用 M1 release。
+        仅解除 source=M2_APPROVAL、sourceRef=id 的阻断，幂等键 M2_APPROVAL:{id}:release。
+        不定义 APPROVED → REJECTED；已通过后驳回的冲突留待 U-03 解决。
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Rejection" }, example: { reason: "申请用途说明不够充分" } } }
+      responses:
+        "200": { $ref: "#/components/responses/BookingResult" }
+        "202": { $ref: "#/components/responses/SyncPending" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:cancel:
+    parameters:
+      - { $ref: "#/components/parameters/BookingId" }
+      - { $ref: "#/components/parameters/RequestId" }
+      - { $ref: "#/components/parameters/CallerService" }
+    post:
+      tags: ["RoomBookings"]
+      operationId: "cancelPendingRoomBooking"
+      summary: "申请人在最终通过前撤销"
+      x-requirements: ["REQ-M2-007"]
+      description: |
+        仅申请人本人、仅 PENDING_Ln 可直接撤销，变为 CANCELLED，并保留业务记录。
+        不能通过其他人的申请 id 或管理员身份绕过申请人限制。
+        已通过申请须另走撤销审批，协议待 U-04 确认；本操作不覆盖该流程，不得直接释放已通过的占用。
+        不能直接处理的终态返回 BOOKING_ALREADY_FINALIZED；同键重试返回首次结果。
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200": { $ref: "#/components/responses/BookingResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}/timeline:
+    parameters:
+      - { $ref: "#/components/parameters/BookingId" }
+      - { $ref: "#/components/parameters/RequestId" }
+      - { $ref: "#/components/parameters/CallerService" }
+    get:
+      tags: ["RoomBookings"]
+      operationId: "getRoomBookingTimeline"
+      summary: "查询申请业务审批时间线"
+      x-requirements: ["REQ-M2-008"]
+      description: |
+        与详情相同的访问范围，按 occurredAt、记录 id 升序返回完整业务记录，含动作、操作者及前后状态。
+        从 M2 审批记录聚合；集中审计仍上报 D-identity，不替代集中审计系统。
+        不返回手机号、JWT 或敏感请求内容；转交操作未定义，不能宣称已覆盖。
+      responses:
+        "200": { $ref: "#/components/responses/Timeline" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
+  securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "使用 D-identity JWKS 本地验签" } }
+  parameters:
+    BookingId: { name: "id", in: "path", required: true, schema: { $ref: "#/components/schemas/Id" } }
+    RequestId: { name: "X-Request-Id", in: "header", required: false, description: "调用方应提供 UUID；未提供由服务端生成，响应回传，贯穿下游调用。", schema: { type: "string", format: "uuid" } }
+    CallerService: { name: "X-Caller-Service", in: "header", required: false, description: "服务间调用必须提供调用方服务名；浏览器不要求。仅用于追踪，不构成授权凭证。", schema: { type: "string", minLength: 1 } }
+    IdempotencyKey:
+      name: "Idempotency-Key"
+      in: "header"
+      required: true
+      description: |
+        在已认证主体及 operationId 范围内标识一次写操作，审批/驳回/撤销还包含申请 id。
+        同键同体返回首次成功或已受理结果及 HTTP 状态，不产生第二份申请、审批、通知或下游动作。
+        同键不同体返回 409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY；并发同键不可重复执行。
+        回放时仍验证当前主体和资源访问范围；不缓存鉴权失败来绕过后续鉴权。
+        业务结果回放与本次 X-Request-Id 分开；保留期限尚未冻结，调用方不要复用已用键。
+      schema: { type: "string", minLength: 1 }
+  headers: { RequestId: { description: "本次请求追踪 UUID，未传入时由服务生成", schema: { type: "string", format: "uuid" } }, ServiceVersion: { description: "当前 m2-room 服务版本", schema: { type: "string" }, example: "m2-room/0.1.0" } }
+  responses:
+    Created:
+      description: "申请已创建为 PENDING_L1；幂等回放返回首次结果。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Booking" }
+          example:
+            bookingId: 5521
+            roomId: 7
+            applicantId: 1024
+            date: "2026-10-21"
+            timeFrom: "2026-10-21T09:00:00+08:00"
+            timeTo: "2026-10-21T11:00:00+08:00"
+            purpose: "课程小组讨论"
+            expectedAttendees: 25
+            status: "PENDING_L1"
+            currentLevel: 1
+            approvalChain:
+              - { level: 1, approverRole: "ROOM_ADMIN", status: "PENDING" }
+            conflictCheck: { bookable: true, warnings: [] }
+            deadlineAt: "2026-10-22T09:00:00+08:00"
+            createdAt: "2026-10-20T09:00:00+08:00"
+    BookingResult:
+      description: "申请详情或操作后的结果，申请人及当前节点由服务端确定。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } }
+    BookingPage:
+      description: "按权限裁剪的申请分页；total 只统计可见结果。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/BookingPage" }, example: { items: [], total: 0, page: 1, pageSize: 20 } } }
+    Timeline:
+      description: "完整业务时间线，不等同于集中审计服务查询。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content:
+        application/json: { schema: { $ref: "#/components/schemas/Timeline" }, example: { bookingId: 5521, records: [{ id: 1, action: "SUBMITTED", actorType: "USER", actorId: 1024, fromStatus: null, toStatus: "PENDING_L1", occurredAt: "2026-10-20T09:00:00+08:00" }] } }
+    SyncPending:
+      description: "本地状态已提交，M1 同步待补偿；不得当作操作回滚或再次创建审批动作。查询详情跟踪结果。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content:
+        application/json: { schema: { $ref: "#/components/schemas/SyncPending" }, example: { code: "DOWNSTREAM_SYNC_PENDING", message: "审批已保存，座位同步待完成", traceId: "11111111-1111-4111-8111-111111111111", details: { bookingId: 5521, status: "APPROVED", syncStatus: "PENDING" } } }
+    BadRequest:
+      description: "INVALID_ARGUMENT（参数、整点或时长等校验失败）；驳回理由缺失/不足五字使用 REJECT_REASON_REQUIRED。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unauthenticated:
+      description: "UNAUTHENTICATED，缺少 JWT、签名错误或令牌过期。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Forbidden:
+      description: "FORBIDDEN_MISSING_PERMISSION（缺少权限或资源访问权）或 NOT_CURRENT_APPROVER（不是当前节点审批人）。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: "RESOURCE_NOT_FOUND，申请或目标教室不存在。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Conflict:
+      description: "APPROVAL_CHAIN_NOT_CONFIGURED、ROOM_TIME_CONFLICT、ILLEGAL_STATE_TRANSITION、BOOKING_ALREADY_FINALIZED、IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY 或并发状态竞争 CONFLICT；details 不泄露他人个人数据。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" }, example: { code: "ROOM_TIME_CONFLICT", message: "该教室在申请时段存在预约冲突", traceId: "11111111-1111-4111-8111-111111111111", details: { roomId: 7 } } } }
+    RateLimited:
+      description: "RATE_LIMITED，请求过于频繁。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unavailable:
+      description: "UPSTREAM_UNAVAILABLE，必要的身份、权限或教室/冲突校验无法完成；不得用此状态掩盖已提交业务的 M1 待补偿结果。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    InternalError:
+      description: "INTERNAL_ERROR，不返回 Java 堆栈、SQL、JWT 或明文个人数据。"
+      headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
-    # 统一错误结构（AGENTS.md R-13）
-    Error:
-      type: object
-      required: [code, message]
+    Id: { type: "integer", format: "int64", minimum: 1 }
+    BookingStatus: { type: "string", pattern: "^(PENDING_L[1-9][0-9]*|APPROVED|REJECTED|EXPIRED|CANCELLED)$", description: "PENDING_Ln 表示当前待审批级别，级数来自配置，不固定为两级。", examples: ["PENDING_L1", "PENDING_L2", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED"] }
+    CreateBooking:
+      type: "object"
+      required: ["roomId", "date", "timeFrom", "timeTo", "purpose", "expectedAttendees", "contactPhone"]
       properties:
-        code:
-          type: string
-          description: 大写下划线枚举，必须在本文件登记
-        message:
-          type: string
-          description: 面向用户的可读信息，不得包含堆栈或 SQL
-        traceId:
-          type: string
-        details:
-          type: object
-          additionalProperties: true
-
+        roomId: { $ref: "#/components/schemas/Id" }
+        date: { type: "string", format: "date" }
+        timeFrom: { type: "string", format: "date-time", description: "整点开始，必须含时区" }
+        timeTo: { type: "string", format: "date-time", description: "整点结束，晚于 timeFrom，受教室配置上限约束" }
+        purpose: { type: "string", minLength: 1, pattern: "\\S", description: "用途，去除首尾空白后非空" }
+        expectedAttendees: { type: "integer", minimum: 1, description: "预计人数；不擅自增加容量限制规则" }
+        contactPhone: { type: "string", minLength: 1, pattern: "\\S", writeOnly: true, description: "个人数据，仅用于联系；输入不使用脱敏号码，日志不打印明文；示例 00000000000 仅为虚构值" }
+      additionalProperties: false
+    ApprovalOpinion:
+      type: "object"
+      properties: { opinion: { type: "string", description: "审批意见，可省略" } }
+      additionalProperties: false
+    Rejection:
+      type: "object"
+      required: ["reason"]
+      properties: { reason: { type: "string", minLength: 5, pattern: "^\\s*\\S[\\s\\S]{3,}\\S\\s*$", description: "去除首尾空白后至少五个字符，允许传入首尾空白，由服务端规范化。" } }
+      additionalProperties: false
+    ApprovalNode:
+      type: "object"
+      required: ["level", "status"]
+      properties:
+        level: { type: "integer", minimum: 1 }
+        approverRole: { type: "string", description: "配置中的角色标识，仅用于展示/解析，不可代替权限判断或硬编码比较" }
+        status: { type: "string", enum: ["NOT_STARTED", "PENDING", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED"] }
+        deadlineAt: { type: ["string", "null"], format: "date-time", description: "节点激活后的期限，具体配置和边界待确认" }
+    Booking:
+      type: "object"
+      required: ["bookingId", "roomId", "applicantId", "date", "timeFrom", "timeTo", "purpose", "expectedAttendees", "status", "approvalChain", "createdAt"]
+      properties:
+        bookingId: { $ref: "#/components/schemas/Id" }
+        roomId: { $ref: "#/components/schemas/Id" }
+        applicantId: { $ref: "#/components/schemas/Id" }
+        date: { type: "string", format: "date" }
+        timeFrom: { type: "string", format: "date-time" }
+        timeTo: { type: "string", format: "date-time" }
+        purpose: { type: "string" }
+        expectedAttendees: { type: "integer", minimum: 1 }
+        contactPhoneMasked: { type: "string", readOnly: true, description: "仅授权允许时返回脱敏号码，不返回 contactPhone" }
+        status: { $ref: "#/components/schemas/BookingStatus" }
+        currentLevel: { type: ["integer", "null"], minimum: 1, description: "待审批时返回当前级别，终态可为 null 或省略" }
+        approvalChain: { type: "array", items: { $ref: "#/components/schemas/ApprovalNode" }, minItems: 1 }
+        conflictCheck:
+          type: "object"
+          required: ["bookable", "warnings"]
+          properties: { bookable: { type: "boolean" }, warnings: { type: "array", items: { type: "string" } } }
+          description: "提交时的预校验快照，不代表已锁定或当前仍可用"
+        deadlineAt: { type: ["string", "null"], format: "date-time", description: "当前节点期限，终态可为 null 或省略" }
+        syncStatus: { type: "string", enum: ["NOT_REQUIRED", "PENDING", "SYNCED", "DEAD"], description: "M1 同步状态；DEAD 需人工介入，与业务状态分别展示" }
+        createdAt: { type: "string", format: "date-time" }
+      not: { required: ["contactPhone"] }
+    BookingPage:
+      type: "object"
+      required: ["items", "total", "page", "pageSize"]
+      properties: { items: { type: "array", items: { $ref: "#/components/schemas/Booking" } }, total: { type: "integer", minimum: 0 }, page: { type: "integer", minimum: 1 }, pageSize: { type: "integer", minimum: 1, maximum: 100 } }
+    Timeline:
+      type: "object"
+      required: ["bookingId", "records"]
+      properties: { bookingId: { $ref: "#/components/schemas/Id" }, records: { type: "array", items: { $ref: "#/components/schemas/TimelineRecord" } } }
+    TimelineRecord:
+      type: "object"
+      required: ["id", "action", "actorType", "actorId", "fromStatus", "toStatus", "occurredAt"]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        action: { type: "string", enum: ["SUBMITTED", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED"] }
+        actorType: { type: "string", enum: ["USER", "SYSTEM"] }
+        actorId: { type: ["integer", "null"], format: "int64", minimum: 1, description: "用户操作填主体标识，系统超时等动作填 null" }
+        level: { type: ["integer", "null"], minimum: 1 }
+        opinion: { type: "string", description: "通过意见或驳回理由" }
+        fromStatus: { anyOf: [{ $ref: "#/components/schemas/BookingStatus" }, { type: "null" }] }
+        toStatus: { $ref: "#/components/schemas/BookingStatus" }
+        occurredAt: { type: "string", format: "date-time" }
     ErrorCode:
-      type: string
-      description: 本服务的错误码枚举
+      type: "string"
       enum:
-        - INVALID_ARGUMENT
-        - UNAUTHENTICATED
-        - FORBIDDEN_MISSING_PERMISSION
-        - RESOURCE_NOT_FOUND
-        - CONFLICT
-        - INTERNAL_ERROR
+        - "INVALID_ARGUMENT"
+        - "UNAUTHENTICATED"
+        - "FORBIDDEN_MISSING_PERMISSION"
+        - "RESOURCE_NOT_FOUND"
+        - "CONFLICT"
+        - "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY"
+        - "RATE_LIMITED"
+        - "UPSTREAM_UNAVAILABLE"
+        - "INTERNAL_ERROR"
+        - "APPROVAL_CHAIN_NOT_CONFIGURED"
+        - "ILLEGAL_STATE_TRANSITION"
+        - "NOT_CURRENT_APPROVER"
+        - "REJECT_REASON_REQUIRED"
+        - "BOOKING_ALREADY_FINALIZED"
+        - "ROOM_TIME_CONFLICT"
+        - "DOWNSTREAM_SYNC_PENDING"
+    Error:
+      type: "object"
+      required: ["code", "message", "traceId"]
+      properties: { code: { $ref: "#/components/schemas/ErrorCode" }, message: { type: "string", minLength: 1, description: "可读说明，不含堆栈、SQL 或个人数据全文" }, traceId: { type: "string", minLength: 1 }, details: { type: "object", additionalProperties: true } }
+    SyncPending:
+      allOf:
+        - { $ref: "#/components/schemas/Error" }
+        - type: "object"
+          required: ["details"]
+          properties:
+            code: { const: "DOWNSTREAM_SYNC_PENDING" }
+            details:
+              type: "object"
+              required: ["bookingId", "status", "syncStatus"]
+              properties: { bookingId: { $ref: "#/components/schemas/Id" }, status: { $ref: "#/components/schemas/BookingStatus" }, syncStatus: { const: "PENDING" } }
