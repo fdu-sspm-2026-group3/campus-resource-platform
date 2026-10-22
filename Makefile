@@ -34,7 +34,7 @@ C_DIM   := \033[2m
 .PHONY: help doctor env-init up up-min up-db up-agent down logs ps health restart reset \
         migrate seed test it ct test-contract-parser pit mutation-report \
         check check-commits check-commits-full check-contract check-cross-db check-fake-tests check-traceability \
-        verify verify-strict build build-java build-web package run-svc \
+        demo verify verify-strict build build-java build-web package run-svc \
         deploy-test deploy-prod rollback info e2e e2e-down \
         db-shell psql sql clean
 
@@ -183,6 +183,9 @@ check-fake-tests: ## 伪测试扫描（AGENTS.md R-16/R-17，规则 PT-01 ~ PT-0
 
 check-traceability: ## 需求追踪矩阵（REQ-P-025）
 	@bash scripts/check-traceability.sh
+
+demo: ## 一键演示（环境 → 数据演进 → 业务链路 → 契约冒烟 → 门禁）
+	@bash scripts/demo.sh
 
 verify: ## 提交前必须通过 = test + it + ct + check + check-commits
 	@$(MAKE) --no-print-directory test
