@@ -1006,6 +1006,15 @@ components:
         - departmentId
         - capacity
       properties:
+        floor:
+          type: [integer, 'null']
+          minimum: 1
+          description: 楼层；旧数据未知时为null，禁止从location猜测，M1须返回上游未就绪
+        visibility:
+          type: string
+          enum: [CAMPUS, DEPARTMENT]
+          default: DEPARTMENT
+          description: CAMPUS为校级自习室；DEPARTMENT仅所属院系可见；旧数据按院系归属
         weeklyOpenWindows:
           $ref: '#/components/schemas/WeeklyOpenWindows'
         openWindowExceptions:
@@ -1044,6 +1053,15 @@ components:
         - departmentId
         - capacity
       properties:
+        floor:
+          type: [integer, 'null']
+          minimum: 1
+          description: 楼层；旧数据未知时为null，禁止从location猜测，M1须返回上游未就绪
+        visibility:
+          type: string
+          enum: [CAMPUS, DEPARTMENT]
+          default: DEPARTMENT
+          description: CAMPUS为校级自习室；DEPARTMENT仅所属院系可见；旧数据按院系归属
         weeklyOpenWindows:
           $ref: '#/components/schemas/WeeklyOpenWindows'
         openWindowExceptions:
@@ -1156,6 +1174,15 @@ components:
         - capacity
         - active
       properties:
+        floor:
+          type: [integer, 'null']
+          minimum: 1
+          description: 楼层；旧数据未知时为null，禁止从location猜测，M1须返回上游未就绪
+        visibility:
+          type: string
+          enum: [CAMPUS, DEPARTMENT]
+          default: DEPARTMENT
+          description: CAMPUS为校级自习室；DEPARTMENT仅所属院系可见；旧数据按院系归属
         roomId:
           type: integer
           format: int64
