@@ -123,6 +123,7 @@ total_ops=0
 checked=0
 failed=0
 pending=0
+unverified=0
 probed=0
 unreachable=0
 down_services=""
@@ -221,12 +222,24 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
           failed=$((failed + 1))
         fi
         ;;
+      401|403)
+        # ★ 鉴权拦截：请求在安全过滤器就被拒绝，**从未到达业务处理器**，
+        #   因此既不能算「可达」，也不能证明实现存在。必须单列，否则
+        #   一个全 401 的服务会被误报成「契约与实现一致」。
+        if [ -n "${entry}" ]; then
+          pending=$((pending + 1))
+          info "待实现（鉴权拦截，未能验证）${svc} ${method} ${path} —— ${entry#*#}"
+        else
+          unverified=$((unverified + 1))
+          info "未验证 ${svc} ${method} ${path} —— ${code}（鉴权拦截，请求未到达处理器）"
+        fi
+        ;;
       5*)
         fail "${svc} ${method} ${path} → ${code}（服务端错误）"
         failed=$((failed + 1))
         ;;
       *)
-        # 2xx / 4xx（业务校验拒绝）都说明路由存在且契约与实现一致
+        # 2xx / 其余 4xx（业务校验拒绝）都说明路由存在且契约与实现一致
         checked=$((checked + 1))
         if [ -n "${entry}" ]; then
           warn "${svc} ${method} ${path} 已可访问，请从 ${PENDING_FILE} 移除该条"
@@ -257,7 +270,11 @@ if [ "${total_ops}" -eq 0 ]; then
 fi
 
 if [ "${failed}" -eq 0 ]; then
-  pass "契约登记的 ${checked} 个接口全部可达且与实现一致"
+  pass "契约登记的 ${checked} 个接口可达且与实现一致"
+  if [ "${unverified}" -gt 0 ]; then
+    warn "${unverified} 个接口因鉴权拦截（401/403）未能验证，不计入通过"
+    detail "带上合法 JWT 重跑才能验证；D-identity 的登录接口就绪后应清零"
+  fi
   if [ "${pending}" -gt 0 ]; then
     warn "${pending} 个接口按开发阶段待实现（已登记 ${PENDING_FILE}，非通过）"
   fi

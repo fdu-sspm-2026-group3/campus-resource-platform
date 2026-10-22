@@ -43,6 +43,7 @@ d-space  DELETE  /rooms/{roomId}                 # GAP-024 房间注销未实现
 d-space  PUT     /rooms/{roomId}/availability    # GAP-024 开放规则更新未实现
 d-space  GET     /rooms/{roomId}/open-windows    # GAP-024 开放窗口查询未实现
 d-space  GET     /rooms/{roomId}/seats           # GAP-024 房间座位列表未实现
+d-space  POST    /rooms/{roomId}/seats:batch   # GAP-024 座位批量登记未实现
 d-space  GET     /seats/{seatId}                 # GAP-024 座位详情未实现
 d-space  PUT     /seats/{seatId}                 # GAP-024 座位修改未实现
 d-space  POST    /seats/{seatId}                 # GAP-024 座位状态变更未实现
