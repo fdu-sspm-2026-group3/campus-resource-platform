@@ -1,88 +1,1351 @@
-# ==============================================================================
-#  M1 自习座位预约 —— 服务契约
-#
-#  ★ 本文件是本服务对外接口的唯一真源（single source of truth）。
-#    Owner: G1 / P1
-#
-#  硬性规则：
-#    R-08  修改任何对外行为的顺序必须是：本文件 → 测试 → 实现
-#    R-11  破坏性变更（删字段/改语义/改必填/改错误码含义）必须升版本（/v2）
-#    R-12  所有写操作必须支持幂等（Idempotency-Key）
-#    R-13  错误响应统一结构 { code, message, traceId, details }，code 必须在此登记
-#    R-10  禁止在本服务中重新实现其他服务的业务逻辑
-#
-#  契约的人读版本见 docs/02-跨模块接口契约.md（冲突时以本文件为准）。
-#
-#  当前状态：骨架（paths 为空）。内容由 owner 在对应提交块中填充，
-#            见 docs/10-实施序列与提交剧本.md。
-# ==============================================================================
-
 openapi: 3.1.0
-
 info:
   title: M1 自习座位预约 服务契约
   version: 1.0.0
-  description: |
-    校园资源服务平台 —— M1 自习座位预约
-
-    Owner: G1 / P1
-    基础路径: /api/m1/v1
-    数据库: db_m1_<env>
-
-    错误码登记（R-13）：新增错误码必须写入下方 components.schemas.ErrorCode 的枚举，
-    并同步更新 docs/02-跨模块接口契约.md §1.5。
-  contact:
-    name: G1 / P1
-
+  description: |-
+    G1-10；Owner G1/P1；REQ-M1-001~013、REQ-X-001~006、REQ-M2-006。
+    依据 docs/02 §1、§2、§6；接口契约已补齐，HTTP 实现按后续块交付。
+    基础路径 /api/m1/v1；所有时间须带时区，业务日和整点按 Asia/Shanghai，区间左闭右开。
+    所有 from/to 须成对提供且 to>from；分页page从0开始，size默认20、最大100。
+    JWT本地验签，学生只能查询和操作本人数据，userId参数不能替代授权。
+    服务写回须验证服务身份及source匹配；X-Caller-Service请求头本身不授予权限。
+    X-Request-Id可选，缺省时生成；所有响应回传该头及X-Service-Version。
+    所有写操作须Idempotency-Key；同身份同操作同键同体不重复业务、日志和通知副作用，
+    同键不同体409；阻断/释放重复200且alreadyApplied=true，其他写操作重放首次结果。
+    D-space提供主数据和开放时间；D-identity提供身份、权限及配置；D-notify提供通知。
+    依赖调用连接1s/读取3s超时，幂等请求最多重试2次；无法可靠判断时503。
+    通知和异步审计失败不回滚成功业务，进入待发重试；后台任务须注入Clock。
+    ADR-0004编码算法、ADR-0005封禁策略及GAP-006改约补偿不在本块决定。
+    全局500表示INTERNAL_ERROR；错误码与docs/02 §1.5保持一致。
 servers:
-  - url: http://localhost:18081
-    description: dev（宿主机直连，端口段 1xxxx）
-  - url: http://localhost:28081
-    description: test（端口段 2xxxx）
-  - url: http://localhost:38081
-    description: prod（端口段 3xxxx）
-
-tags: []
-
-# ==============================================================================
-# 接口定义（由 owner 填充）
-#
-# 路径写法：以 /api/m1/v1 之后的部分为 key。
-#   例：/api/m1/v1/reservations  →  /reservations
-#
-# 每个接口必须写全：
-#   - parameters / requestBody 的必填性与校验规则
-#   - 成功响应（含示例）
-#   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
-# ==============================================================================
-paths: {}
-
+  - url: http://localhost:18081/api/m1/v1
+    description: dev；已包含服务基础路径
+  - url: http://localhost:28081/api/m1/v1
+    description: test；已包含服务基础路径
+  - url: http://localhost:38081/api/m1/v1
+    description: prod；已包含服务基础路径
+security:
+  - bearerAuth: []
+tags:
+  - {name: Search, description: 自习室与座位搜索}
+  - {name: Reservations, description: 预约与历史复用}
+  - {name: Checkins, description: 动态编码签到}
+  - {name: Violations, description: 违约记录}
+  - {name: Integration, description: M2/M3写回与状态追溯}
+  - {name: Statistics, description: 运营统计}
+paths:
+  /rooms:
+    get:
+      tags: [Search]
+      operationId: listVisibleStudyRooms
+      summary: 查询当前学生可见自习室
+      description: REQ-M1-001；只返回校级及本人院系的在用自习室。可用座位数按查询时段复用唯一判定器计算。
+      parameters:
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+      responses:
+        '200':
+          description: 查询当前学生可见自习室成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/StudyRoom'}
+              example:
+                - roomId: 7
+                  name: 3号楼201
+                  location: 3号楼2层
+                  openWindows:
+                    - {from: '2026-10-23T14:00:00+08:00', to: '2026-10-23T16:00:00+08:00'}
+                  availableSeatCount: 1
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
+  /rooms/{roomId}/available-seats:
+    get:
+      tags: [Search]
+      operationId: searchAvailableSeats
+      summary: 多条件搜索可预约座位
+      description: REQ-M1-002/004/012；仅查询本人可见教室，条件取交集。每个结果均须通过统一判定：主数据在用、在开放窗口内、无活动教室阻断、无有效预约冲突。无结果返回空数组，按 seatId
+        升序。主数据及开放时间来自 D-space，不在 M1 复制规则。
+      parameters:
+        - {$ref: '#/components/parameters/RoomId'}
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+        - name: powerSocketType
+          in: query
+          required: false
+          schema: {$ref: '#/components/schemas/PowerSocketType'}
+        - name: floor
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+        - name: minCapacity
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: 多条件搜索可预约座位成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/AvailableSeat'}
+              example:
+                - seatId: 10231
+                  roomId: 7
+                  seatNo: A-101-03
+                  floor: 1
+                  roomCapacity: 48
+                  powerSocketType: FIXED
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
+  /reservations:
+    post:
+      tags: [Reservations]
+      operationId: createSeatReservation
+      summary: 创建当前学生的预约
+      description: REQ-M1-003/004；userId 来自认证身份。基本参数合法后依次检查：整点及整数小时、配置时长上限、违约阈值、主数据有效、开放窗口、教室阻断、座位冲突。上限读取 m1.booking.max-hours（默认4），签到期限读取
+        m1.checkin.window-minutes（默认15），违约阈值读取 m1.violation.limit；配置变化无需重新部署。并发请求必须原子保证同座位重叠预约不会同时成功，记录 M1_SELF
+        来源日志。成功后通过 D-notify 安排提醒（m1.remind.before-minutes/grace-minutes），恰好一次，通知故障不回滚业务。
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '201':
+          description: 创建当前学生的预约成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+              example:
+                reservationId: 88912
+                seatId: 10231
+                roomId: 7
+                roomName: 3号楼201
+                seatNo: A-101-03
+                powerSocketType: FIXED
+                timeFrom: '2026-10-23T14:00:00+08:00'
+                timeTo: '2026-10-23T16:00:00+08:00'
+                status: RESERVED
+                checkinDeadline: '2026-10-23T14:15:00+08:00'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateReservation'}
+            example:
+              seatId: 10231
+              timeFrom: '2026-10-23T14:00:00+08:00'
+              timeTo: '2026-10-23T16:00:00+08:00'
+              reuseFromReservationId: null
+      x-error-codes:
+        '400': [INVALID_ARGUMENT, BOOKING_NOT_ON_HOUR, BOOKING_DURATION_EXCEEDED]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION, SEAT_VIOLATION_LIMIT_REACHED]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, SEAT_ALREADY_TAKEN, SEAT_BLOCKED_BY_ROOM,
+          SEAT_OUT_OF_OPEN_WINDOW, SEAT_NOT_AVAILABLE]
+        '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
+    get:
+      tags: [Reservations]
+      operationId: listSeatReservations
+      summary: 分页查询自己的历史预约
+      description: REQ-M1-009；userId 缺省本人，禁止查他人。可选 from/to 成对提供，按区间重叠筛选；按 timeFrom、reservationId 倒序。
+      parameters:
+        - {$ref: '#/components/parameters/UserId'}
+        - {$ref: '#/components/parameters/OptionalFrom'}
+        - {$ref: '#/components/parameters/OptionalTo'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+      responses:
+        '200':
+          description: 分页查询自己的历史预约成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: {$ref: '#/components/schemas/Reservation'}
+              example:
+                page: 0
+                size: 20
+                total: 1
+                items:
+                  - reservationId: 88912
+                    seatId: 10231
+                    roomId: 7
+                    roomName: 3号楼201
+                    seatNo: A-101-03
+                    powerSocketType: FIXED
+                    timeFrom: '2026-10-23T14:00:00+08:00'
+                    timeTo: '2026-10-23T16:00:00+08:00'
+                    status: RESERVED
+                    checkinDeadline: '2026-10-23T14:00:00+08:00'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '500': [INTERNAL_ERROR]
+  /reservations/{id}:
+    get:
+      tags: [Reservations]
+      operationId: getSeatReservation
+      summary: 查询自己的预约详情
+      description: REQ-M1-009；仅预约本人可访问。
+      parameters:
+        - {$ref: '#/components/parameters/ReservationId'}
+      responses:
+        '200':
+          description: 查询自己的预约详情成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+              example:
+                reservationId: 88912
+                seatId: 10231
+                roomId: 7
+                roomName: 3号楼201
+                seatNo: A-101-03
+                powerSocketType: FIXED
+                timeFrom: '2026-10-23T14:00:00+08:00'
+                timeTo: '2026-10-23T16:00:00+08:00'
+                status: RESERVED
+                checkinDeadline: '2026-10-23T14:00:00+08:00'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '500': [INTERNAL_ERROR]
+  /reservations/{id}:cancel:
+    post:
+      tags: [Reservations]
+      operationId: cancelSeatReservation
+      summary: 取消自己的预约
+      description: REQ-M1-009/REQ-X-008；终态不可取消返回409 CONFLICT。成功置 CANCELLED、释放座位、记日志、撤销待发提醒。已取消的重复请求不重复产生副作用。
+      parameters:
+        - {$ref: '#/components/parameters/ReservationId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '200':
+          description: 取消自己的预约成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+              example:
+                reservationId: 88912
+                seatId: 10231
+                roomId: 7
+                roomName: 3号楼201
+                seatNo: A-101-03
+                powerSocketType: FIXED
+                timeFrom: '2026-10-23T14:00:00+08:00'
+                timeTo: '2026-10-23T16:00:00+08:00'
+                status: RESERVED
+                checkinDeadline: '2026-10-23T14:00:00+08:00'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY]
+        '500': [INTERNAL_ERROR]
+  /reservations:reuse:
+    post:
+      tags: [Reservations]
+      operationId: reuseSeatReservation
+      summary: 按历史座位与时长再次预约
+      description: REQ-M1-009；历史记录必须属于本人；指定新起点，沿用原座位与时长，复用创建预约全部校验，冲突明确返回原因。
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '201':
+          description: 按历史座位与时长再次预约成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+              example:
+                reservationId: 88912
+                seatId: 10231
+                roomId: 7
+                roomName: 3号楼201
+                seatNo: A-101-03
+                powerSocketType: FIXED
+                timeFrom: '2026-10-23T14:00:00+08:00'
+                timeTo: '2026-10-23T16:00:00+08:00'
+                status: RESERVED
+                checkinDeadline: '2026-10-23T14:00:00+08:00'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReuseReservation'}
+            example: {reservationId: 88912, timeFrom: '2026-10-24T14:00:00+08:00'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT, BOOKING_NOT_ON_HOUR, BOOKING_DURATION_EXCEEDED]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION, SEAT_VIOLATION_LIMIT_REACHED]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, SEAT_ALREADY_TAKEN, SEAT_BLOCKED_BY_ROOM,
+          SEAT_OUT_OF_OPEN_WINDOW, SEAT_NOT_AVAILABLE]
+        '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
+  /checkins:
+    post:
+      tags: [Checkins]
+      operationId: checkInSeatReservation
+      summary: 录入教室动态编码签到
+      description: REQ-M1-005/006；仅本人预约。码每日轮换且与教室绑定；错教室返回 CHECKIN_CODE_ROOM_MISMATCH，错误或过期码 CHECKIN_CODE_INVALID，超时
+        CHECKIN_WINDOW_EXPIRED。未开始的预约不可签到（409 CONFLICT）。签到区间为开始时刻至开始后配置宽限（不含截止时刻）。同预约重复有效签到返回首次 checkedInAt，不重复计数。超时未签到由后台自动置
+        VIOLATED、释放座位、记一次违约并通知，无需用户触发。
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '200':
+          description: 录入教室动态编码签到成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CheckinResult'}
+              example:
+                reservationId: 88912
+                status: CHECKED_IN
+                checkedInAt: '2026-10-23T14:00:00+08:00'
+                alreadyApplied: false
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CheckinRequest'}
+            example: {reservationId: 88912, code: room-7-daily-code}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, CHECKIN_WINDOW_EXPIRED, CHECKIN_CODE_INVALID,
+          CHECKIN_CODE_ROOM_MISMATCH]
+        '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
+  /rooms/{roomId}/checkin-code:
+    get:
+      tags: [Checkins]
+      operationId: getRoomCheckinCode
+      summary: 教室屏幕获取当日签到码
+      description: REQ-M1-005；仅限绑定该教室的设备凭证，学生JWT不可读取。按 Asia/Shanghai 次日零点轮换；不固定算法/编码长度，待 ADR-0004。
+      parameters:
+        - {$ref: '#/components/parameters/RoomId'}
+      responses:
+        '200':
+          description: 教室屏幕获取当日签到码成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+            Cache-Control:
+              description: 禁止缓存编码
+              schema: {type: string, const: no-store}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CheckinCode'}
+              example:
+                roomId: 7
+                date: '2026-10-23'
+                code: room-7-daily-code
+                expiresAt: '2026-10-24T00:00:00+08:00'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      security:
+        - deviceBearer: []
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '500': [INTERNAL_ERROR]
+  /violations:
+    get:
+      tags: [Violations]
+      operationId: listSeatViolations
+      summary: 分页查询违约记录
+      description: REQ-M1-008；学生缺省本人，不得查他人；有权限管理员可查询全部或指定 userId。按 occurredAt、violationId 倒序；阈值与封禁时长取配置，具体封禁策略待
+        ADR-0005。
+      parameters:
+        - {$ref: '#/components/parameters/UserId'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+      responses:
+        '200':
+          description: 分页查询违约记录成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: {$ref: '#/components/schemas/Violation'}
+              example:
+                page: 0
+                size: 20
+                total: 1
+                items:
+                  - violationId: 1
+                    reservationId: 88912
+                    userId: 1
+                    roomId: 7
+                    seatId: 10231
+                    roomName: 3号楼201
+                    seatNo: A-101-03
+                    reason: 业务状态变化
+                    occurredAt: '2026-10-23T14:00:00+08:00'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '500': [INTERNAL_ERROR]
+  /availability-check:
+    get:
+      tags: [Integration]
+      operationId: checkRoomAvailability
+      summary: M2 整教室时段可预约性预校验
+      description: REQ-M2-006；复用唯一判定器，任一有效预约、教室阻断、主数据停用或不在开放时段均 bookable=false；冲突为200正常结果。totalSeats 为在用座位数，occupiedSeats
+        为时段内有 RESERVED/CHECKED_IN 预约的不同座位数。这是只读快照，不锁定座位，不保证后续写入必成功。
+      parameters:
+        - name: roomId
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - {$ref: '#/components/parameters/From'}
+        - {$ref: '#/components/parameters/To'}
+        - {$ref: '#/components/parameters/CallerService'}
+      responses:
+        '200':
+          description: M2 整教室时段可预约性预校验成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AvailabilityCheck'}
+              example:
+                roomId: 7
+                bookable: false
+                conflicts:
+                  - type: SEAT_RESERVATION
+                    count: 6
+                    sampleSeatNos: [A-101-03, A-101-04]
+                  - {type: ROOM_BLOCK, source: M3_MAINTENANCE, sourceRef: '5521'}
+                totalSeats: 48
+                occupiedSeats: 6
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
+  /room-blocks:block:
+    post:
+      tags: [Integration]
+      operationId: blockRoom
+      summary: M2 审批占用或 M3 维修下架整室座位
+      description: REQ-X-001/003/006；幂等键 {source}:{sourceRef}:block，认证调用身份须与 source 对应。timeFrom/timeTo 同为null表示无限期，同时有值表示时段，不允许只填一个，时段必须递增。一个事务写
+        room_block 和每个在用座位的来源日志；审计异步失败不阻断。只影响新预约，不取消已有预约。同键同体200 alreadyApplied=true且不重复写阻断和日志；同键异体409；相同活动来源记录不允许以另一请求覆盖（ROOM_BLOCK_SOURCE_CONFLICT）。
+      parameters:
+        - {$ref: '#/components/parameters/CallerService'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '200':
+          description: M2 审批占用或 M3 维修下架整室座位成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BlockResult'}
+              example:
+                blockId: 3312
+                roomId: 7
+                affectedSeatCount: 48
+                status: ACTIVE
+                source: M3_MAINTENANCE
+                sourceRef: '5521'
+                alreadyApplied: false
+                stateLogCount: 48
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/BlockRoom'}
+            example:
+              roomId: 7
+              scope: WHOLE_ROOM
+              timeFrom: null
+              timeTo: null
+              source: M3_MAINTENANCE
+              sourceRef: '5521'
+              reason: 空调故障维修中
+              requestedBy: 2048
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, ROOM_BLOCK_SOURCE_CONFLICT]
+        '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
+  /room-blocks:release:
+    post:
+      tags: [Integration]
+      operationId: releaseRoomBlock
+      summary: 仅解除指定来源的教室阻断
+      description: REQ-X-002/004/006；幂等键 {source}:{sourceRef}:release。仅释放属于本调用来源及 sourceRef 的阻断，绝不覆盖其他来源阻断或座位级预约；状态更新及恢复日志在同一事务内。重复请求200
+        alreadyApplied=true，不重复写日志。同键异体409。stillBlockedSeats 为解除本阻断后仍因其他阻断或有效预约不可用的座位ID（docs/02 §6.4）；精细原因与计算快照范围待第二次
+        Review 澄清，不能将该列表解释为所有座位均已恢复。
+      parameters:
+        - {$ref: '#/components/parameters/CallerService'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      responses:
+        '200':
+          description: 仅解除指定来源的教室阻断成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReleaseResult'}
+              example:
+                blockId: 3312
+                roomId: 7
+                status: RELEASED
+                restoredSeatCount: 48
+                stillBlockedSeats: [10233, 10241]
+                alreadyApplied: false
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReleaseRoom'}
+            example: {source: M3_MAINTENANCE, sourceRef: '5521', reason: 工单验收通过}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY]
+        '500': [INTERNAL_ERROR]
+  /room-blocks:
+    get:
+      tags: [Integration]
+      operationId: listRoomBlocks
+      summary: 查询教室阻断
+      description: REQ-X-005；仅授权管理或服务身份，按 createdAt、blockId 倒序。
+      parameters:
+        - name: roomId
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ACTIVE, RELEASED]
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+      responses:
+        '200':
+          description: 查询教室阻断成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Page'}
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: {$ref: '#/components/schemas/RoomBlock'}
+              example:
+                page: 0
+                size: 20
+                total: 1
+                items:
+                  - blockId: 3312
+                    roomId: 7
+                    source: M2_APPROVAL
+                    sourceRef: '5521'
+                    timeFrom: '2026-10-23T14:00:00+08:00'
+                    timeTo: '2026-10-23T16:00:00+08:00'
+                    status: ACTIVE
+                    reason: 业务状态变化
+                    createdAt: '2026-10-23T14:00:00+08:00'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '500': [INTERNAL_ERROR]
+  /seat-states/{seatId}/history:
+    get:
+      tags: [Integration]
+      operationId: getSeatStateHistory
+      summary: 追溯座位状态及写入来源
+      description: REQ-M1-010/REQ-X-005；仅授权管理或验收身份。可选 from/to 成对提供，按 occurredAt 左闭右开筛选，记录按 occurredAt、日志ID升序还原。每条保留
+        source 与 sourceRef。
+      parameters:
+        - name: seatId
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Id'}
+        - {$ref: '#/components/parameters/OptionalFrom'}
+        - {$ref: '#/components/parameters/OptionalTo'}
+      responses:
+        '200':
+          description: 追溯座位状态及写入来源成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StateHistory'}
+              example:
+                seatId: 10231
+                seatNo: A-101-03
+                roomId: 7
+                records:
+                  - occurredAt: '2026-10-23T14:00:00+08:00'
+                    fromStatus: AVAILABLE
+                    toStatus: AVAILABLE
+                    source: M1_SELF
+                    sourceRef: '5521'
+                    reason: 业务状态变化
+                    operator: system
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '500': [INTERNAL_ERROR]
+  /statistics/rooms:
+    get:
+      tags: [Statistics]
+      operationId: getRoomStatistics
+      summary: 管理端查询运营统计
+      description: REQ-M1-011；from/to 为 Asia/Shanghai 日期，左闭右开且to>from。利用率=有效预约与开放窗口交集的座位小时/开放座位小时；有效预约状态 RESERVED/CHECKED_IN/COMPLETED，排除
+        CANCELLED/VIOLATED。周转率=区间内开始的COMPLETED预约数/区间内至少开放一次的不同在用座位数。违约数按违约发生时间；高峰分布按本地小时聚合有效预约座位小时。零分母时rate=null，不返回NaN。未指定roomId返回授权范围所有教室。此处明确v1指标口径供评审。
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date}
+        - name: roomId
+          in: query
+          required: false
+          schema: {$ref: '#/components/schemas/Id'}
+      responses:
+        '200':
+          description: 管理端查询运营统计成功
+          headers:
+            X-Request-Id:
+              description: 回传或生成的追踪ID
+              schema: {type: string}
+            X-Service-Version:
+              description: 服务名及版本，如 m1-seat/1.0.0
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StatisticsResult'}
+              example:
+                version: v1
+                timezone: Asia/Shanghai
+                from: '2026-10-23'
+                to: '2026-10-24'
+                rooms:
+                  - roomId: 7
+                    openSeatHours: 1
+                    reservedSeatHours: 1
+                    utilizationRate: 1
+                    completedReservations: 1
+                    activeSeatCount: 1
+                    turnoverRate: 1
+                    violationCount: 1
+                    peakHours:
+                      - {hour: 1, reservedSeatHours: 1}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
 components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+    deviceBearer: {type: http, scheme: bearer, description: 绑定教室的设备凭证；发行方式待ADR-0004}
+  parameters:
+    RoomId:
+      name: roomId
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    ReservationId:
+      name: id
+      in: path
+      required: true
+      schema: {$ref: '#/components/schemas/Id'}
+    From:
+      name: from
+      in: query
+      required: true
+      schema: {type: string, format: date-time}
+    To:
+      name: to
+      in: query
+      required: true
+      schema: {type: string, format: date-time}
+    OptionalFrom:
+      name: from
+      in: query
+      required: false
+      schema: {type: string, format: date-time}
+    OptionalTo:
+      name: to
+      in: query
+      required: false
+      schema: {type: string, format: date-time}
+    UserId:
+      name: userId
+      in: query
+      required: false
+      schema: {$ref: '#/components/schemas/Id'}
+    Page:
+      name: page
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, default: 0}
+    Size:
+      name: size
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
+      description: 同身份、同操作、同键同体重放；异体409；写回键格式见操作说明。
+    CallerService:
+      name: X-Caller-Service
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [m2-room, m3-ticket]
+      description: 服务间调用必填，必须核验认证身份与 source 对应，不能只信此头。
+  responses:
+    BadRequest:
+      description: INVALID_ARGUMENT（含缺失幂等键、非法时段）、BOOKING_NOT_ON_HOUR、BOOKING_DURATION_EXCEEDED
+      headers:
+        X-Request-Id:
+          description: 回传或生成的追踪ID
+          schema: {type: string}
+        X-Service-Version:
+          description: 服务名及版本，如 m1-seat/1.0.0
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: UNAUTHENTICATED
+      headers:
+        X-Request-Id:
+          description: 回传或生成的追踪ID
+          schema: {type: string}
+        X-Service-Version:
+          description: 服务名及版本，如 m1-seat/1.0.0
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: FORBIDDEN_MISSING_PERMISSION；创建或复用预约时也可能 SEAT_VIOLATION_LIMIT_REACHED
+      headers:
+        X-Request-Id:
+          description: 回传或生成的追踪ID
+          schema: {type: string}
+        X-Service-Version:
+          description: 服务名及版本，如 m1-seat/1.0.0
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: RESOURCE_NOT_FOUND
+      headers:
+        X-Request-Id:
+          description: 回传或生成的追踪ID
+          schema: {type: string}
+        X-Service-Version:
+          description: 服务名及版本，如 m1-seat/1.0.0
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: CONFLICT、IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY、SEAT_ALREADY_TAKEN、SEAT_BLOCKED_BY_ROOM、SEAT_OUT_OF_OPEN_WINDOW、SEAT_NOT_AVAILABLE、CHECKIN_WINDOW_EXPIRED、CHECKIN_CODE_INVALID、CHECKIN_CODE_ROOM_MISMATCH、ROOM_BLOCK_SOURCE_CONFLICT；各操作仅使用适用错误码。
+      headers:
+        X-Request-Id:
+          description: 回传或生成的追踪ID
+          schema: {type: string}
+        X-Service-Version:
+          description: 服务名及版本，如 m1-seat/1.0.0
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example:
+            code: SEAT_BLOCKED_BY_ROOM
+            message: 教室因维修暂不可预约
+            traceId: b3f1c2a4
+            details: {blockSource: M3_MAINTENANCE, sourceRef: '5521'}
+    InternalError:
+      description: INTERNAL_ERROR
+      headers:
+        X-Request-Id:
+          description: 回传或生成的追踪ID
+          schema: {type: string}
+        X-Service-Version:
+          description: 服务名及版本，如 m1-seat/1.0.0
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unavailable:
+      description: UPSTREAM_UNAVAILABLE，无法可靠判断可预约性时返回，调用方可重试
+      headers:
+        X-Request-Id:
+          description: 回传或生成的追踪ID
+          schema: {type: string}
+        X-Service-Version:
+          description: 服务名及版本，如 m1-seat/1.0.0
+          schema: {type: string}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
   schemas:
-    # 统一错误结构（AGENTS.md R-13）
-    Error:
+    Id: {type: integer, format: int64, minimum: 1}
+    PowerSocketType:
+      type: string
+      enum: [FIXED, RAIL, NONE]
+    BlockSource:
+      type: string
+      enum: [M2_APPROVAL, M3_MAINTENANCE]
+    ReservationStatus:
+      type: string
+      enum: [RESERVED, CHECKED_IN, COMPLETED, VIOLATED, CANCELLED]
+    SeatStatus:
+      type: string
+      enum: [AVAILABLE, RESERVED, CHECKED_IN, BLOCKED_BY_APPROVAL, BLOCKED_BY_MAINTENANCE, UNAVAILABLE_MASTER, SUSPENDED]
+    Page:
       type: object
-      required: [code, message]
+      required: [page, size, total]
       properties:
-        code:
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        total: {type: integer, minimum: 0}
+    StudyRoom:
+      type: object
+      required: [roomId, name, location, openWindows, availableSeatCount]
+      properties:
+        roomId: {$ref: '#/components/schemas/Id'}
+        name: {type: string}
+        location: {type: string}
+        openWindows:
+          type: array
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: {type: string, format: date-time}
+              to: {type: string, format: date-time}
+        availableSeatCount: {type: integer, minimum: 0}
+    AvailableSeat:
+      type: object
+      required: [seatId, roomId, seatNo, floor, roomCapacity, powerSocketType]
+      properties:
+        seatId: {$ref: '#/components/schemas/Id'}
+        roomId: {$ref: '#/components/schemas/Id'}
+        seatNo: {type: string}
+        floor: {type: integer, minimum: 1}
+        roomCapacity: {type: integer, minimum: 1}
+        powerSocketType: {$ref: '#/components/schemas/PowerSocketType'}
+    CreateReservation:
+      type: object
+      required: [seatId, timeFrom, timeTo]
+      properties:
+        seatId: {$ref: '#/components/schemas/Id'}
+        timeFrom: {type: string, format: date-time}
+        timeTo: {type: string, format: date-time}
+        reuseFromReservationId:
+          type: [integer, 'null']
+          minimum: 1
+          description: 可选历史来源，必须属于本人且座位与时长一致
+    Reservation:
+      type: object
+      required: [reservationId, seatId, roomId, roomName, seatNo, powerSocketType, timeFrom, timeTo, status, checkinDeadline]
+      properties:
+        reservationId: {$ref: '#/components/schemas/Id'}
+        seatId: {$ref: '#/components/schemas/Id'}
+        roomId: {$ref: '#/components/schemas/Id'}
+        roomName: {type: string}
+        seatNo: {type: string}
+        powerSocketType: {$ref: '#/components/schemas/PowerSocketType'}
+        timeFrom: {type: string, format: date-time}
+        timeTo: {type: string, format: date-time}
+        status: {$ref: '#/components/schemas/ReservationStatus'}
+        checkinDeadline: {type: string, format: date-time}
+        checkedInAt:
+          type: [string, 'null']
+          format: date-time
+    ReuseReservation:
+      type: object
+      required: [reservationId, timeFrom]
+      properties:
+        reservationId: {$ref: '#/components/schemas/Id'}
+        timeFrom: {type: string, format: date-time}
+    CheckinRequest:
+      type: object
+      required: [reservationId, code]
+      properties:
+        reservationId: {$ref: '#/components/schemas/Id'}
+        code: {type: string, minLength: 1, description: 不透明教室动态码；算法待 ADR-0004 冻结}
+    CheckinResult:
+      type: object
+      required: [reservationId, status, checkedInAt, alreadyApplied]
+      properties:
+        reservationId: {$ref: '#/components/schemas/Id'}
+        status: {type: string, const: CHECKED_IN}
+        checkedInAt: {type: string, format: date-time}
+        alreadyApplied: {type: boolean}
+    CheckinCode:
+      type: object
+      required: [roomId, date, code, expiresAt]
+      properties:
+        roomId: {$ref: '#/components/schemas/Id'}
+        date: {type: string, format: date}
+        code: {type: string, minLength: 1}
+        expiresAt: {type: string, format: date-time}
+    Violation:
+      type: object
+      required: [violationId, reservationId, userId, roomId, seatId, roomName, seatNo, reason, occurredAt]
+      properties:
+        violationId: {$ref: '#/components/schemas/Id'}
+        reservationId: {$ref: '#/components/schemas/Id'}
+        userId: {$ref: '#/components/schemas/Id'}
+        roomId: {$ref: '#/components/schemas/Id'}
+        seatId: {$ref: '#/components/schemas/Id'}
+        roomName: {type: string}
+        seatNo: {type: string}
+        reason: {type: string}
+        occurredAt: {type: string, format: date-time}
+    BlockRoom:
+      type: object
+      required: [roomId, scope, timeFrom, timeTo, source, sourceRef, reason, requestedBy]
+      properties:
+        roomId: {$ref: '#/components/schemas/Id'}
+        scope: {type: string, const: WHOLE_ROOM}
+        timeFrom:
+          type: [string, 'null']
+          format: date-time
+        timeTo:
+          type: [string, 'null']
+          format: date-time
+        source: {$ref: '#/components/schemas/BlockSource'}
+        sourceRef: {type: string, minLength: 1, maxLength: 64}
+        reason: {type: string, minLength: 1, maxLength: 255}
+        requestedBy: {$ref: '#/components/schemas/Id'}
+      oneOf:
+        - properties:
+            timeFrom: {type: 'null'}
+            timeTo: {type: 'null'}
+        - properties:
+            timeFrom: {type: string}
+            timeTo: {type: string}
+    ReleaseRoom:
+      type: object
+      required: [source, sourceRef, reason]
+      properties:
+        source: {$ref: '#/components/schemas/BlockSource'}
+        sourceRef: {type: string, minLength: 1, maxLength: 64}
+        reason: {type: string, minLength: 1, maxLength: 255}
+    BlockResult:
+      type: object
+      required: [blockId, roomId, affectedSeatCount, status, source, sourceRef, alreadyApplied, stateLogCount]
+      properties:
+        blockId: {$ref: '#/components/schemas/Id'}
+        roomId: {$ref: '#/components/schemas/Id'}
+        affectedSeatCount: {type: integer, minimum: 0}
+        status: {type: string, const: ACTIVE}
+        source: {$ref: '#/components/schemas/BlockSource'}
+        sourceRef: {type: string, minLength: 1, maxLength: 64}
+        alreadyApplied: {type: boolean}
+        stateLogCount: {type: integer, minimum: 0}
+    ReleaseResult:
+      type: object
+      required: [blockId, roomId, status, restoredSeatCount, stillBlockedSeats, alreadyApplied]
+      properties:
+        blockId: {$ref: '#/components/schemas/Id'}
+        roomId: {$ref: '#/components/schemas/Id'}
+        status: {type: string, const: RELEASED}
+        restoredSeatCount: {type: integer, minimum: 0}
+        stillBlockedSeats:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/Id'}
+        alreadyApplied: {type: boolean}
+    RoomBlock:
+      type: object
+      required: [blockId, roomId, source, sourceRef, timeFrom, timeTo, status, reason, createdAt]
+      properties:
+        blockId: {$ref: '#/components/schemas/Id'}
+        roomId: {$ref: '#/components/schemas/Id'}
+        source: {$ref: '#/components/schemas/BlockSource'}
+        sourceRef: {type: string, minLength: 1, maxLength: 64}
+        timeFrom:
+          type: [string, 'null']
+          format: date-time
+        timeTo:
+          type: [string, 'null']
+          format: date-time
+        status:
           type: string
-          description: 大写下划线枚举，必须在本文件登记
-        message:
+          enum: [ACTIVE, RELEASED]
+        reason: {type: string, minLength: 1, maxLength: 255}
+        createdAt: {type: string, format: date-time}
+        releasedAt:
+          type: [string, 'null']
+          format: date-time
+    StateChange:
+      type: object
+      required: [occurredAt, fromStatus, toStatus, source, sourceRef, reason, operator]
+      properties:
+        occurredAt: {type: string, format: date-time}
+        fromStatus:
+          anyOf:
+            - {$ref: '#/components/schemas/SeatStatus'}
+            - {type: 'null'}
+        toStatus: {$ref: '#/components/schemas/SeatStatus'}
+        source:
           type: string
-          description: 面向用户的可读信息，不得包含堆栈或 SQL
-        traceId:
+          enum: [M1_SELF, M2_APPROVAL, M3_MAINTENANCE]
+        sourceRef: {type: string, minLength: 1, maxLength: 64}
+        reason: {type: string}
+        operator: {type: string, description: 操作账号标识或 system，不返回真实个人资料}
+    StateHistory:
+      type: object
+      required: [seatId, seatNo, roomId, records]
+      properties:
+        seatId: {$ref: '#/components/schemas/Id'}
+        seatNo: {type: string}
+        roomId: {$ref: '#/components/schemas/Id'}
+        records:
+          type: array
+          items: {$ref: '#/components/schemas/StateChange'}
+    AvailabilityConflict:
+      type: object
+      required: [type]
+      properties:
+        type:
           type: string
-        details:
-          type: object
-          additionalProperties: true
-
+          enum: [SEAT_RESERVATION, ROOM_BLOCK, UNAVAILABLE_MASTER, OUT_OF_OPEN_WINDOW]
+        count: {type: integer, minimum: 0}
+        sampleSeatNos:
+          type: array
+          items: {type: string}
+        source: {$ref: '#/components/schemas/BlockSource'}
+        sourceRef: {type: string, minLength: 1, maxLength: 64}
+      allOf:
+        - if:
+            properties:
+              type: {const: ROOM_BLOCK}
+          then:
+            required: [source, sourceRef]
+        - if:
+            properties:
+              type: {const: SEAT_RESERVATION}
+          then:
+            required: [count, sampleSeatNos]
+    AvailabilityCheck:
+      type: object
+      required: [roomId, bookable, conflicts, totalSeats, occupiedSeats]
+      properties:
+        roomId: {$ref: '#/components/schemas/Id'}
+        bookable: {type: boolean}
+        conflicts:
+          type: array
+          items: {$ref: '#/components/schemas/AvailabilityConflict'}
+        totalSeats: {type: integer, minimum: 0}
+        occupiedSeats: {type: integer, minimum: 0}
+    RoomStatistics:
+      type: object
+      required: [roomId, openSeatHours, reservedSeatHours, utilizationRate, completedReservations, activeSeatCount,
+        turnoverRate, violationCount, peakHours]
+      properties:
+        roomId: {$ref: '#/components/schemas/Id'}
+        openSeatHours: {type: number, minimum: 0}
+        reservedSeatHours: {type: number, minimum: 0}
+        utilizationRate:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+        completedReservations: {type: integer, minimum: 0}
+        activeSeatCount: {type: integer, minimum: 0}
+        turnoverRate:
+          type: [number, 'null']
+          minimum: 0
+        violationCount: {type: integer, minimum: 0}
+        peakHours:
+          type: array
+          items:
+            type: object
+            required: [hour, reservedSeatHours]
+            properties:
+              hour: {type: integer, minimum: 0, maximum: 23}
+              reservedSeatHours: {type: number, minimum: 0}
+    StatisticsResult:
+      type: object
+      required: [version, timezone, from, to, rooms]
+      properties:
+        version: {type: string, const: v1}
+        timezone: {type: string, const: Asia/Shanghai}
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        rooms:
+          type: array
+          items: {$ref: '#/components/schemas/RoomStatistics'}
     ErrorCode:
       type: string
-      description: 本服务的错误码枚举
-      enum:
-        - INVALID_ARGUMENT
-        - UNAUTHENTICATED
-        - FORBIDDEN_MISSING_PERMISSION
-        - RESOURCE_NOT_FOUND
-        - CONFLICT
-        - INTERNAL_ERROR
+      enum: [INVALID_ARGUMENT, UNAUTHENTICATED, FORBIDDEN_MISSING_PERMISSION, RESOURCE_NOT_FOUND, CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY,
+        RATE_LIMITED, UPSTREAM_UNAVAILABLE, INTERNAL_ERROR, SEAT_ALREADY_TAKEN, SEAT_BLOCKED_BY_ROOM, SEAT_OUT_OF_OPEN_WINDOW,
+        SEAT_NOT_AVAILABLE, SEAT_VIOLATION_LIMIT_REACHED, BOOKING_DURATION_EXCEEDED, BOOKING_NOT_ON_HOUR, CHECKIN_WINDOW_EXPIRED,
+        CHECKIN_CODE_INVALID, CHECKIN_CODE_ROOM_MISMATCH, ROOM_BLOCK_SOURCE_CONFLICT]
+    Error:
+      type: object
+      required: [code, message, traceId, details]
+      properties:
+        code: {$ref: '#/components/schemas/ErrorCode'}
+        message: {type: string, description: 面向用户的说明，不包含 SQL 或堆栈}
+        traceId: {type: string}
+        details: {type: object, additionalProperties: true}
+      allOf:
+        - if:
+            properties:
+              code: {const: SEAT_BLOCKED_BY_ROOM}
+          then:
+            properties:
+              details:
+                type: object
+                required: [blockSource, sourceRef]
+                properties:
+                  blockSource: {$ref: '#/components/schemas/BlockSource'}
+                  sourceRef: {type: string, minLength: 1, maxLength: 64}
+                additionalProperties: true
