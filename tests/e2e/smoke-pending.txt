@@ -35,15 +35,10 @@ m2-room  POST   /room-bookings/{id}:cancel        # GAP-030 待审批申请撤�
 m2-room  GET    /room-bookings/{id}/timeline      # GAP-030 申请时间线未实现（G2-27）
 
 # ---- D-space：契约已冻结，业务实现尚未开始（GAP-024）-------------------------
-d-space  GET     /rooms                          # GAP-024 房间列表未实现
 d-space  POST    /rooms                          # GAP-024 房间创建未实现
-d-space  GET     /rooms/{roomId}                 # GAP-024 房间详情未实现
 d-space  PUT     /rooms/{roomId}                 # GAP-024 房间修改未实现
 d-space  DELETE  /rooms/{roomId}                 # GAP-024 房间注销未实现
 d-space  PUT     /rooms/{roomId}/availability    # GAP-024 开放规则更新未实现
-d-space  GET     /rooms/{roomId}/open-windows    # GAP-024 开放窗口查询未实现
-d-space  GET     /rooms/{roomId}/seats           # GAP-024 房间座位列表未实现
-d-space  GET     /seats/{seatId}                 # GAP-024 座位详情未实现
 d-space  PUT     /seats/{seatId}                 # GAP-024 座位修改未实现
 d-space  POST    /seats/{seatId}                 # GAP-024 座位状态变更未实现
 
@@ -64,7 +59,6 @@ d-notify  PUT    /templates/{templateCode}       # GAP-020 模板更新未实现
 
 # ---- M1：G1-10契约先行，HTTP实现按后续块交付（GAP-033） ----
 m1-seat  GET   /rooms  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  GET   /rooms/{roomId}/available-seats  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  POST  /reservations  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /reservations  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /reservations/{id}  # GAP-033 仅契约已交付，业务HTTP接口尚未实现

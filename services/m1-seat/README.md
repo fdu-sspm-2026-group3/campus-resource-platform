@@ -62,3 +62,16 @@ com.fudan.csp.m1seat
 - 对外 DTO 与数据库 Entity **必须分开**，禁止把 Entity 直接序列化为响应。
 - Controller 里禁止写业务逻辑；Repository 里禁止写业务规则。
 - 时间相关逻辑必须注入 `Clock`，不得直接 `LocalDateTime.now()`（R-21）。
+
+## 已交付：G1-14/15 搜索
+
+`GET /api/m1/v1/rooms/{roomId}/available-seats?from=<带时区时间>&to=<带时区时间>`，
+可选 `powerSocketType=FIXED|RAIL|NONE`、`floor`、`minCapacity`；返回按 seatId 升序的数组。
+要求有效 JWT；院系只从已验证的 `departmentId` 声明取得，不能由查询参数指定。
+校级 `visibility=CAMPUS` 或本人院系房间可查；其他院系返回403。
+
+`D_SPACE_BASE_URL`（含 `/api/d/space/v1`）和 `D_IDENTITY_JWKS_URI` 通过环境变量配置。
+主数据/开放时间经 D-space HTTP 获取，预约及阻断仅查询 M1 本库，最后统一复用 AvailabilityCalculator。
+公钥本地缓存10分钟；依赖连接超时1秒、读超时3秒，幂等读取最多重试2次。
+依赖异常或主数据不完整返回503，不把故障当作座位可用。旧房间 floor 未补齐时按 GAP-034 处理。
+未引入模拟业务数据或跨库读取；本块不实现预约创建、签到、前端及其他15个HTTP操作。
