@@ -73,11 +73,26 @@ section "端口占用检查"
 
 check_port() {
   local port="$1" label="$2"
+  local holder=""
+
+  # ★ 端口被「本项目自己的容器」占用是正常状态（服务已在跑），不是问题。
+  #   原实现只查端口是否 LISTEN，导致 make up 之后再跑 make doctor 会 8 项全红，
+  #   让「预检」在最需要它的时刻（演示前）给出误导性结论。
+  if have docker; then
+    holder="$(docker ps --filter "publish=${port}" --format '{{.Names}}' 2>/dev/null | head -1)"
+    case "${holder}" in
+      csp-*)
+        pass "端口 ${port}（${label}）已由本项目容器 ${holder} 占用"
+        return 0
+        ;;
+    esac
+  fi
+
   if have lsof; then
     if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then
       local who
       who="$(lsof -nP -iTCP:"${port}" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1}')"
-      fail "端口 ${port}（${label}）已被占用：${who}"
+      fail "端口 ${port}（${label}）已被其他进程占用：${who}"
     fi
   elif have nc; then
     nc -z 127.0.0.1 "${port}" >/dev/null 2>&1 && fail "端口 ${port}（${label}）已被占用"
