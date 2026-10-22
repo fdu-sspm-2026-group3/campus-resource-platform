@@ -12,7 +12,14 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/d/space/v1")
 public class SpaceQueryController {
     private final SpaceQueryService service;
-    public SpaceQueryController(SpaceQueryService service) { this.service = service; }
+    private final com.fudan.csp.dspace.application.SpaceOpeningService opening;
+    public SpaceQueryController(SpaceQueryService service,
+            com.fudan.csp.dspace.application.SpaceOpeningService opening) { this.service = service; this.opening = opening; }
+
+    @GetMapping("/rooms/{roomId}/open-windows")
+    public com.fudan.csp.dspace.application.SpaceOpeningService.Day windows(@PathVariable @Min(1) long roomId,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE)
+            java.time.LocalDate date) { return opening.windows(roomId, date); }
 
     @GetMapping("/rooms")
     public List<SpaceQueryResponse.Room> rooms(@RequestParam(required = false) Long departmentId,

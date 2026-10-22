@@ -13,21 +13,22 @@ import org.springframework.stereotype.Repository;
 public class SpaceQueryRepository {
     private final NamedParameterJdbcTemplate jdbc;
     private static final RowMapper<Room> ROOM = (r, n) -> new Room(r.getLong("id"), r.getString("name"),
-            r.getString("location"), r.getLong("department_id"), r.getInt("capacity"), r.getBoolean("active"));
+            r.getString("location"), r.getLong("department_id"), r.getInt("capacity"), r.getBoolean("active"),
+            r.getObject("floor", Integer.class), r.getString("visibility"));
     private static final RowMapper<Seat> SEAT = (r, n) -> new Seat(r.getLong("id"), r.getLong("room_id"),
             r.getString("seat_no"), PowerSocketType.valueOf(r.getString("power_socket_type")), r.getBoolean("active"));
 
     public SpaceQueryRepository(NamedParameterJdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     public List<Room> rooms(Long department, Boolean active) {
-        return jdbc.query("SELECT id,name,location,department_id,capacity,active FROM room "
+        return jdbc.query("SELECT id,name,location,department_id,capacity,active,floor,visibility FROM room "
                 + "WHERE deleted_at IS NULL AND department_id=COALESCE(:department,department_id) "
                 + "AND active=COALESCE(:active,active) ORDER BY id", new MapSqlParameterSource()
                 .addValue("department", department, Types.BIGINT).addValue("active", active, Types.BOOLEAN), ROOM);
     }
 
     public Optional<Room> room(long id) {
-        return jdbc.query("SELECT id,name,location,department_id,capacity,active FROM room "
+        return jdbc.query("SELECT id,name,location,department_id,capacity,active,floor,visibility FROM room "
                 + "WHERE id=:id AND deleted_at IS NULL", new MapSqlParameterSource("id", id), ROOM)
                 .stream().findFirst();
     }

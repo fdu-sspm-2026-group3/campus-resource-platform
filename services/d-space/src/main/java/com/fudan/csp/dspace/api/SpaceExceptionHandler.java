@@ -17,7 +17,8 @@ public class SpaceExceptionHandler {
     public ResponseEntity<ApiError> missing(Exception e, HttpServletRequest request) {
         return ResponseEntity.status(404).body(ApiError.of("RESOURCE_NOT_FOUND", "资源不存在或已注销", request));
     }
-    @ExceptionHandler({ConstraintViolationException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({ConstraintViolationException.class, MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class})
     public ResponseEntity<ApiError> invalid(Exception e, HttpServletRequest request) {
         return ResponseEntity.badRequest().body(ApiError.of("INVALID_ARGUMENT", "请求参数格式或取值错误", request));
     }
