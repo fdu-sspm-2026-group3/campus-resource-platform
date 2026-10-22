@@ -153,6 +153,10 @@ ct: ## 契约测试（实现是否符合 contracts/*.yaml）
 test-contract-parser: ## 契约路径解析器回归测试（REQ-X-013 / REQ-P-013）
 	@python3 tests/scripts/test_contract_paths.py
 
+.PHONY: test-fake-test-scanner
+test-fake-test-scanner: ## 伪测试扫描器回归（REQ-P-026）
+	@python3 tests/scripts/test_fake_tests.py
+
 pit: ## 变异测试（阈值：存活率 ≤ 20%）
 	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
 
