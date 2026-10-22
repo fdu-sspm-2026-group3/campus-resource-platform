@@ -182,6 +182,59 @@ class SpaceQueryTest {
         assertThat(notFound("/rooms/9223372036854775807/seats")).isEqualTo("RESOURCE_NOT_FOUND");
     }
 
+    @Test
+    void req_d_007_searchMetadataPreservesUnknownFloorAndSupportsCampusVisibility() throws Exception {
+        query("/rooms/" + roomOne).andExpect(status().isOk())
+                .andExpect(jsonPath("$.floor").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.visibility").value("DEPARTMENT"));
+        jdbc.update("UPDATE room SET floor=2,visibility='CAMPUS' WHERE id=?", roomOne);
+        query("/rooms/" + roomOne).andExpect(status().isOk())
+                .andExpect(jsonPath("$.floor").value(2)).andExpect(jsonPath("$.visibility").value("CAMPUS"));
+    }
+
+    @Test
+    void req_d_010_weeklyWindowsAreSortedAndExceptionsOverrideThem() throws Exception {
+        jdbc.update("INSERT INTO room_weekly_open_window(room_id,day_of_week,start_minute,end_minute,created_at,updated_at) "
+                + "VALUES (?,5,810,1440,now(),now()),(?,5,480,720,now(),now())", roomOne, roomOne);
+        query("/rooms/" + roomOne + "/open-windows?date=2026-10-23").andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(true)).andExpect(jsonPath("$.windows",hasSize(2)))
+                .andExpect(jsonPath("$.windows[0].from").value("08:00"))
+                .andExpect(jsonPath("$.windows[1].to").value("24:00"))
+                .andExpect(jsonPath("$.exceptionReason").value(org.hamcrest.Matchers.nullValue()));
+        long exception=jdbc.queryForObject("INSERT INTO room_open_exception(room_id,exception_date,reason,created_at,updated_at) "
+                + "VALUES (?,'2026-10-23','节假日',now(),now()) RETURNING id",Long.class,roomOne);
+        jdbc.update("INSERT INTO room_open_exception_window(exception_id,start_minute,end_minute,created_at,updated_at) "
+                + "VALUES (?,540,600,now(),now())",exception);
+        query("/rooms/" + roomOne + "/open-windows?date=2026-10-23").andExpect(status().isOk())
+                .andExpect(jsonPath("$.windows",hasSize(1))).andExpect(jsonPath("$.windows[0].from").value("09:00"))
+                .andExpect(jsonPath("$.windows[0].to").value("10:00"))
+                .andExpect(jsonPath("$.exceptionReason").value("节假日"));
+    }
+
+    @Test
+    void req_d_010_closedExceptionDoesNotFallBackToWeeklyRules() throws Exception {
+        jdbc.update("INSERT INTO room_weekly_open_window(room_id,day_of_week,start_minute,end_minute,created_at,updated_at) "
+                + "VALUES (?,5,480,1320,now(),now())", roomOne);
+        jdbc.update("INSERT INTO room_open_exception(room_id,exception_date,reason,created_at,updated_at) "
+                + "VALUES (?,'2026-10-23','全天关闭',now(),now())",roomOne);
+        query("/rooms/"+roomOne+"/open-windows?date=2026-10-23").andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(false)).andExpect(jsonPath("$.windows",hasSize(0)));
+        jdbc.update("UPDATE room_open_exception SET deleted_at=now() WHERE room_id=?",roomOne);
+        query("/rooms/"+roomOne+"/open-windows?date=2026-10-23").andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(true)).andExpect(jsonPath("$.windows",hasSize(1)));
+    }
+
+    @Test
+    void req_d_010_missingInvalidAndAnonymousQueriesAreRejected() throws Exception {
+        query("/rooms/"+roomOne+"/open-windows").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        query("/rooms/"+roomOne+"/open-windows?date=invalid").andExpect(status().isBadRequest());
+        query("/rooms/9223372036854775807/open-windows?date=2026-10-23").andExpect(status().isNotFound());
+        mvc.perform(get(BASE+"/rooms/"+roomOne+"/open-windows?date=2026-10-23"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+    }
+
+
     private ResultActions query(String path) throws Exception {
         return mvc.perform(get(BASE + path).header("Authorization", "Bearer " + bearer));
     }
