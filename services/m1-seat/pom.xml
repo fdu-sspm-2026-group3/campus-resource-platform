@@ -16,6 +16,11 @@
   <description>自习座位预约 —— owner: G1 / P1</description>
 
   <dependencies>
+    <!-- 与 D-space 使用同一既有依赖，JWT 在 M1 本地验证。 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+    </dependency>
 
     <!-- Web 与参数校验 -->
     <dependency>

@@ -1,0 +1,59 @@
+package com.fudan.csp.m1seat.config;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fudan.csp.m1seat.api.ApiError;
+import com.fudan.csp.m1seat.api.ResponseHeadersFilter;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Objects;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.info.BuildProperties;
+import org.springframework.context.annotation.*;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.client.RestTemplate;
+
+@Configuration
+public class SearchSecurityConfig {
+    @Bean Clock searchClock() { return Clock.systemUTC(); }
+    @Bean JwtDecoder searchDecoder(@Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String uri,Clock clock) {
+        var factory=new SimpleClientHttpRequestFactory(); factory.setConnectTimeout(1000); factory.setReadTimeout(3000);
+        var rest=new RestTemplate(factory);
+        rest.getInterceptors().add((request,body,execution)->{
+            for(int attempt=0;;attempt++) {
+                try { return execution.execute(request,body); }
+                catch(java.io.IOException e) { if(attempt>=2) throw e; }
+            }
+        });
+        var cache=new JwksCache(clock);
+        try { String body=rest.getForObject(uri,String.class); if(body!=null) cache.put(uri,body); }
+        catch(org.springframework.web.client.RestClientException e) {
+            org.slf4j.LoggerFactory.getLogger(getClass()).warn("JWKS预热失败，认证时重试");
+        }
+        var decoder=NimbusJwtDecoder.withJwkSetUri(uri).restOperations(rest).cache(cache).build();
+        var timestamp=new JwtTimestampValidator(Duration.ofSeconds(60)); timestamp.setClock(clock);
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(timestamp,new JwtClaimValidator<>("exp",Objects::nonNull)));
+        return decoder;
+    }
+    @Bean SecurityFilterChain searchSecurity(HttpSecurity http,JwtDecoder decoder,ObjectMapper json,BuildProperties build)
+            throws Exception {
+        http.csrf(c->c.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .addFilterBefore(new ResponseHeadersFilter(build.getVersion()),BearerTokenAuthenticationFilter.class)
+                .authorizeHttpRequests(a->a.requestMatchers("/actuator/health/**","/actuator/info","/v3/api-docs/**",
+                        "/swagger-ui/**","/swagger-ui.html").permitAll()
+                        .requestMatchers(HttpMethod.GET,"/api/m1/v1/rooms/*/available-seats").authenticated()
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(o->o.jwt(j->j.decoder(decoder)).authenticationEntryPoint((r,s,e)->
+                        ApiError.write(json,r,s,401,"UNAUTHENTICATED","未登录或身份认证失败")))
+                .exceptionHandling(e->e.authenticationEntryPoint((r,s,x)->ApiError.write(json,r,s,401,
+                        "UNAUTHENTICATED","未登录或身份认证失败")).accessDeniedHandler((r,s,x)->
+                        ApiError.write(json,r,s,403,"FORBIDDEN_MISSING_PERMISSION","缺少操作权限")));
+        return http.build();
+    }
+}
