@@ -182,7 +182,7 @@ check-contract: test-contract-parser ## 契约检查：OpenAPI 合法性 + 破�
 check-cross-db: ## 跨库访问扫描（AGENTS.md R-05）
 	@bash scripts/check-cross-db.sh
 
-check-fake-tests: ## 伪测试扫描（AGENTS.md R-16/R-17，规则 PT-01 ~ PT-09）
+check-fake-tests: test-fake-test-scanner ## 伪测试扫描（AGENTS.md R-16/R-17，规则 PT-01 ~ PT-09）
 	@bash scripts/check-fake-tests.sh
 
 check-traceability: ## 需求追踪矩阵（REQ-P-025）
