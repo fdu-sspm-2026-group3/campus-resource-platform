@@ -28,6 +28,7 @@ class RoomBlockReleaseHttpTest {
     @AfterAll static void stop() { HTTP.close(); }
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
     @BeforeEach void prepare() { clear(jdbc); HTTP.reset(); }
     private ResultActions call(String operation,String source,String ref,String body) throws Exception {
         return mvc.perform(post("/api/m1/v1/room-blocks:"+operation).contentType("application/json").content(body)
@@ -134,6 +135,50 @@ class RoomBlockReleaseHttpTest {
                 .andExpect(jsonPath("$.alreadyApplied").value(true));
         assertThat(jdbc.queryForObject("SELECT status FROM room_block",String.class)).isEqualTo("RELEASED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_state_change_log",Integer.class)).isEqualTo(4);
+    }
+    @Test void req_x_006_requiredNullableTimesAndForgedCallerAreRejectedBeforeMasterData() throws Exception {
+        String body=block("M3_MAINTENANCE","required",null,null);
+        for(String field:List.of("timeFrom","timeTo"))
+            call("block","M3_MAINTENANCE","required",body.replace("\""+field+"\":null,",""))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        mvc.perform(post("/api/m1/v1/room-blocks:block").contentType("application/json").content(body)
+                .header("Authorization","Bearer "+HTTP.token("300",300)).header("X-Caller-Service","m2-room")
+                .header("Idempotency-Key","M3_MAINTENANCE:required:block")).andExpect(status().isForbidden());
+        assertThat(HTTP.calls.get()).isZero();
+    }
+    @Test void req_p_022_replayingV3PreservesLifecycleReceiptsAndAuditQueue() throws Exception {
+        blockIt("M3_MAINTENANCE","migration",null,null); release("M3_MAINTENANCE","migration").andExpect(status().isOk());
+        jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>)connection->{
+            var resource=new org.springframework.core.io.ClassPathResource("db/migration/V3__room_block_operations.sql");
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,resource);
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,resource); return null;
+        });
+        release("M3_MAINTENANCE","migration").andExpect(status().isOk()).andExpect(jsonPath("$.alreadyApplied").value(true));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_operation",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_audit_outbox",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_state_change_log",Integer.class)).isEqualTo(4);
+    }
+    @Test void req_x_001_blockWaitsForBookingRoomLockAndPreservesTheCommittedBooking() throws Exception {
+        var pool=Executors.newSingleThreadExecutor();
+        var waiting=new java.util.concurrent.atomic.AtomicReference<Future<Long>>();
+        try {
+            new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(tx->{
+                jdbc.query("SELECT pg_advisory_xact_lock(7102,hashtext('7'))",r->{});
+                waiting.set(pool.submit(()->blockIt("M3_MAINTENANCE","serialized",null,null)));
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(4)).until(()->Boolean.TRUE.equals(
+                        jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=7102 AND NOT granted)",Boolean.class)));
+                assertThat(waiting.get().isDone()).isFalse();
+                try {
+                    mvc.perform(post("/api/m1/v1/reservations").contentType("application/json")
+                            .content(JSON.writeValueAsString(Map.of("seatId",101,"timeFrom",FROM,"timeTo",TO)))
+                            .header("Authorization","Bearer "+HTTP.token("12",300)).header("Idempotency-Key","before-block"))
+                            .andExpect(status().isCreated());
+                } catch(Exception e) { throw new IllegalStateException(e); }
+            });
+            assertThat(waiting.get().get(30,TimeUnit.SECONDS)).isPositive();
+            assertThat(jdbc.queryForObject("SELECT status FROM seat_reservation",String.class)).isEqualTo("RESERVED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block",Integer.class)).isOne();
+        } finally { pool.shutdownNow(); }
     }
     @Test void req_x_006_auditStorageFailureRollsBackReleaseLogsAndReceiptTogether() throws Exception {
         long id=blockIt("M3_MAINTENANCE","atomic",null,null);
