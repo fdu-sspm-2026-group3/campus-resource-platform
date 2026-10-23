@@ -50,7 +50,8 @@ public class ReservationCreationService {
         if(!room.visibility().equals("CAMPUS") && room.departmentId()!=department) throw forbidden();
         repository.lockRoom(room.id());
         var criteria=new SeatSearchCriteria(room.id(),q.timeFrom(),q.timeTo(),null,null,null);
-        var windows=time.sameOpeningDay(q)?space.windows(criteria,jwt,trace):List.<OpenWindow>of();
+        var windows=room.active() && located.seat().active() && time.sameOpeningDay(q)
+                ?space.windows(criteria,jwt,trace):List.<OpenWindow>of();
         var state=stateRepository.state(criteria);
         var decision=availability.evaluate(new AvailabilityContext(new SeatSnapshot(q.seatId(),located.seat().active()),
                 new RoomSnapshot(room.id(),room.active()),q.timeFrom(),q.timeTo(),windows,state.blocks(),
