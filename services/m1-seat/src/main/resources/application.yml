@@ -68,5 +68,7 @@ logging:
     com.fudan.csp: DEBUG
 
 m1:
+  d-identity:
+    base-url: ${D_IDENTITY_BASE_URL:http://d-identity:8080/api/d/identity/v1}
   d-space:
     base-url: ${D_SPACE_BASE_URL:http://d-space:8080/api/d/space/v1}
