@@ -15,8 +15,9 @@ import org.springframework.web.client.*;
 /** HTTP-only master-data access; incomplete responses fail closed. */
 @Component
 public class DspaceSearchClient {
-    public record Room(long id,long departmentId,String visibility,boolean active,Integer floor,int capacity) {}
+    public record Room(long id,long departmentId,String visibility,boolean active,Integer floor,int capacity,String name) {}
     public record Seat(long id,String number,PowerSocketType socket,boolean active) {}
+    public record LocatedSeat(long roomId,Seat seat) {}
     private static final ZoneId ZONE=ZoneId.of("Asia/Shanghai");
     private final RestTemplate rest;
     private final String base;
@@ -34,8 +35,16 @@ public class DspaceSearchClient {
             String visibility=text(n,"visibility");
             if(!List.of("CAMPUS","DEPARTMENT").contains(visibility)) throw SearchFailure.upstream();
             return new Room(actual,positive(n,"departmentId"),visibility,bool(n,"active"),floor,
-                    Math.toIntExact(positive(n,"capacity")));
+                    Math.toIntExact(positive(n,"capacity")),text(n,"name"));
         } catch(IllegalArgumentException|ArithmeticException e) { throw SearchFailure.upstream(); }
+    }
+    public LocatedSeat seat(long id,Jwt token,String trace) {
+        JsonNode n=get("/seats/"+id,token,trace,true);
+        try {
+            if(positive(n,"seatId")!=id) throw SearchFailure.upstream();
+            return new LocatedSeat(positive(n,"roomId"),new Seat(id,text(n,"seatNo"),
+                    PowerSocketType.valueOf(text(n,"powerSocketType")),bool(n,"active")));
+        } catch(IllegalArgumentException e) { throw SearchFailure.upstream(); }
     }
     public List<Seat> seats(long room,Jwt token,String trace) {
         JsonNode nodes=get("/rooms/"+room+"/seats",token,trace,false);
@@ -86,7 +95,7 @@ public class DspaceSearchClient {
                 return result;
             } catch(RestClientResponseException e) {
                 if(roomLookup && e.getStatusCode().value()==404) {
-                    throw new SearchFailure(404,"RESOURCE_NOT_FOUND","自习室不存在或已注销");
+                    throw new SearchFailure(404,"RESOURCE_NOT_FOUND","座位或自习室不存在或已注销");
                 }
                 if(!e.getStatusCode().is5xxServerError() || attempt==2) throw SearchFailure.upstream();
             } catch(RestClientException e) { if(attempt==2) throw SearchFailure.upstream(); }
