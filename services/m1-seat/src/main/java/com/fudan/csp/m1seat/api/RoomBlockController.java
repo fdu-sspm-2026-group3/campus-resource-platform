@@ -1,0 +1,31 @@
+package com.fudan.csp.m1seat.api;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fudan.csp.m1seat.application.RoomBlockService;
+import com.fudan.csp.m1seat.domain.RoomBlockCommands.*;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.time.Instant;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+public class RoomBlockController {
+    public record BlockRequest(@NotNull @Positive Long roomId,@NotNull @Pattern(regexp="WHOLE_ROOM") String scope,
+            @JsonProperty(required=true) Instant timeFrom,@JsonProperty(required=true) Instant timeTo,
+            @NotNull Source source,@NotBlank @Size(max=64) String sourceRef,@NotBlank @Size(max=255) String reason,
+            @NotNull @Positive Long requestedBy) {}
+    private final RoomBlockService service;
+    public RoomBlockController(RoomBlockService service) { this.service=service; }
+    @PostMapping("/api/m1/v1/room-blocks:block")
+    public JsonNode block(@Valid @RequestBody BlockRequest q,
+            @RequestHeader(value="Idempotency-Key",required=false) String key,
+            @RequestHeader(value="X-Caller-Service",required=false) String caller,
+            @AuthenticationPrincipal Jwt jwt,HttpServletRequest r) {
+        return service.block(new Block(q.roomId(),q.timeFrom(),q.timeTo(),q.source(),q.sourceRef(),q.reason(),q.requestedBy()),
+                key,caller,jwt,(String)r.getAttribute("traceId"));
+    }
+}

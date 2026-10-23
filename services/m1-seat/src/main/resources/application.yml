@@ -68,6 +68,9 @@ logging:
     com.fudan.csp: DEBUG
 
 m1:
+  room-blocks:
+    m2-subject: ${M1_M2_SERVICE_SUBJECT:}
+    m3-subject: ${M1_M3_SERVICE_SUBJECT:}
   d-identity:
     base-url: ${D_IDENTITY_BASE_URL:http://d-identity:8080/api/d/identity/v1}
   d-space:
