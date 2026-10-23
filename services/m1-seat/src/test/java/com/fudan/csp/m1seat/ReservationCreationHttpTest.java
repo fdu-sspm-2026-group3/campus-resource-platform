@@ -203,6 +203,44 @@ class ReservationCreationHttpTest {
         assertThat(concurrent("same","same")).containsExactly(201,201);
         assertThat(count("seat_reservation")).isOne(); assertThat(count("seat_state_change_log")).isOne();
     }
+    @Test void req_m1_003_closedDayAndCrossDayAreRejected() throws Exception {
+        windows="[]";
+        create("closed",body(101,FROM,TO)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEAT_OUT_OF_OPEN_WINDOW"));
+        windows="[{\"from\":\"00:00\",\"to\":\"24:00\"}]";
+        create("cross-day",body(101,"2026-10-23T23:00:00+08:00","2026-10-24T01:00:00+08:00"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SEAT_OUT_OF_OPEN_WINDOW"));
+        create("midnight-end",body(101,"2026-10-23T23:00:00+08:00","2026-10-24T00:00:00+08:00"))
+                .andExpect(status().isCreated());
+    }
+    @Test void req_m1_003_historySourceMustBeOwnedAndMatchSeatAndDuration() throws Exception {
+        String first=create("original",body(101,FROM,TO)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long id=JSON.readTree(first).path("reservationId").asLong();
+        String next=body(101,TO,"2026-10-23T18:00:00+08:00");
+        String reuse=next.substring(0,next.length()-1)+",\"reuseFromReservationId\":"+id+"}";
+        bearer=token("13",List.of("SEAT_BOOK"),300);
+        create("foreign-history",reuse).andExpect(status().isNotFound());
+        bearer=token("12",List.of("SEAT_BOOK"),300);
+        String mismatch=body(102,TO,"2026-10-23T18:00:00+08:00");
+        create("mismatch",mismatch.substring(0,mismatch.length()-1)+",\"reuseFromReservationId\":"+id+"}")
+                .andExpect(status().isNotFound());
+        create("reuse",reuse).andExpect(status().isCreated());
+        assertThat(count("seat_reservation")).isEqualTo(2);
+    }
+    @Test void req_p_022_idempotentMigrationPreservesSuccessfulReceipt() throws Exception {
+        String payload=body(101,FROM,TO);
+        String first=create("migration",payload).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>)connection->{
+            var resource=new org.springframework.core.io.ClassPathResource("db/migration/V2__reservation_creation_receipts.sql");
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,resource);
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,resource);
+            return null;
+        });
+        String replay=create("migration",payload).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertThat(JSON.readTree(replay)).isEqualTo(JSON.readTree(first));
+        assertThat(count("reservation_creation")).isOne(); assertThat(count("seat_reservation")).isOne();
+    }
     private List<Integer> concurrent(String a,String b) throws Exception {
         var pool=Executors.newFixedThreadPool(2); var start=new CountDownLatch(1);
         String payload=body(101,FROM,TO);
