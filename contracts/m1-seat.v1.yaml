@@ -599,6 +599,9 @@ paths:
       summary: M2 审批占用或 M3 维修下架整室座位
       description: REQ-X-001/003/006；幂等键 {source}:{sourceRef}:block，认证调用身份须与 source 对应。timeFrom/timeTo 同为null表示无限期，同时有值表示时段，不允许只填一个，时段必须递增。一个事务写
         room_block 和每个在用座位的来源日志；审计异步失败不阻断。只影响新预约，不取消已有预约。同键同体200 alreadyApplied=true且不重复写阻断和日志；同键异体409；相同活动来源记录不允许以另一请求覆盖（ROOM_BLOCK_SOURCE_CONFLICT）。
+        JWT的sub须匹配环境配置的M2或M3服务账号，X-Caller-Service须分别为m2-room或m3-ticket并与source一致；普通学生身份及仅伪造标头均不可调用，未配置或两个服务共用账号时拒绝。
+        source/sourceRef在M1内唯一定位一次阻断生命周期；已使用的业务单号不得在释放后重新阻断或改绑其他房间，新生命周期须使用新业务单号。
+        幂等重放保持首次成功计数快照，仅alreadyApplied改为true；重放不依赖D-space。审计可靠写入本地待发队列后异步重试，不在响应前等待审计HTTP。
       parameters:
         - {$ref: '#/components/parameters/CallerService'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -659,8 +662,11 @@ paths:
       operationId: releaseRoomBlock
       summary: 仅解除指定来源的教室阻断
       description: REQ-X-002/004/006；幂等键 {source}:{sourceRef}:release。仅释放属于本调用来源及 sourceRef 的阻断，绝不覆盖其他来源阻断或座位级预约；状态更新及恢复日志在同一事务内。重复请求200
-        alreadyApplied=true，不重复写日志。同键异体409。stillBlockedSeats 为解除本阻断后仍因其他阻断或有效预约不可用的座位ID（docs/02 §6.4）；精细原因与计算快照范围待第二次
-        Review 澄清，不能将该列表解释为所有座位均已恢复。
+        alreadyApplied=true，不重复写日志。同键异体409。JWT服务身份与source绑定方式同block；释放前重新读取D-space当前在用座位，读取失败返回503且不更改阻断。
+        stillBlockedSeats按seatId升序，限时阻断按原左闭右开时段判断其他阻断及有效预约，无限期阻断按本次释放时刻判断。
+        restoredSeatCount为当前在用座位中不在stillBlockedSeats内的数量，只表示无其他占用，不代表主数据和开放时间已通过可预约校验。
+        业务状态、逐座位日志、审计待发记录及成功响应同事务提交；重复请求仅alreadyApplied改为true，其余均返回首次成功快照，不重新读取外部数据或计算剩余占用。
+        不存在的source/sourceRef返回404。具体不可用原因明细仍留待Review扩展，不改变已有预约。
       parameters:
         - {$ref: '#/components/parameters/CallerService'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -689,6 +695,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
         '500': {$ref: '#/components/responses/InternalError'}
       requestBody:
         required: true
@@ -703,6 +710,7 @@ paths:
         '404': [RESOURCE_NOT_FOUND]
         '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY]
         '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
   /room-blocks:
     get:
       tags: [Integration]
