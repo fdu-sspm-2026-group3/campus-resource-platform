@@ -16,6 +16,7 @@ public class ReservationCreationRepository {
     private final ObjectMapper json;
     public ReservationCreationRepository(JdbcTemplate jdbc,ObjectMapper json) { this.jdbc=jdbc; this.json=json; }
     public void lockRequest(long user,String key) {
+        jdbc.execute("SET LOCAL lock_timeout='5s'");
         jdbc.query("SELECT pg_advisory_xact_lock(7101,hashtext(?))",r->{},user+":"+key);
     }
     /** All future room-block writers must acquire this same lock before changing room availability. */
