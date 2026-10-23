@@ -16,6 +16,11 @@ public final class AvailabilityCalculator {
             return AvailabilityDecision.rejected("SEAT_OUT_OF_OPEN_WINDOW");
         }
 
+        return evaluateOccupancy(context);
+    }
+
+    /** Release reports remaining occupancy only; it does not assert master-data or opening-hours eligibility. */
+    public AvailabilityDecision evaluateOccupancy(AvailabilityContext context) {
         return context.roomBlocks().stream()
                 .filter(block -> block.overlaps(context.from(), context.to()))
                 .findFirst()

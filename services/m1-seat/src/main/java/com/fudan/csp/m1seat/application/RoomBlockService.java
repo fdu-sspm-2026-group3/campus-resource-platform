@@ -3,6 +3,7 @@ package com.fudan.csp.m1seat.application;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fudan.csp.m1seat.api.SearchFailure;
 import com.fudan.csp.m1seat.domain.RoomBlockCommands.*;
+import com.fudan.csp.m1seat.domain.*;
 import com.fudan.csp.m1seat.infrastructure.*;
 import java.time.*;
 import java.util.*;
@@ -17,9 +18,49 @@ public class RoomBlockService {
     private final ReservationCreationRepository roomLocks;
     private final DspaceSearchClient space;
     private final Clock clock;
+    private final SeatSearchRepository states;
+    private final AvailabilityCalculator availability=new AvailabilityCalculator();
     public RoomBlockService(RoomBlockRepository repository,RoomBlockCallerPolicy callers,
-            ReservationCreationRepository roomLocks,DspaceSearchClient space,Clock clock) {
-        this.repository=repository; this.callers=callers; this.roomLocks=roomLocks; this.space=space; this.clock=clock;
+            ReservationCreationRepository roomLocks,DspaceSearchClient space,Clock clock,SeatSearchRepository states) {
+        this.repository=repository; this.callers=callers; this.roomLocks=roomLocks; this.space=space; this.clock=clock; this.states=states;
+    }
+    @Transactional(isolation=Isolation.READ_COMMITTED,timeout=40)
+    public JsonNode release(Release q,String key,String caller,Jwt jwt,String trace) {
+        String operator=callers.authorize(q.source(),caller,jwt);
+        validateKey(q.source(),q.sourceRef(),"release",key);
+        repository.lockSource(q.source(),q.sourceRef());
+        String hash=repository.hash(q);
+        var replay=repository.replay("release",key,hash);
+        if(replay.isPresent()) return replay.get();
+        var target=repository.find(q.source(),q.sourceRef())
+                .orElseThrow(()->new SearchFailure(404,"RESOURCE_NOT_FOUND","该来源的阻断不存在"));
+        if(!target.status().equals("ACTIVE") || (target.from()==null)!=(target.to()==null))
+            throw new SearchFailure(409,"CONFLICT","历史阻断状态缺少可重放结果或时段不完整，请核验");
+        var seats=space.seats(target.roomId(),jwt,trace).stream().filter(DspaceSearchClient.Seat::active)
+                .sorted(Comparator.comparingLong(DspaceSearchClient.Seat::id)).toList();
+        roomLocks.lockRoom(target.roomId());
+        // PostgreSQL stores microseconds: [now, now+1us) represents a point snapshot at its stored precision.
+        Instant now=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        Instant from=target.from()==null?now:target.from(),to=target.to()==null?now.plusNanos(1000):target.to();
+        repository.release(target.id(),now);
+        var state=states.state(new SeatSearchCriteria(target.roomId(),from,to,null,null,null));
+        List<Long> remaining=new ArrayList<>();
+        for(var seat:seats) {
+            var reservations=state.reservations().getOrDefault(seat.id(),List.of());
+            var decision=availability.evaluateOccupancy(new AvailabilityContext(new SeatSnapshot(seat.id(),true),
+                    new RoomSnapshot(target.roomId(),true),from,to,List.of(),state.blocks(),reservations));
+            String after="AVAILABLE";
+            if(!decision.bookable()) {
+                remaining.add(seat.id());
+                if(decision.errorCode().equals("SEAT_BLOCKED_BY_ROOM"))
+                    after=blockedStatus(Source.valueOf(String.valueOf(decision.details().get("blockSource"))));
+                else after=reservations.stream().anyMatch(r->r.status().equals("CHECKED_IN") && r.overlapsActive(from,to))
+                        ?"CHECKED_IN":"RESERVED";
+            }
+            repository.log(seat.id(),target.roomId(),blockedStatus(q.source()),after,q.source(),q.sourceRef(),q.reason(),operator,now);
+        }
+        return repository.complete("release",key,hash,Map.of("blockId",target.id(),"roomId",target.roomId(),"status","RELEASED",
+                "restoredSeatCount",seats.size()-remaining.size(),"stillBlockedSeats",remaining,"alreadyApplied",false),now,trace);
     }
     @Transactional(isolation=Isolation.READ_COMMITTED,timeout=40)
     public JsonNode block(Block q,String key,String caller,Jwt jwt,String trace) {

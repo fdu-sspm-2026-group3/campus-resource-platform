@@ -50,6 +50,7 @@ public class SearchSecurityConfig {
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/rooms/*/available-seats").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:block").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:release").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o->o.jwt(j->j.decoder(decoder)).authenticationEntryPoint((r,s,e)->
                         ApiError.write(json,r,s,401,"UNAUTHENTICATED","未登录或身份认证失败")))

@@ -18,8 +18,17 @@ public class RoomBlockController {
             @JsonProperty(required=true) Instant timeFrom,@JsonProperty(required=true) Instant timeTo,
             @NotNull Source source,@NotBlank @Size(max=64) String sourceRef,@NotBlank @Size(max=255) String reason,
             @NotNull @Positive Long requestedBy) {}
+    public record ReleaseRequest(@NotNull Source source,@NotBlank @Size(max=64) String sourceRef,
+            @NotBlank @Size(max=255) String reason) {}
     private final RoomBlockService service;
     public RoomBlockController(RoomBlockService service) { this.service=service; }
+    @PostMapping("/api/m1/v1/room-blocks:release")
+    public JsonNode release(@Valid @RequestBody ReleaseRequest q,
+            @RequestHeader(value="Idempotency-Key",required=false) String key,
+            @RequestHeader(value="X-Caller-Service",required=false) String caller,
+            @AuthenticationPrincipal Jwt jwt,HttpServletRequest r) {
+        return service.release(new Release(q.source(),q.sourceRef(),q.reason()),key,caller,jwt,(String)r.getAttribute("traceId"));
+    }
     @PostMapping("/api/m1/v1/room-blocks:block")
     public JsonNode block(@Valid @RequestBody BlockRequest q,
             @RequestHeader(value="Idempotency-Key",required=false) String key,
