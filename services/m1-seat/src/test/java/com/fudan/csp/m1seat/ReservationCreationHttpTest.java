@@ -241,6 +241,12 @@ class ReservationCreationHttpTest {
         assertThat(JSON.readTree(replay)).isEqualTo(JSON.readTree(first));
         assertThat(count("reservation_creation")).isOne(); assertThat(count("seat_reservation")).isOne();
     }
+    @Test void req_m1_004_inactiveMasterDataTakesPriorityOverBrokenOpeningWindows() throws Exception {
+        active=false; windows="invalid-upstream-json";
+        create("inactive-priority",body(101,FROM,TO)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SEAT_NOT_AVAILABLE"));
+        assertThat(count("seat_reservation")).isZero();
+    }
     private List<Integer> concurrent(String a,String b) throws Exception {
         var pool=Executors.newFixedThreadPool(2); var start=new CountDownLatch(1);
         String payload=body(101,FROM,TO);
