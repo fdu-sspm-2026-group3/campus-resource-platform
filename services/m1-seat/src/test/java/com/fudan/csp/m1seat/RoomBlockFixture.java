@@ -28,6 +28,7 @@ class RoomBlockFixture implements AutoCloseable {
     volatile String auditKey,auditBearer;
     final AtomicInteger calls=new AtomicInteger(),auditCalls=new AtomicInteger();
     final Set<String> acceptedEvents=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    volatile java.util.concurrent.CountDownLatch auditSignal=new java.util.concurrent.CountDownLatch(1);
     RoomBlockFixture() {
         try {
             var generator=KeyPairGenerator.getInstance("RSA"); generator.initialize(2048); key=generator.generateKeyPair();
@@ -44,6 +45,7 @@ class RoomBlockFixture implements AutoCloseable {
                     auditKey=e.getRequestHeaders().getFirst("Idempotency-Key");
                     auditBearer=e.getRequestHeaders().getFirst("Authorization");
                     if(code==202) acceptedEvents.add(String.valueOf(lastAudit.get("eventId")));
+                    auditSignal.countDown();
                     body="{}";
                 } else {
                     calls.incrementAndGet();
@@ -74,6 +76,7 @@ class RoomBlockFixture implements AutoCloseable {
     void reset() {
         roomStatus=200; seatsStatus=200; auditStatus=202; calls.set(0); auditCalls.set(0); acceptedEvents.clear();
         seats=List.of(seat(101,true),seat(102,true),seat(103,false)); lastAudit=null;
+        auditSignal=new java.util.concurrent.CountDownLatch(1);
     }
     static Map<String,Object> seat(long id,boolean active) {
         return Map.of("seatId",id,"roomId",7,"seatNo","A"+id,"powerSocketType","FIXED","active",active);
