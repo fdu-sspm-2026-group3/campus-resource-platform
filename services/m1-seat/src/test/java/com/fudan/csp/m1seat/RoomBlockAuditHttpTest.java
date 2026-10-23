@@ -28,8 +28,8 @@ class RoomBlockAuditHttpTest {
     @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
         HTTP.properties(p); p.add("m1.audit.scheduling-enabled",()->"true"); p.add("m1.audit.poll-ms",()->"50");
     }
-    @AfterAll static void stop(@Autowired org.springframework.context.ConfigurableApplicationContext context) {
-        context.close(); HTTP.close();
+    @AfterAll static void stop(@Autowired com.fudan.csp.m1seat.infrastructure.RoomBlockAuditDispatcher dispatcher) {
+        dispatcher.stop(); HTTP.close();
     }
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;

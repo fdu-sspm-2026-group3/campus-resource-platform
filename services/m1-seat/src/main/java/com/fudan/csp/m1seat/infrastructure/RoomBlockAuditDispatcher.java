@@ -25,6 +25,7 @@ public class RoomBlockAuditDispatcher {
     private final RestTemplate rest;
     private final String endpoint,token;
     private final long retrySeconds;
+    private volatile boolean stopped;
     private final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(getClass());
     public RoomBlockAuditDispatcher(JdbcTemplate jdbc,ObjectMapper json,Clock clock,PlatformTransactionManager manager,
             @Value("${m1.d-identity.base-url}") String base,@Value("${m1.audit.token:}") String token,
@@ -37,14 +38,20 @@ public class RoomBlockAuditDispatcher {
         rest=new RestTemplate(factory);
     }
     @Scheduled(fixedDelayString="${m1.audit.poll-ms:30000}")
-    public void dispatch() {
-        if(token.isBlank()) return;
+    public synchronized void dispatch() {
+        if(stopped || token.isBlank()) return;
         try {
             // Each HTTP delivery owns only its queue row, never a business/source/room lock.
-            for(int i=0;i<10;i++) if(!Boolean.TRUE.equals(transactions.execute(s->deliverNext()))) break;
+            for(int i=0;i<10 && !stopped;i++) if(!Boolean.TRUE.equals(transactions.execute(s->deliverNext()))) break;
         } catch(org.springframework.dao.DataAccessException|org.springframework.transaction.TransactionException e) {
             log.warn("审计队列暂不可用 exception={}",e.getClass().getSimpleName());
         }
+    }
+    @jakarta.annotation.PreDestroy
+    public void stop() {
+        stopped=true;
+        // Wait for any current delivery/queue transaction before the datasource or test container is closed.
+        synchronized(this) { log.debug("审计后台投递已停止"); }
     }
     private boolean deliverNext() {
         var rows=jdbc.query("SELECT event_id,payload::text FROM room_block_audit_outbox WHERE status='PENDING' AND next_attempt_at<=? "
