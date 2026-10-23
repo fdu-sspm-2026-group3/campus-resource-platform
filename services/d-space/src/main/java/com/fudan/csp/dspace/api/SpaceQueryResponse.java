@@ -4,9 +4,11 @@ import com.fudan.csp.dspace.domain.SpaceData;
 
 public final class SpaceQueryResponse {
     private SpaceQueryResponse() {}
-    public record Room(long roomId, String name, String location, long departmentId, int capacity, boolean active) {
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+    public record Room(long roomId, String name, String location, long departmentId, int capacity,
+            boolean active, Integer floor, String visibility) {
         public static Room from(SpaceData.Room r) {
-            return new Room(r.id(), r.name(), r.location(), r.departmentId(), r.capacity(), r.active());
+            return new Room(r.id(), r.name(), r.location(), r.departmentId(), r.capacity(), r.active(), r.floor(), r.visibility());
         }
     }
     public record Seat(long seatId, long roomId, String seatNo, SpaceData.PowerSocketType powerSocketType, boolean active) {

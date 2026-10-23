@@ -7,6 +7,11 @@
 # ==============================================================================
 
 spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${D_IDENTITY_JWKS_URI:http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json}
   application:
     name: m1-seat
   profiles:
@@ -61,3 +66,7 @@ logging:
   level:
     root: INFO
     com.fudan.csp: DEBUG
+
+m1:
+  d-space:
+    base-url: ${D_SPACE_BASE_URL:http://d-space:8080/api/d/space/v1}

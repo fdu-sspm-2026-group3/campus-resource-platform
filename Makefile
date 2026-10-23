@@ -153,6 +153,10 @@ ct: ## 契约测试（实现是否符合 contracts/*.yaml）
 test-contract-parser: ## 契约路径解析器回归测试（REQ-X-013 / REQ-P-013）
 	@python3 tests/scripts/test_contract_paths.py
 
+.PHONY: test-fake-test-scanner
+test-fake-test-scanner: ## 伪测试扫描器回归（REQ-P-026）
+	@python3 tests/scripts/test_fake_tests.py
+
 pit: ## 变异测试（阈值：存活率 ≤ 20%）
 	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
 
@@ -178,7 +182,7 @@ check-contract: test-contract-parser ## 契约检查：OpenAPI 合法性 + 破�
 check-cross-db: ## 跨库访问扫描（AGENTS.md R-05）
 	@bash scripts/check-cross-db.sh
 
-check-fake-tests: ## 伪测试扫描（AGENTS.md R-16/R-17，规则 PT-01 ~ PT-09）
+check-fake-tests: test-fake-test-scanner ## 伪测试扫描（AGENTS.md R-16/R-17，规则 PT-01 ~ PT-09）
 	@bash scripts/check-fake-tests.sh
 
 check-traceability: ## 需求追踪矩阵（REQ-P-025）
