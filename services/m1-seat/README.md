@@ -94,7 +94,7 @@ com.fudan.csp.m1seat
 并发协议：创建先锁用户请求键，再取 `pg_advisory_xact_lock(7102,hashtext(roomId字符串))`。
 事务使用READ_COMMITTED，等锁后重读已提交状态；锁等待上限5秒。
 后续G1-25/26阻断写操作必须使用相同房间锁后读写状态，才能保证与创建原子互斥。
-16个创建集成/边界测试使用真实PostgreSQL和HTTP夹具，包括并发与V2迁移重复执行；不是六服务已部署联调。
+17个创建集成/边界测试使用真实PostgreSQL和HTTP夹具，包括并发、停用优先级与V2迁移重复执行；不是六服务已部署联调。
 
 阶段限制：D-identity实际配置/JWKS接口仍为GAP-032；本块完成M1消费方。
 提醒安排待G1-22，违约封禁校验待G1-23及ADR-0005；因此完整POST契约仍登记GAP-035/PENDING，
