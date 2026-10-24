@@ -1,6 +1,5 @@
 package com.fudan.csp.m1seat.infrastructure;
 
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,7 +16,8 @@ public class SeatStateHistoryRepository {
                 +"FROM seat_state_change_log WHERE seat_id=?";
         List<Object> args=new ArrayList<>(); args.add(seat);
         if(from!=null) {
-            sql+=" AND occurred_at>=? AND occurred_at<?"; args.add(Timestamp.from(from)); args.add(Timestamp.from(to));
+            sql+=" AND occurred_at>=? AND occurred_at<?";
+            args.add(PostgresTimeBounds.ceiling(from)); args.add(PostgresTimeBounds.ceiling(to));
         }
         return jdbc.query(sql+" ORDER BY occurred_at,id",(r,n)->new Entry(r.getTimestamp(1).toInstant(),
                 r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7)),args.toArray());
