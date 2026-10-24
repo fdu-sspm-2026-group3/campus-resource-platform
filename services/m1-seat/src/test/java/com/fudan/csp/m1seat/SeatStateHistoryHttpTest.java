@@ -65,6 +65,15 @@ class SeatStateHistoryHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.records.length()").value(1))
                 .andExpect(jsonPath("$.records[0].sourceRef").value("included"));
     }
+    @Test void req_m1_010_nanosecondBoundsPreserveHalfOpenLogMembership() throws Exception {
+        log(101,"M1_SELF","edge",null,"RESERVED",FROM);
+        read(get("/api/m1/v1/seat-states/101/history").param("from","2026-10-23T14:00:00.000000001+08:00")
+                .param("to","2026-10-23T14:00:00.000000999+08:00"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.records").isEmpty());
+        read(get("/api/m1/v1/seat-states/101/history").param("from","2026-10-23T13:59:59.999999999+08:00")
+                .param("to","2026-10-23T14:00:00.000000001+08:00"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.records[0].sourceRef").value("edge"));
+    }
     @Test void req_m1_010_emptyAndInactiveSeatsRemainQueryableAcrossDepartments() throws Exception {
         read(get("/api/m1/v1/seat-states/103/history")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.seatNo").value("A103")).andExpect(jsonPath("$.records").isEmpty());

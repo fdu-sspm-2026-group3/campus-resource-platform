@@ -104,6 +104,15 @@ class RoomAvailabilityHttpTest {
         check(query()).andExpect(status().isOk()).andExpect(jsonPath("$.bookable").value(true))
                 .andExpect(jsonPath("$.occupiedSeats").value(0)).andExpect(jsonPath("$.conflicts").isEmpty());
     }
+    @Test void req_m2_006_nanosecondOverlapAtEitherBoundaryDoesNotLoseExistingOccupancy() throws Exception {
+        reservation(101,"RESERVED",FROM,TO); blockRow("M2_APPROVAL","nano-edge","ACTIVE",FROM,TO);
+        for(String[] pair:new String[][]{
+                {"2026-10-23T13:59:59.999999999+08:00","2026-10-23T14:00:00.000000001+08:00"},
+                {"2026-10-23T15:59:59.999999999+08:00","2026-10-23T16:00:00.000000001+08:00"}})
+            check(get("/api/m1/v1/availability-check").param("roomId","7").param("from",pair[0]).param("to",pair[1]))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.bookable").value(false))
+                    .andExpect(jsonPath("$.occupiedSeats").value(1)).andExpect(jsonPath("$.conflicts.length()").value(2));
+    }
     @Test void req_m2_006_openingGapsRejectWhileAdjacentAndCrossMidnightWindowsCoverInterval() throws Exception {
         HTTP.windows=List.of(Map.of("from","14:00","to","15:00"),Map.of("from","15:01","to","16:00"));
         check(query()).andExpect(status().isOk()).andExpect(jsonPath("$.bookable").value(false))
