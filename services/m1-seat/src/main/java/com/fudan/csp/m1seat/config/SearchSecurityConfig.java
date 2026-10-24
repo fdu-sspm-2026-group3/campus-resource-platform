@@ -49,6 +49,7 @@ public class SearchSecurityConfig {
                         "/swagger-ui/**","/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/rooms/*/available-seats").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/seat-states/*/history").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/m1/v1/availability-check").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:block").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:release").authenticated()
