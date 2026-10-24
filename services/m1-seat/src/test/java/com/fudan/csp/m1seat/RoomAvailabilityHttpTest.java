@@ -2,6 +2,8 @@ package com.fudan.csp.m1seat;
 
 import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.concurrent.*;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -27,6 +29,7 @@ class RoomAvailabilityHttpTest {
     @AfterAll static void stop() { HTTP.close(); }
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
+    @Autowired DataSource dataSource;
     @BeforeEach void resetState() { HTTP.resetRead(); clear(jdbc); }
     MockHttpServletRequestBuilder query() { return get("/api/m1/v1/availability-check").param("roomId","7").param("from",FROM).param("to",TO); }
     ResultActions check(MockHttpServletRequestBuilder request) throws Exception {
@@ -168,5 +171,46 @@ class RoomAvailabilityHttpTest {
                 .header("Idempotency-Key","M2_APPROVAL:approval:release")).andExpect(status().isOk());
         check(query()).andExpect(status().isOk()).andExpect(jsonPath("$.bookable").value(true));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_state_change_log",Integer.class)).isEqualTo(4);
+    }
+    @Test void req_m2_006_blockAndBookingReadsShareOneSnapshotDuringConcurrentCommit() throws Exception {
+        var executor=Executors.newSingleThreadExecutor();
+        try(var writer=dataSource.getConnection()) {
+            writer.setAutoCommit(false);
+            try(var statement=writer.createStatement()) { statement.execute("LOCK TABLE seat_reservation IN ACCESS EXCLUSIVE MODE"); }
+            var result=executor.submit(()->check(query()).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            // The block SELECT has acquired its snapshot before the reservation SELECT waits on this table lock.
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(10)).until(()->Boolean.TRUE.equals(
+                    jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='seat_reservation'::regclass "
+                            +"AND mode='AccessShareLock' AND NOT granted)",Boolean.class)));
+            try(var statement=writer.prepareStatement("INSERT INTO seat_reservation(seat_id,room_id,user_id,status,time_from,time_to) "
+                    +"VALUES (101,7,12,'RESERVED',?,?)")) {
+                statement.setObject(1,OffsetDateTime.parse(FROM)); statement.setObject(2,OffsetDateTime.parse(TO)); statement.executeUpdate();
+            }
+            try(var statement=writer.createStatement()) {
+                statement.executeUpdate("INSERT INTO room_block(room_id,source,source_ref) VALUES (7,'M3_MAINTENANCE','concurrent')");
+            }
+            writer.commit();
+            var before=JSON.readTree(result.get(10,TimeUnit.SECONDS));
+            assertThat(before.path("bookable").asBoolean()).isTrue(); assertThat(before.path("occupiedSeats").asInt()).isZero();
+            assertThat(before.path("conflicts").size()).isZero();
+            check(query()).andExpect(status().isOk()).andExpect(jsonPath("$.bookable").value(false))
+                    .andExpect(jsonPath("$.occupiedSeats").value(1)).andExpect(jsonPath("$.conflicts.length()").value(2));
+        } finally { executor.shutdownNow(); }
+    }
+    @Test void req_m1_004_roomPreflightAndSeatSearchAgreeOnEachSharedAvailabilityRule() throws Exception {
+        HTTP.department=12; HTTP.seats=List.of(seat(101,true));
+        for(int scenario=0;scenario<5;scenario++) {
+            clear(jdbc); HTTP.roomActive=true; HTTP.windows=List.of(Map.of("from","00:00","to","24:00"));
+            if(scenario==1) HTTP.roomActive=false;
+            if(scenario==2) HTTP.windows=List.of();
+            if(scenario==3) blockRow("M3_MAINTENANCE","parity","ACTIVE",null,null);
+            if(scenario==4) reservation(101,"RESERVED",FROM,TO);
+            boolean room=JSON.readTree(check(query()).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                    .path("bookable").asBoolean();
+            var seats=mvc.perform(get("/api/m1/v1/rooms/7/available-seats").param("from",FROM).param("to",TO)
+                    .header("Authorization","Bearer "+HTTP.token("12",300))).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(room).isEqualTo(scenario==0); assertThat(JSON.readTree(seats).size()).isEqualTo(room?1:0);
+        }
     }
 }
