@@ -60,7 +60,7 @@ class RoomAvailabilityHttpTest {
                 .andExpect(jsonPath("$.conflicts.length()").value(1))
                 .andExpect(jsonPath("$.conflicts[0].type").value("SEAT_RESERVATION"))
                 .andExpect(jsonPath("$.conflicts[0].count").value(4))
-                .andExpect(jsonPath("$.conflicts[0].sampleSeatNos").value(List.of("A101","A102","A103")));
+                .andExpect(jsonPath("$.conflicts[0].sampleSeatNos").value(org.hamcrest.Matchers.contains("A101","A102","A103")));
     }
     @Test void req_m2_006_reportsAllOverlaidSourcesInStableOrderAndIgnoresReleasedOrAdjacentBlocks() throws Exception {
         blockRow("M3_MAINTENANCE","t1","ACTIVE",null,null);
@@ -151,7 +151,7 @@ class RoomAvailabilityHttpTest {
         for(long id=110;id>=101;id--) { seats.add(seat(id,true)); reservation(id,"RESERVED",FROM,TO); }
         HTTP.seats=seats;
         var response=check(query()).andExpect(status().isOk()).andExpect(jsonPath("$.occupiedSeats").value(10))
-                .andExpect(jsonPath("$.conflicts[0].sampleSeatNos").value(List.of("A101","A102","A103","A104","A105")))
+                .andExpect(jsonPath("$.conflicts[0].sampleSeatNos").value(org.hamcrest.Matchers.contains("A101","A102","A103","A104","A105")))
                 .andReturn().getResponse().getContentAsString();
         assertThat(response).doesNotContain("userId","reservationId","operator");
     }
