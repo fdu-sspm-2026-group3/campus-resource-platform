@@ -27,6 +27,17 @@
       <artifactId>spring-boot-starter-validation</artifactId>
     </dependency>
 
+    <!-- 身份服务自身：签发与本地解析 JWT（REQ-D-002）。
+         同时提供 BCryptPasswordEncoder 做口令校验，避免自研密码学。 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+    </dependency>
+
     <!-- 健康检查与 /actuator/info（AGENTS.md R-32） -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
