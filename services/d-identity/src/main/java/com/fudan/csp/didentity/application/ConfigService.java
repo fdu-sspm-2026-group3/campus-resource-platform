@@ -1,0 +1,126 @@
+package com.fudan.csp.didentity.application;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fudan.csp.didentity.domain.IdentityException;
+import com.fudan.csp.didentity.infrastructure.ConfigRepository;
+import com.fudan.csp.didentity.infrastructure.ConfigRepository.ConfigRow;
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * REQ-D-005：配置读取、修改与变更留痕。
+ *
+ * <p>修改的幂等作用域按"认证调用者 + 方法 + 完整路径"隔离（契约要求），
+ * 因此两个不同的人用同一个幂等键改同一个键不会互相顶掉。</p>
+ */
+@Service
+public class ConfigService {
+
+    private final ConfigRepository repository;
+    private final ObjectMapper json;
+
+    public ConfigService(ConfigRepository repository, ObjectMapper json) {
+        this.repository = repository;
+        this.json = json;
+    }
+
+    @Transactional(readOnly = true)
+    public ConfigEntry get(String key) {
+        ConfigRow row = repository.find(key).orElseThrow(() -> IdentityException.configNotFound(key));
+        return toEntry(row);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ConfigEntry> list(String prefix) {
+        // prefix 上限 128，与契约一致；超长按参数错误处理而不是静默截断
+        if (prefix != null && prefix.length() > 128) {
+            throw IdentityException.invalidArgument("prefix 过长");
+        }
+        return repository.list(prefix).stream().map(this::toEntry).toList();
+    }
+
+    /**
+     * 修改既有配置。
+     *
+     * @param operatorId 取自经验证的身份，不接受请求体指定
+     * @param scope      幂等作用域（调用者 + 方法 + 路径）
+     */
+    @Transactional
+    public ConfigEntry update(String key, JsonNode value, long operatorId, String scope, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
+            throw IdentityException.invalidArgument("缺少或非法的 Idempotency-Key");
+        }
+        if (value == null) {
+            throw IdentityException.invalidArgument("缺少 value");
+        }
+
+        // 新值指纹：同键同体返回首次结果，同键异体 409
+        String fingerprint = fingerprint(key, value);
+
+        var existing = repository.receipt(scope, idempotencyKey, fingerprint);
+        if (existing.isPresent()) {
+            if (!existing.get().sameRequest()) {
+                throw new IdentityException(409, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY",
+                        "相同请求键不能用于不同的配置修改");
+            }
+            return toEntryFromJson(repository.parse(existing.get().responseJson()));
+        }
+
+        ConfigRow updated = repository.update(key, value.toString(), operatorId)
+                .orElseThrow(() -> IdentityException.configNotFound(key));
+        ConfigEntry entry = toEntry(updated);
+        repository.saveReceipt(scope, idempotencyKey, fingerprint, toJson(entry));
+        return entry;
+    }
+
+    private String fingerprint(String key, JsonNode value) {
+        return com.fudan.csp.didentity.infrastructure.IdentityUserRepository
+                .fingerprint(key, value.toString());
+    }
+
+    private String toJson(ConfigEntry entry) {
+        ObjectNode node = json.createObjectNode();
+        node.put("key", entry.key());
+        node.set("value", entry.value());
+        node.put("version", entry.version());
+        node.put("updatedAt", entry.updatedAt().toString());
+        if (entry.updatedBy() == null) {
+            node.putNull("updatedBy");
+        } else {
+            node.put("updatedBy", entry.updatedBy());
+        }
+        return node.toString();
+    }
+
+    private ConfigEntry toEntryFromJson(JsonNode node) {
+        Long updatedBy = node.path("updatedBy").isNull() || node.path("updatedBy").isMissingNode()
+                ? null : node.path("updatedBy").asLong();
+        return new ConfigEntry(node.path("key").asText(), node.path("value"),
+                node.path("version").asLong(),
+                java.time.OffsetDateTime.parse(node.path("updatedAt").asText()), updatedBy);
+    }
+
+    private ConfigEntry toEntry(ConfigRow row) {
+        try {
+            return new ConfigEntry(row.key(), json.readTree(row.valueJson()), row.version(),
+                    row.updatedAt(), row.updatedBy());
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("配置值无法解析", e);
+        }
+    }
+
+    /**
+     * 契约 ConfigEntry：required 含 updatedBy，且种子数据下就是 null。
+     * 必须显式输出 null——全局配置里 default-property-inclusion: non_null
+     * 会把这个字段整个丢掉，消费方解析时就会缺字段。
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+    public record ConfigEntry(String key, JsonNode value, long version,
+            java.time.OffsetDateTime updatedAt, Long updatedBy) {
+    }
+}
