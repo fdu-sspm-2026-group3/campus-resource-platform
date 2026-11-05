@@ -129,4 +129,40 @@ class SeatExpiryTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_state_change_log WHERE to_status='CHECKED_IN'",Integer.class)).isZero();
         } finally {pool.shutdownNow();}
     }
+    @Test void req_m1_006_longWindowStillExpiresAtReservationEnd() throws Exception {
+        minutes=120; long id=reservation(NOW.minusSeconds(3600),"RESERVED");
+        run("seatExpiryWorker"); assertThat(state(id)).isEqualTo("VIOLATED"); assertThat(count("seat_violation")).isEqualTo(1);
+    }
+    @Test void req_x_008_storedBookingMetadataSurvivesDspaceOutage() throws Exception {
+        long id=reservation(NOW.minusSeconds(900),"RESERVED");
+        jdbc.update("INSERT INTO reservation_creation(user_id,idempotency_key,request_hash,response) VALUES (900,'old','hash',CAST(? AS jsonb))",
+                JSON.writeValueAsString(Map.of("reservationId",id,"roomName","原教室名","seatNo","原座位号")));
+        HTTP.roomStatus=503; HTTP.seatsStatus=503;
+        run("seatExpiryWorker"); run("seatViolationNotifier");
+        assertThat(accepted).containsExactly("m1:reservation:"+id+":violated");
+        assertThat(((Map<?,?>)message.get("variables")).get("roomName")).isEqualTo("原教室名");
+        assertThat(((Map<?,?>)message.get("variables")).get("seatNo")).isEqualTo("原座位号");
+    }
+    @Test void req_x_008_legacyMetadataOutageKeepsNoticePendingWithoutPreventingRelease() throws Exception {
+        long id=reservation(NOW.minusSeconds(900),"RESERVED"); HTTP.roomStatus=503;
+        run("seatExpiryWorker"); run("seatViolationNotifier");
+        assertThat(state(id)).isEqualTo("VIOLATED"); assertThat(accepted).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT payload IS NULL FROM seat_violation_outbox",Boolean.class)).isTrue();
+        HTTP.roomStatus=200; clock.time.set(NOW.plusSeconds(60)); run("seatViolationNotifier");
+        assertThat(accepted).containsExactly("m1:reservation:"+id+":violated");
+    }
+    @Test void req_m1_006_schedulerWorksWithoutUserRequestAndStopsGracefully() throws Exception {
+        long id=reservation(NOW.minusSeconds(900),"RESERVED");
+        var scheduler=new com.fudan.csp.m1seat.config.SeatLifecycleScheduling(
+                context.getBean(com.fudan.csp.m1seat.application.SeatExpiryWorker.class),
+                context.getBean(com.fudan.csp.m1seat.infrastructure.SeatViolationNotifier.class),true,20);
+        scheduler.start();
+        try {
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);
+            while(!accepted.contains("m1:reservation:"+id+":violated") && System.nanoTime()<deadline) Thread.sleep(20);
+            assertThat(state(id)).isEqualTo("VIOLATED"); assertThat(count("seat_violation")).isEqualTo(1);
+            assertThat(accepted).containsExactly("m1:reservation:"+id+":violated");
+        } finally {scheduler.stop();}
+        assertThat(scheduler.isRunning()).isFalse();
+    }
 }

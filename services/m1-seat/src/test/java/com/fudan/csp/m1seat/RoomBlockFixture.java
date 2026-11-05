@@ -94,9 +94,12 @@ class RoomBlockFixture implements AutoCloseable {
         body.put("reason","业务状态变化"); body.put("requestedBy",2048); return JSON.writeValueAsString(body);
     }
     String token(String subject,int lifetime) throws Exception {
+        return token(subject,lifetime,List.of("SEAT_BOOK"));
+    }
+    String token(String subject,int lifetime,List<String> permissions) throws Exception {
         long now=NOW.getEpochSecond();
         String input=b64(JSON.writeValueAsBytes(Map.of("alg","RS256","kid","block-test")))+"."
-                +b64(JSON.writeValueAsBytes(Map.of("sub",subject,"departmentId",12,"permissions",List.of("SEAT_BOOK"),
+                +b64(JSON.writeValueAsBytes(Map.of("sub",subject,"departmentId",12,"permissions",permissions,
                         "iat",now-1,"exp",now+lifetime)));
         Signature s=Signature.getInstance("SHA256withRSA"); s.initSign(key.getPrivate());
         s.update(input.getBytes(StandardCharsets.US_ASCII)); return input+"."+b64(s.sign());

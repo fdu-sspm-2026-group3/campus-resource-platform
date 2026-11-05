@@ -133,4 +133,22 @@ class CheckinHttpTest {
                 .andReturn().getResponse().getContentAsString()).path("checkedInAt").asText();
         assertThat(repeat).isEqualTo(first);
     }
+    @Test void req_m1_005_signedJwtWithoutSeatPermissionStillRejected() throws Exception {
+        long id=reservation(900,NOW); String c=code();
+        mvc.perform(post("/api/m1/v1/checkins").header("Authorization","Bearer "+HTTP.token("900",300,List.of()))
+                .header("Idempotency-Key","no-permission").contentType("application/json")
+                .content(JSON.writeValueAsString(Map.of("reservationId",id,"code",c))))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN_MISSING_PERMISSION"));
+        assertThat(jdbc.queryForObject("SELECT status FROM seat_reservation WHERE id=?",String.class,id)).isEqualTo("RESERVED");
+    }
+    @Test void req_m1_005_concurrentScreensReceiveOnePersistedDailyCode() throws Exception {
+        var pool=Executors.newFixedThreadPool(4);
+        try {
+            var futures=new ArrayList<Future<String>>();
+            for(int i=0;i<4;i++) futures.add(pool.submit(this::code));
+            var values=new HashSet<String>(); for(var f:futures) values.add(f.get(10,TimeUnit.SECONDS));
+            assertThat(values).hasSize(1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM room_checkin_code",Integer.class)).isEqualTo(1);
+        } finally {pool.shutdownNow();}
+    }
 }
