@@ -14,7 +14,8 @@ public class CheckinRepository {
     public record Receipt(String hash,Result result) {}
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
-    public CheckinRepository(JdbcTemplate jdbc,ObjectMapper json) { this.jdbc=jdbc; this.json=json; }
+    private final ReservationReminderRepository reminders;
+    public CheckinRepository(JdbcTemplate jdbc,ObjectMapper json,ReservationReminderRepository reminders) { this.jdbc=jdbc; this.json=json; this.reminders=reminders; }
     public void lockKey(long user,String key) {
         jdbc.execute("SET LOCAL lock_timeout='5s'");
         jdbc.query("SELECT pg_advisory_xact_lock(7104,hashtext(?))",r->{},user+":"+key);
@@ -46,6 +47,7 @@ public class CheckinRepository {
                 Timestamp.from(now),Timestamp.from(now),b.id());
         jdbc.update("INSERT INTO seat_state_change_log(seat_id,room_id,from_status,to_status,source,source_ref,operator,occurred_at) "
                 +"VALUES (?,?,'RESERVED','CHECKED_IN','M1_SELF',?,?,?)",b.seat(),b.room(),""+b.id(),""+b.user(),Timestamp.from(now));
+        reminders.stop(b.id(),now);
     }
     public void save(long user,String key,String hash,Result result) {
         try { jdbc.update("INSERT INTO seat_checkin_receipt(user_id,request_key,request_hash,response) VALUES (?,?,?,CAST(? AS jsonb))",
