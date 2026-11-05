@@ -179,4 +179,10 @@ class ReservationReminderTest {
         HTTP.roomStatus=503;
         assertThat(cancel(id,"legacy-two","900").andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo(first);
     }
+    @Test void req_m1_009_terminalLegacyBookingReturnsConflictBeforeMetadataLookup() throws Exception {
+        long id=booking("terminal-legacy"); jdbc.update("DELETE FROM reservation_creation WHERE response->>'reservationId'=?",""+id);
+        jdbc.update("UPDATE seat_reservation SET status='VIOLATED' WHERE id=?",id); HTTP.roomStatus=503;
+        cancel(id,"terminal","900").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONFLICT"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM reservation_cancel_receipt",Integer.class)).isZero();
+    }
 }
