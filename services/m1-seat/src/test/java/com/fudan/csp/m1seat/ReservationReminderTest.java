@@ -117,4 +117,60 @@ class ReservationReminderTest {
         cancel(id,"cancel","900").andExpect(status().isOk()); HTTP.loseAck=false; clock.time.set(clock.instant().plusSeconds(60)); dispatch();
         assertThat(HTTP.posts.get()).isEqualTo(sent); assertThat(HTTP.states.get(key(id,"before"))).isEqualTo("CANCELLED");
     }
+    @Test void req_x_008_deleteFailureKeepsCancellationPendingAndRecovers() throws Exception {
+        long id=booking("delete"); dispatch(); HTTP.failDelete=true;
+        cancel(id,"stop","900").andExpect(status().isOk()); dispatch();
+        assertThat(jdbc.queryForObject("SELECT state FROM seat_reminder WHERE reservation_id=? AND kind='BEFORE'",String.class,id)).isEqualTo("CANCEL_PENDING");
+        HTTP.failDelete=false; clock.time.set(clock.instant().plusSeconds(60)); dispatch();
+        assertThat(HTTP.states.get(key(id,"before"))).isEqualTo("CANCELLED");
+    }
+    @Test void req_x_008_unknownUnacceptedAttemptRemainsForReconciliationWithoutCreatingCancelledNotice() throws Exception {
+        long id=booking("never-accepted"); HTTP.notifyStatus=503; dispatch(); int sent=HTTP.posts.get();
+        cancel(id,"stop","900").andExpect(status().isOk()); HTTP.notifyStatus=202; clock.time.set(clock.instant().plusSeconds(60)); dispatch();
+        assertThat(HTTP.posts.get()).isEqualTo(sent); assertThat(HTTP.bodies).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT state FROM seat_reminder WHERE reservation_id=? AND kind='BEFORE'",String.class,id)).isEqualTo("CANCEL_PENDING");
+    }
+    @Test void req_m1_009_sameCancelKeyCannotCancelAnotherBookingAndNewConfigAffectsNewPlan() throws Exception {
+        long first=booking("first"); cancel(first,"shared","900").andExpect(status().isOk());
+        HTTP.before=20; HTTP.grace=5; long second=booking("second");
+        cancel(second,"shared","900").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY"));
+        assertThat(jdbc.queryForObject("SELECT status FROM seat_reservation WHERE id=?",String.class,second)).isEqualTo("RESERVED");
+        assertThat(jdbc.queryForObject("SELECT send_at FROM seat_reminder WHERE reservation_id=? AND kind='GRACE'",java.sql.Timestamp.class,second)
+                .toInstant()).isEqualTo(NOW.plusSeconds(300));
+    }
+    @Test void req_m1_007_concurrentDispatchHasOneRemoteMessagePerKind() throws Exception {
+        long id=booking("concurrent"); var pool=Executors.newFixedThreadPool(2);
+        try {
+            var go=new CountDownLatch(1); var futures=new ArrayList<Future<?>>();
+            for(int i=0;i<2;i++) futures.add(pool.submit(()->{go.await(); dispatch(); return null;}));
+            go.countDown(); for(var f:futures) f.get(15,TimeUnit.SECONDS);
+            assertThat(HTTP.bodies).hasSize(1); assertThat(HTTP.bodies).containsKey(key(id,"before")); assertThat(HTTP.posts.get()).isEqualTo(1);
+        } finally {pool.shutdownNow();}
+    }
+    @Test void req_m1_007_configOutageDefersGraceAndRecoveryDoesNotDuplicate() throws Exception {
+        long id=booking("config"); dispatch(); clock.time.set(NOW.plusSeconds(600)); HTTP.configStatus=503; dispatch();
+        assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace"));
+        HTTP.configStatus=200; clock.time.set(NOW.plusSeconds(660)); dispatch(); assertThat(HTTP.bodies).hasSize(2);
+    }
+    @Test void req_x_008_alreadySentIsNotReportedAsRevokedAndFailedRemoteRemainsPending() throws Exception {
+        long id=booking("sent"); dispatch(); HTTP.states.put(key(id,"before"),"SENT");
+        cancel(id,"stop","900").andExpect(status().isOk()); dispatch();
+        assertThat(jdbc.queryForObject("SELECT state FROM seat_reminder WHERE reservation_id=? AND kind='BEFORE'",String.class,id)).isEqualTo("COMPLETED");
+        long next=booking("failed"); dispatch(); HTTP.states.put(key(next,"before"),"FAILED");
+        cancel(next,"next-stop","900").andExpect(status().isOk()); dispatch();
+        assertThat(jdbc.queryForObject("SELECT state FROM seat_reminder WHERE reservation_id=? AND kind='BEFORE'",String.class,next)).isEqualTo("CANCEL_PENDING");
+    }
+    @Test void req_m1_007_backgroundSchedulerRunsWithoutHttpRequestAndStops() throws Exception {
+        long id=booking("background");
+        var dispatcher=context.getBean(com.fudan.csp.m1seat.application.ReservationReminderDispatcher.class);
+        Class<?> type=Class.forName("com.fudan.csp.m1seat.config.ReservationReminderScheduling");
+        Object scheduler=type.getConstructor(com.fudan.csp.m1seat.application.ReservationReminderDispatcher.class,boolean.class,long.class)
+                .newInstance(dispatcher,true,20L); type.getMethod("start").invoke(scheduler);
+        try {
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(8);
+            while(!HTTP.bodies.containsKey(key(id,"before")) && System.nanoTime()<deadline) Thread.sleep(20);
+            assertThat(HTTP.bodies).containsKey(key(id,"before"));
+        } finally {type.getMethod("stop").invoke(scheduler);}
+        assertThat(type.getMethod("isRunning").invoke(scheduler)).isEqualTo(false);
+    }
 }
