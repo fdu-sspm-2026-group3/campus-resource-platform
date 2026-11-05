@@ -99,3 +99,60 @@ com.fudan.csp.m1seat
 阶段限制：D-identity实际配置/JWKS接口仍为GAP-032；本块完成M1消费方。
 提醒安排待G1-22，违约封禁校验待G1-23及ADR-0005；因此完整POST契约仍登记GAP-035/PENDING，
 不可把本块当作所有预约生命周期功能或生产验收已完成。签到、自动违约、前端和其他接口继续按剧本推进。
+
+## 已交付：G1-25/26 教室阻断与按来源释放
+
+`POST /api/m1/v1/room-blocks:block`、`POST /api/m1/v1/room-blocks:release`。
+请求字段及幂等键格式见 `contracts/m1-seat.v1.yaml`；只允许已验签的专用服务身份调用：
+
+| 环境变量 | 用途 |
+|---|---|
+| `M1_M2_SERVICE_SUBJECT` | M2专用服务账号的JWT sub；只接受m2-room / M2_APPROVAL |
+| `M1_M3_SERVICE_SUBJECT` | M3专用服务账号的JWT sub；只接受m3-ticket / M3_MAINTENANCE |
+| `D_IDENTITY_AUDIT_TOKEN` | M1上报审计的服务凭证；只在内存使用，不写数据库 |
+| `M1_AUDIT_POLL_MS` / `M1_AUDIT_RETRY_SECONDS` | 审计队列轮询毫秒/失败重试秒，默认30000/30 |
+| `M1_AUDIT_SCHEDULING_ENABLED` | 默认true；测试夹具可独立控制调度 |
+
+未配置对应账号或两个服务共用账号时拒绝；仅伪造X-Caller-Service、普通学生、来源或调用头不匹配均无权写入。
+block从D-space读取教室及当前在用座位，写整室阻断与逐座位来源日志；不取消或改动已有预约。
+source/sourceRef唯一定位一个生命周期，不可改绑房间；释放后新业务必须使用新业务单号。
+
+release按用户确认的方式重新读取当前在用座位；读取失败返回503且保留原阻断。
+有限时段按原左闭右开区间判断剩余占用；无限期按释放时刻判断（PostgreSQL微秒精度）。
+`stillBlockedSeats`按seatId升序，仍有其他来源阻断、RESERVED或CHECKED_IN预约的座位不会计入恢复数；
+`restoredSeatCount`只表示无剩余占用，不承诺已通过开放时间和主数据等全部可预约校验。
+剩余占用复用AvailabilityCalculator的同一规则；来源日志会保留其他阻断或CHECKED_IN/RESERVED状态。
+
+同一来源先取生命周期事务锁，再取与预约创建相同的房间锁7102；READ_COMMITTED等锁后读最新已提交状态。
+状态、日志、响应快照和审计待发项原子提交。同键同体仅alreadyApplied变true，不重新读外部数据或重复写入；同键异体409。
+迟到的block重试返回首次动作快照，即使其中status仍为ACTIVE，也不会重新激活已释放的记录；它不是当前状态查询。
+
+审计HTTP在业务提交后执行，1秒连接/3秒读取、最多重试2次；失败保留PENDING，恢复后以原eventId去重重试。
+队列通过SKIP LOCKED支持多实例，不持业务房间锁；未配置审计凭证时事件保持待发，不能视为已审计。
+非UUID追踪头保留在审计after.traceId，requestId使用它确定性映射的UUID；合法UUID原样保留。
+V3迁移不改旧脚本；全局来源唯一约束若发现历史重复，会显式失败，禁止自动丢弃或合并历史。
+
+M2/M3调用方、服务账号发行及审计授权仍需对应owner对接；测试用真实PostgreSQL和HTTP夹具，不代表整条审批/报修链路已联调验收。
+
+## 已交付：G1-27/28 状态追溯与整教室预校验
+
+`GET /api/m1/v1/seat-states/{seatId}/history`：可选带时区的`from/to`须成对，按日志发生时间左闭右开过滤；
+未指定时返回全部现有日志，按`occurredAt,id`升序。只读本库原始日志，保留三种来源及原业务单号，
+旧日志的`fromStatus/sourceRef/reason/operator`缺失时显式返回null；不查询账号个人资料，不伪造历史。
+D-space提供座位编号和房间ID，停用但未注销的座位仍可查；无日志返回空数组，注销404、依赖故障503。
+
+JWT的`permissions`数组必须含`SEAT_STATE_HISTORY_READ`，按用户确认允许管理/验收账号查询全部院系。
+角色名、学生`SEAT_BOOK`、调用头均不授予此权限；D-identity管理员需要分配权限后才能进行真实联调（GAP-036）。
+
+`GET /api/m1/v1/availability-check?roomId=<id>&from=<带时区时间>&to=<带时区时间>`：
+复用`M1_M2_SERVICE_SUBJECT`与`X-Caller-Service=m2-room`的现有服务身份绑定；普通学生、错服务或缺配置均403。
+它查询D-space主数据与开放窗口、本库活动阻断和有效预约，并复用唯一AvailabilityCalculator。
+200中的`bookable=false`为正常冲突；按主数据、开放窗口、阻断、预约顺序列出全部冲突，阻断保留source/sourceRef。
+没有在用座位的房间也不可预约；`totalSeats`只计在用座位，`occupiedSeats`计不同有效重叠预约座位，
+即使座位后来停用/注销也保留冲突，因此两者没有大小约束。预约编号样本按seatId升序最多5个，
+不暴露用户/预约详情，不伪造已注销座位编号。时段可非整点或跨日，不施加个人预约的时长限制。
+
+阻断和预约在同一本库只读REPEATABLE_READ快照读取；检查不锁资源、不写日志，不保证后续写入必成功。
+请求含纳秒时间时仍保持精确半开语义：SQL显式选择微秒边界，候选占用由唯一判定器按原Instant过滤，避免驱动舍入漏冲突。
+依赖故障返回503；已有超时和最多2次幂等重试不变。后续业务写入仍需按已有协议重检、获取房间锁。
+没有新依赖、配置或迁移；通过`make test`/`make verify`验证，六服务部署联调与M2调用方G2-22仍待对应owner配合。

@@ -68,6 +68,14 @@ logging:
     com.fudan.csp: DEBUG
 
 m1:
+  audit:
+    scheduling-enabled: ${M1_AUDIT_SCHEDULING_ENABLED:true}
+    poll-ms: ${M1_AUDIT_POLL_MS:30000}
+    retry-seconds: ${M1_AUDIT_RETRY_SECONDS:30}
+    token: ${D_IDENTITY_AUDIT_TOKEN:}
+  room-blocks:
+    m2-subject: ${M1_M2_SERVICE_SUBJECT:}
+    m3-subject: ${M1_M3_SERVICE_SUBJECT:}
   d-identity:
     base-url: ${D_IDENTITY_BASE_URL:http://d-identity:8080/api/d/identity/v1}
   d-space:

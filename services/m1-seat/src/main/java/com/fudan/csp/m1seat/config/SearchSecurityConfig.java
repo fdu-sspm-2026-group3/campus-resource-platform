@@ -48,7 +48,11 @@ public class SearchSecurityConfig {
                 .authorizeHttpRequests(a->a.requestMatchers("/actuator/health/**","/actuator/info","/v3/api-docs/**",
                         "/swagger-ui/**","/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/rooms/*/available-seats").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/m1/v1/seat-states/*/history").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/m1/v1/availability-check").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:block").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:release").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o->o.jwt(j->j.decoder(decoder)).authenticationEntryPoint((r,s,e)->
                         ApiError.write(json,r,s,401,"UNAUTHENTICATED","未登录或身份认证失败")))
