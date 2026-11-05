@@ -97,7 +97,8 @@ class SeatExpiryTest {
         assertThat(caller).isEqualTo("m1-seat"); assertThat(authorization).isEqualTo("Bearer fixture-notify-token");
         assertThat(message.get("bizKey")).isEqualTo(key); assertThat(message.get("templateCode")).isEqualTo("SEAT_VIOLATED");
         assertThat(message.get("channel")).isEqualTo("AUTO");
-        assertThat((Map<?,?>)message.get("variables")).containsKeys("roomName","seatNo","timeFrom");
+        assertThat(((Map<?,?>)message.get("variables")).keySet().stream().map(String::valueOf).toList())
+                .contains("roomName","seatNo","timeFrom");
         assertThat(jdbc.queryForObject("SELECT status FROM seat_violation_outbox",String.class)).isEqualTo("SENT");
     }
     @Test void req_m1_006_concurrentSweepDoesNotDoubleCount() throws Exception {
