@@ -56,7 +56,10 @@ class RoomAvailabilityHttpTest {
     }
     @Test void req_m2_006_countsDistinctReservedAndCheckedInEvenForInactiveAndRemovedSeats() throws Exception {
         for(long seat:List.of(101L,102L,103L,999L)) reservation(seat,"RESERVED",FROM,TO);
-        reservation(101,"CHECKED_IN",FROM,TO);
+        // 座位 101 的另一条记录必须与 FROM~TO 首尾相接而不能重叠：
+        // V4 的排他约束要求同一座位同一时刻只能有一条 RESERVED/CHECKED_IN。
+        // 本用例验证的是"按座位去重计数"，首尾相接同样落在查询区间内且仍属同一座位。
+        reservation(101,"CHECKED_IN",TO,"2026-10-23T18:00:00+08:00");
         reservation(104,"CANCELLED",FROM,TO); reservation(105,"COMPLETED",FROM,TO); reservation(106,"VIOLATED",FROM,TO);
         check(query()).andExpect(status().isOk()).andExpect(jsonPath("$.bookable").value(false))
                 .andExpect(jsonPath("$.totalSeats").value(2)).andExpect(jsonPath("$.occupiedSeats").value(4))

@@ -59,8 +59,15 @@ class SeatExpiryTest {
     @BeforeEach void resetState() {clear(jdbc); HTTP.reset(); clock.time.set(NOW); minutes=15; configStatus=200; notifyStatus=202; accepted.clear(); message=null;}
     void run(String bean) throws Exception {context.getBean(bean).getClass().getMethod("runOnce").invoke(context.getBean(bean));}
     long reservation(Instant start,String status) {
-        return jdbc.queryForObject("INSERT INTO seat_reservation(seat_id,room_id,user_id,time_from,time_to,status) VALUES (101,7,900,?,?,?) RETURNING id",
-                Long.class,Timestamp.from(start),Timestamp.from(start.plusSeconds(3600)),status);
+        return reservation(101,start,status);
+    }
+    /**
+     * V6 的排他约束要求同一座位同一时刻只能有一条 RESERVED/CHECKED_IN。
+     * 需要并存多条有效记录的用例必须用不同座位，否则构造的是生产中不可能出现的双预约。
+     */
+    long reservation(long seat,Instant start,String status) {
+        return jdbc.queryForObject("INSERT INTO seat_reservation(seat_id,room_id,user_id,time_from,time_to,status) VALUES (?,7,900,?,?,?) RETURNING id",
+                Long.class,seat,Timestamp.from(start),Timestamp.from(start.plusSeconds(3600)),status);
     }
     String state(long id) {return jdbc.queryForObject("SELECT status FROM seat_reservation WHERE id=?",String.class,id);}
     int count(String table) {return jdbc.queryForObject("SELECT count(*) FROM "+table,Integer.class);}
@@ -74,8 +81,11 @@ class SeatExpiryTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_reservation WHERE status IN ('RESERVED','CHECKED_IN')",Integer.class)).isZero();
     }
     @Test void req_m1_006_doesNotExpireBeforeDeadlineOrCheckedInCancelled() throws Exception {
-        long live=reservation(NOW.minusSeconds(899),"RESERVED");
-        long checked=reservation(NOW.minusSeconds(3600),"CHECKED_IN"),cancelled=reservation(NOW.minusSeconds(3600),"CANCELLED");
+        long live=reservation(101,NOW.minusSeconds(899),"RESERVED");
+        // CHECKED_IN 必须落在另一个座位：与 live 同座位且时段重叠，V6 的排他约束会拒绝，
+        // 而这种双预约在应用层本就不可能产生。本用例只关心各状态是否被误处理。
+        long checked=reservation(102,NOW.minusSeconds(3600),"CHECKED_IN"),
+             cancelled=reservation(103,NOW.minusSeconds(3600),"CANCELLED");
         run("seatExpiryWorker");
         assertThat(state(live)).isEqualTo("RESERVED"); assertThat(state(checked)).isEqualTo("CHECKED_IN");
         assertThat(state(cancelled)).isEqualTo("CANCELLED"); assertThat(count("seat_violation")).isZero();
