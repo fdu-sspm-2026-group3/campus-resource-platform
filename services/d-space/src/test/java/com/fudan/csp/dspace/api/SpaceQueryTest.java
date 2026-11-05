@@ -32,7 +32,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -62,6 +65,14 @@ class SpaceQueryTest {
     private long inactiveSeat;
     private long deletedSeat;
     private String bearer;
+    /**
+     * 种子基线（R__seed_space.sql 在 Flyway 迁移阶段已写入）。
+     * 断言写成"基线 + 本用例夹具"的增量，而不是写死绝对行数：
+     * 种子内容调整时这些用例仍只验证"本用例插入了什么、查出了什么"，不会误报。
+     */
+    private int seedRooms;
+    private int seedVisibleRooms;
+    private int seedSeats;
 
     @DynamicPropertySource
     static void identityProperties(DynamicPropertyRegistry properties) {
@@ -76,6 +87,12 @@ class SpaceQueryTest {
 
     @BeforeEach
     void fixtures() throws Exception {
+        // 先记录种子基线，再插入本用例自己的夹具（事务回滚隔离用例）。
+        seedRooms = jdbc.queryForObject("SELECT count(*) FROM room", Integer.class);
+        seedVisibleRooms = jdbc.queryForObject(
+                "SELECT count(*) FROM room WHERE deleted_at IS NULL", Integer.class);
+        seedSeats = jdbc.queryForObject("SELECT count(*) FROM seat", Integer.class);
+
         // 直接准备本服务的测试数据，避免依赖尚未实现的写接口；事务回滚隔离用例。
         roomOne = room("一号教室", 12, true, false);
         roomTwo = room("二号教室", 13, true, false);
@@ -95,15 +112,21 @@ class SpaceQueryTest {
                 .andExpect(jsonPath("$.status").value("UP"));
         assertThat(jdbc.queryForObject("SELECT success FROM flyway_schema_history WHERE version='1'",
                 Boolean.class)).isTrue();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM room", Integer.class)).isEqualTo(4);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat", Integer.class)).isEqualTo(5);
+        // 基线 + 本用例插入的 4 间教室 / 5 个座位（种子已于迁移阶段写入）
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room", Integer.class))
+                .isEqualTo(seedRooms + 4);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat", Integer.class))
+                .isEqualTo(seedSeats + 5);
     }
 
     @Test
     void req_d_007_listRoomsExcludesDeleted() throws Exception {
-        query("/rooms").andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200)).andExpect(jsonPath("$", hasSize(3)))
-                .andExpect(jsonPath("$[*].roomId", containsInAnyOrder(
-                        (int) roomOne, (int) roomTwo, (int) inactiveRoom)));
+        query("/rooms").andExpect(result -> assertThat(result.getResponse().getStatus()).isEqualTo(200))
+                // 种子教室同样可见，因此断言的是"基线 + 3 间未删除的本用例教室"
+                .andExpect(jsonPath("$", hasSize(seedVisibleRooms + 3)))
+                .andExpect(jsonPath("$[*].roomId", hasItems(
+                        (int) roomOne, (int) roomTwo, (int) inactiveRoom)))
+                .andExpect(jsonPath("$[*].roomId", not(hasItem((int) deletedRoom))));
     }
 
     @Test
