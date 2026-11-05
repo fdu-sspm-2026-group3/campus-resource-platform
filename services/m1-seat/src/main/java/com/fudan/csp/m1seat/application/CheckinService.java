@@ -27,7 +27,7 @@ public class CheckinService {
             @Value("${m1.checkin.device-hashes:{}}") String hashes) {
         this.repository=repository; this.config=config; this.clock=clock;
         try {
-            Map<Long,String> parsed=json.readValue(hashes,new TypeReference<Map<Long,String>>() {});
+            Map<Long,String> parsed=hashes.isBlank()?Map.of():json.readValue(hashes,new TypeReference<Map<Long,String>>() {});
             if(parsed==null || parsed.entrySet().stream().anyMatch(e->e.getKey()<1 || e.getValue()==null
                     || !e.getValue().matches("[0-9a-f]{64}")) || new HashSet<>(parsed.values()).size()!=parsed.size())
                 throw new IllegalArgumentException();
@@ -77,8 +77,8 @@ public class CheckinService {
         long room=repository.codeRoom(code,now.atZone(ZONE).toLocalDate()).orElseThrow(()->failure(409,"CHECKIN_CODE_INVALID"));
         if(room!=b.room()) throw failure(409,"CHECKIN_CODE_ROOM_MISMATCH");
         boolean already=b.status().equals("CHECKED_IN");
-        Instant checked=already?b.checkedIn():now;
-        if(!already) repository.checkin(b,now);
+        Instant checked=already?b.checkedIn():now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        if(!already) repository.checkin(b,checked);
         var result=new Result(id,"CHECKED_IN",checked,already); repository.save(user,key,fingerprint,result); return result;
     }
     private static String hash(String value) {
