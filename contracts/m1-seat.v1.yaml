@@ -401,7 +401,7 @@ paths:
       summary: 录入教室动态编码签到
       description: REQ-M1-005/006；仅本人预约。码每日轮换且与教室绑定；错教室返回 CHECKIN_CODE_ROOM_MISMATCH，错误或过期码 CHECKIN_CODE_INVALID，超时
         CHECKIN_WINDOW_EXPIRED。未开始的预约不可签到（409 CONFLICT）。签到区间为开始时刻至开始后配置宽限（不含截止时刻）。同预约重复有效签到返回首次 checkedInAt，不重复计数。超时未签到由后台自动置
-        VIOLATED、释放座位、记一次违约并通知，无需用户触发。
+        VIOLATED、释放座位、记一次违约并通知，无需用户触发。后台使用M1_CHECKIN_CONFIG_TOKEN读取在线窗口配置，配置不可用时保留预约等待恢复；截止时刻取开始加当前宽限与结束时间的较早值。M1_CHECKIN_POLL_MS默认为30000，单轮最多100条，服务重启后补处理。违约及稳定bizKey通知outbox同事务提交，D_NOTIFY_M1_TOKEN缺失或通知失败保留待重试；不回滚释放。使用SEAT_VIOLATED模板及AUTO渠道。M1_CHECKIN_SCHEDULING_ENABLED可禁用后台调度，不影响签到接口。
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
