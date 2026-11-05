@@ -70,6 +70,12 @@ logging:
 m1:
   checkin:
     device-hashes: "${M1_CHECKIN_DEVICE_HASHES:{}}"
+    config-token: ${M1_CHECKIN_CONFIG_TOKEN:}
+    notify-token: ${D_NOTIFY_M1_TOKEN:}
+    scheduling-enabled: ${M1_CHECKIN_SCHEDULING_ENABLED:true}
+    poll-ms: ${M1_CHECKIN_POLL_MS:30000}
+  d-notify:
+    base-url: ${D_NOTIFY_BASE_URL:http://d-notify:8080/api/d/notify/v1}
   audit:
     scheduling-enabled: ${M1_AUDIT_SCHEDULING_ENABLED:true}
     poll-ms: ${M1_AUDIT_POLL_MS:30000}
