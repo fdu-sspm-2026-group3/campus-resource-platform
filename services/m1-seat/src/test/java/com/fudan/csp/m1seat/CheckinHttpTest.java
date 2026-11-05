@@ -125,4 +125,12 @@ class CheckinHttpTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_state_change_log",Integer.class)).isEqualTo(1);
         } finally { pool.shutdownNow(); }
     }
+    @Test void req_m1_005_repeatPreservesFirstTimestampAtDatabasePrecision() throws Exception {
+        long id=reservation(900,NOW); String c=code(); clock.time.set(NOW.plusNanos(999));
+        String first=JSON.readTree(check(id,c,"precise1","900").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("checkedInAt").asText();
+        String repeat=JSON.readTree(check(id,c,"precise2","900").andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("checkedInAt").asText();
+        assertThat(repeat).isEqualTo(first);
+    }
 }
