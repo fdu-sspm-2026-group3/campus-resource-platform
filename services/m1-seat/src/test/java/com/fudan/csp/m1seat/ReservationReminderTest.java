@@ -173,4 +173,10 @@ class ReservationReminderTest {
         } finally {type.getMethod("stop").invoke(scheduler);}
         assertThat(type.getMethod("isRunning").invoke(scheduler)).isEqualTo(false);
     }
+    @Test void req_m1_009_legacyCancelSnapshotReusedAcrossNewKeysDuringDspaceOutage() throws Exception {
+        long id=booking("legacy"); jdbc.update("DELETE FROM reservation_creation WHERE response->>'reservationId'=?",""+id);
+        String first=cancel(id,"legacy-one","900").andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        HTTP.roomStatus=503;
+        assertThat(cancel(id,"legacy-two","900").andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo(first);
+    }
 }
