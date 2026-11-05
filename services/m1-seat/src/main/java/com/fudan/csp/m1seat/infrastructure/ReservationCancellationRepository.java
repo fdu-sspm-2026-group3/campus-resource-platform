@@ -24,6 +24,9 @@ public class ReservationCancellationRepository {
                 r.getLong(1),r.getLong(2),r.getTimestamp(3).toInstant(),r.getTimestamp(4).toInstant()),id,user).stream().findFirst();
     }
     public Optional<ReservationCreated> snapshot(long id,long user) {
+        var cancelled=jdbc.query("SELECT response::text FROM reservation_cancel_receipt WHERE user_id=? AND reservation_id=? ORDER BY id LIMIT 1",
+                (r,n)->decode(r.getString(1)),user,id);
+        if(!cancelled.isEmpty()) return Optional.of(cancelled.get(0));
         return jdbc.query("SELECT response::text FROM reservation_creation WHERE user_id=? AND response->>'reservationId'=? "
                 +"ORDER BY created_at,idempotency_key LIMIT 1",(r,n)->decode(r.getString(1)),user,""+id).stream().findFirst();
     }
