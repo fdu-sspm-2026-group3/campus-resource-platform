@@ -1,0 +1,67 @@
+package com.fudan.csp.didentity.infrastructure;
+
+import com.fudan.csp.didentity.application.LoginModels.Credential;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** REQ-D-002：按用户名取凭据；口令哈希只在服务层使用，不进入日志或响应。 */
+@Repository
+public class IdentityUserRepository {
+
+    private static final String FIND_BY_USERNAME = """
+            SELECT id, username, display_name, department_id, enabled, password_hash
+              FROM app_user
+             WHERE username = ? AND deleted_at IS NULL
+            """;
+
+    private final JdbcTemplate jdbc;
+
+    public IdentityUserRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public Optional<Credential> findByUsername(String username) {
+        return jdbc.query(FIND_BY_USERNAME, (rs, n) -> new Credential(
+                rs.getLong("id"), rs.getString("username"), rs.getString("display_name"),
+                rs.getObject("department_id", Long.class), rs.getBoolean("enabled"),
+                rs.getString("password_hash")), username).stream().findFirst();
+    }
+
+    // ---------------- 登录幂等回执 ----------------
+
+    /** 回执查询结果：同键同体返回首次响应；同键异体由调用方转 409。 */
+    public record Receipt(boolean sameRequest, String responseJson) {
+    }
+
+    public Optional<Receipt> findReceipt(String scope, String key, String requestHash) {
+        return jdbc.query("SELECT request_hash, response::text FROM login_receipt "
+                        + "WHERE scope = ? AND idempotency_key = ?",
+                (rs, n) -> new Receipt(rs.getString(1).equals(requestHash), rs.getString(2)),
+                scope, key).stream().findFirst();
+    }
+
+    public void saveReceipt(String scope, String key, String requestHash, String responseJson) {
+        jdbc.update("INSERT INTO login_receipt(scope, idempotency_key, request_hash, response) "
+                        + "VALUES (?,?,?,CAST(? AS jsonb)) ON CONFLICT (scope, idempotency_key) DO NOTHING",
+                scope, key, requestHash, responseJson);
+    }
+
+    /** 请求指纹：把同一幂等键下的不同请求体区分开，用于 409 判定。 */
+    public static String fingerprint(String... parts) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String part : parts) {
+                digest.update((part == null ? "" : part).getBytes(StandardCharsets.UTF_8));
+                digest.update((byte) 0);
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}
