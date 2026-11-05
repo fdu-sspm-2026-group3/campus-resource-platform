@@ -310,6 +310,7 @@ paths:
         - {$ref: '#/components/parameters/ReservationId'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
+        '503': {$ref: '#/components/responses/Unavailable'}
         '200':
           description: 取消自己的预约成功
           headers:
@@ -346,6 +347,7 @@ paths:
         '404': [RESOURCE_NOT_FOUND]
         '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY]
         '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
   /reservations:reuse:
     post:
       tags: [Reservations]
