@@ -61,6 +61,7 @@ public class SearchSecurityConfig {
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/seat-states/*/history").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/availability-check").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations/*:cancel").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/checkins").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:block").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:release").authenticated()
