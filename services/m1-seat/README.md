@@ -156,3 +156,35 @@ JWT的`permissions`数组必须含`SEAT_STATE_HISTORY_READ`，按用户确认允
 请求含纳秒时间时仍保持精确半开语义：SQL显式选择微秒边界，候选占用由唯一判定器按原Instant过滤，避免驱动舍入漏冲突。
 依赖故障返回503；已有超时和最多2次幂等重试不变。后续业务写入仍需按已有协议重检、获取房间锁。
 没有新依赖、配置或迁移；通过`make test`/`make verify`验证，六服务部署联调与M2调用方G2-22仍待对应owner配合。
+
+## 已交付：G1-20/21 签到与超时违约
+
+`GET /api/m1/v1/rooms/{roomId}/checkin-code`只接受绑定教室的独立设备Bearer凭证，学生JWT无法取码；
+返回12位随机十六进制日码，`Cache-Control: no-store`。按Asia/Shanghai日期持久化，多实例共享且并发不重复生成；
+次日零点旧码失效，新码按需生成，无需依靠零点调度。详见ADR-0004；日码无法证明本人在场。
+
+`POST /api/m1/v1/checkins`接收`reservationId/code`及必填`Idempotency-Key`，JWT须有SEAT_BOOK且为本人预约。
+窗口为`[timeFrom,min(timeFrom+当前在线宽限,timeTo))`；默认宽限来自D-identity的`m1.checkin.window-minutes=15`，
+读取失败返回503。同键同体返回原始收据，同键异体409；新键重复有效签到返回首次时间且alreadyApplied=true，不重复日志。
+首次时间统一PostgreSQL微秒精度，窗口判断仍使用完整Clock时间；其他用户预约404，错教室/过期日码均明确409。
+
+后台默认每30秒补处理，每轮最多100笔已到期RESERVED预约；与创建/释放共享房间锁，与签到共享预约行锁。
+到期原子写入VIOLATED、每预约唯一seat_violation、M1_SELF释放日志和通知outbox；有效占用查询自然不再计入该预约。
+释放日志表示M1预约占用结束，其他来源阻断仍由唯一判定器约束；不删除其他来源记录，也不保证座位已通过全部可预约规则。
+配置服务故障则暂缓超时修改，恢复后补处理；重启/多实例重复轮询不重复违约。G1-23违约查询/封禁仍未交付。
+
+通知使用SEAT_VIOLATED模板和AUTO渠道，bizKey固定`m1:reservation:<id>:violated`，与Idempotency-Key一致。
+优先采用创建收据中的教室名/座位号；遗留预约经D-space HTTP补元数据，失败保持待发，业务释放不回滚。
+载荷先单独持久化再HTTP发送，防止接受后崩溃导致重试正文变化；1秒连接/3秒读取，幂等HTTP最多重试2次，失败30秒后重试。
+outbox的SENT表示D-notify已202受理，最终渠道投递由D-notify负责；缺凭证绝不伪造身份或标记成功。
+
+| 环境变量 | 含义 |
+|---|---|
+| M1_CHECKIN_DEVICE_HASHES | JSON对象：教室ID→设备令牌SHA-256摘要；默认空集合。管理员在仓库外生成至少32随机字节令牌，安全分发到屏幕；替换配置并重启撤销 |
+| M1_CHECKIN_CONFIG_TOKEN | 专用服务身份，允许读取签到窗口；遗留通知另需D-space主数据读取。为空时不运行超时修改 |
+| D_NOTIFY_M1_TOKEN | D-notify发送服务凭证；为空时通知保留PENDING |
+| M1_CHECKIN_SCHEDULING_ENABLED | 默认true；测试可false，仅禁后台调度 |
+| M1_CHECKIN_POLL_MS | 默认30000，必须为正 |
+
+Compose已透传上述变量，实际值仅放入被忽略的环境文件；使用`make up-min SVC=m1-seat,d-space,d-identity,d-notify`启动开发环境。
+V4/V5为独立幂等迁移，不改旧迁移；通过真实PostgreSQL、JWKS、HTTP夹具及实际调度测试。真实凭证发行、部署通知链路和学生页面仍待GAP-038/G1-30。

@@ -20,7 +20,10 @@ public class BookingConfigClient {
         factory.setConnectTimeout(1000); factory.setReadTimeout(3000); rest=new RestTemplate(factory);
     }
     public int positiveInteger(String key,Jwt jwt,String trace) {
-        var headers=new HttpHeaders(); headers.setBearerAuth(jwt.getTokenValue());
+        return positiveInteger(key,jwt.getTokenValue(),trace);
+    }
+    public int positiveInteger(String key,String token,String trace) {
+        var headers=new HttpHeaders(); headers.setBearerAuth(token);
         headers.set("X-Caller-Service","m1-seat"); headers.set("X-Request-Id",trace);
         for(int attempt=0;attempt<3;attempt++) {
             try {

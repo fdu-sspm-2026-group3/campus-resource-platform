@@ -15,7 +15,7 @@ info:
     D-space提供主数据和开放时间；D-identity提供身份、权限及配置；D-notify提供通知。
     依赖调用连接1s/读取3s超时，幂等请求最多重试2次；无法可靠判断时503。
     通知和异步审计失败不回滚成功业务，进入待发重试；后台任务须注入Clock。
-    ADR-0004编码算法、ADR-0005封禁策略及GAP-006改约补偿不在本块决定。
+    签到遵循ADR-0004随机日码与独立设备凭证；ADR-0005封禁策略及GAP-006改约补偿另行确定。
     全局500表示INTERNAL_ERROR；错误码与docs/02 §1.5保持一致。
 servers:
   - url: http://localhost:18081/api/m1/v1
@@ -401,7 +401,7 @@ paths:
       summary: 录入教室动态编码签到
       description: REQ-M1-005/006；仅本人预约。码每日轮换且与教室绑定；错教室返回 CHECKIN_CODE_ROOM_MISMATCH，错误或过期码 CHECKIN_CODE_INVALID，超时
         CHECKIN_WINDOW_EXPIRED。未开始的预约不可签到（409 CONFLICT）。签到区间为开始时刻至开始后配置宽限（不含截止时刻）。同预约重复有效签到返回首次 checkedInAt，不重复计数。超时未签到由后台自动置
-        VIOLATED、释放座位、记一次违约并通知，无需用户触发。
+        VIOLATED、释放座位、记一次违约并通知，无需用户触发。后台使用M1_CHECKIN_CONFIG_TOKEN读取在线窗口配置，配置不可用时保留预约等待恢复；截止时刻取开始加当前宽限与结束时间的较早值。M1_CHECKIN_POLL_MS默认为30000，单轮最多100条，服务重启后补处理。违约及稳定bizKey通知outbox同事务提交，D_NOTIFY_M1_TOKEN缺失或通知失败保留待重试；不回滚释放。使用SEAT_VIOLATED模板及AUTO渠道。M1_CHECKIN_SCHEDULING_ENABLED可禁用后台调度，不影响签到接口。
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
@@ -449,7 +449,7 @@ paths:
       tags: [Checkins]
       operationId: getRoomCheckinCode
       summary: 教室屏幕获取当日签到码
-      description: REQ-M1-005；仅限绑定该教室的设备凭证，学生JWT不可读取。按 Asia/Shanghai 次日零点轮换；不固定算法/编码长度，待 ADR-0004。
+      description: REQ-M1-005；仅限绑定该教室的设备凭证，学生JWT不可读取。按 Asia/Shanghai 次日零点轮换，12位十六进制随机日码按需生成并持久化；详见ADR-0004。M1_CHECKIN_DEVICE_HASHES配置教室ID到独立设备令牌SHA-256摘要的JSON对象，不配置则拒绝访问。设备令牌由管理员在仓库外安全分发。
       parameters:
         - {$ref: '#/components/parameters/RoomId'}
       responses:
@@ -903,7 +903,7 @@ paths:
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
-    deviceBearer: {type: http, scheme: bearer, description: 绑定教室的设备凭证；发行方式待ADR-0004}
+    deviceBearer: {type: http, scheme: bearer, description: ADR-0004独立设备令牌；管理员安全分发，M1只配置SHA-256摘要；不能使用学生JWT}
   parameters:
     RoomId:
       name: roomId
@@ -1144,7 +1144,7 @@ components:
       required: [reservationId, code]
       properties:
         reservationId: {$ref: '#/components/schemas/Id'}
-        code: {type: string, minLength: 1, description: 不透明教室动态码；算法待 ADR-0004 冻结}
+        code: {type: string, minLength: 1, description: ADR-0004教室绑定的12位十六进制随机日码}
     CheckinResult:
       type: object
       required: [reservationId, status, checkedInAt, alreadyApplied]

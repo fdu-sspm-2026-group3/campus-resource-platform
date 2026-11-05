@@ -64,8 +64,6 @@ m1-seat  GET   /reservations  # GAP-033 仅契约已交付，业务HTTP接口尚
 m1-seat  GET   /reservations/{id}  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  POST  /reservations/{id}:cancel  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  POST  /reservations:reuse  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  POST  /checkins  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  GET   /rooms/{roomId}/checkin-code  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /violations  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /room-blocks  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /statistics/rooms  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
