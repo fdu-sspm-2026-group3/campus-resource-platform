@@ -68,6 +68,8 @@ logging:
     com.fudan.csp: DEBUG
 
 m1:
+  checkin:
+    device-hashes: "${M1_CHECKIN_DEVICE_HASHES:{}}"
   audit:
     scheduling-enabled: ${M1_AUDIT_SCHEDULING_ENABLED:true}
     poll-ms: ${M1_AUDIT_POLL_MS:30000}

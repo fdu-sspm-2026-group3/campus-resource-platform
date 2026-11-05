@@ -21,6 +21,16 @@ import org.springframework.web.client.RestTemplate;
 
 @Configuration
 public class SearchSecurityConfig {
+    @Bean @org.springframework.core.annotation.Order(1)
+    SecurityFilterChain deviceSecurity(HttpSecurity http,BuildProperties build) throws Exception {
+        // Device credentials must never enter the student JWT decoder or be forwarded to D-identity.
+        http.securityMatcher(new org.springframework.security.web.util.matcher.AntPathRequestMatcher(
+                "/api/m1/v1/rooms/*/checkin-code","GET"))
+                .csrf(c->c.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .addFilterBefore(new ResponseHeadersFilter(build.getVersion()),BearerTokenAuthenticationFilter.class)
+                .authorizeHttpRequests(a->a.anyRequest().permitAll());
+        return http.build();
+    }
     @Bean Clock searchClock() { return Clock.systemUTC(); }
     @Bean JwtDecoder searchDecoder(@Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String uri,Clock clock) {
         var factory=new SimpleClientHttpRequestFactory(); factory.setConnectTimeout(1000); factory.setReadTimeout(3000);
@@ -51,6 +61,7 @@ public class SearchSecurityConfig {
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/seat-states/*/history").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/availability-check").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/m1/v1/checkins").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:block").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:release").authenticated()
                         .anyRequest().denyAll())
