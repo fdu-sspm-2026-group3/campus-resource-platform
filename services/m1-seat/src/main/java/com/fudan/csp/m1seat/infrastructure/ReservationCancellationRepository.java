@@ -10,7 +10,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class ReservationCancellationRepository {
-    public record Preview(long room,long seat,Instant from,Instant to) {}
+    public record Preview(long room,long seat,Instant from,Instant to,String status) {}
     public record Receipt(long reservation,ReservationCreated response) {}
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
@@ -20,8 +20,8 @@ public class ReservationCancellationRepository {
         jdbc.query("SELECT pg_advisory_xact_lock(7105,hashtext(?))",r->{},user+":"+key);
     }
     public Optional<Preview> preview(long id,long user) {
-        return jdbc.query("SELECT room_id,seat_id,time_from,time_to FROM seat_reservation WHERE id=? AND user_id=?",(r,n)->new Preview(
-                r.getLong(1),r.getLong(2),r.getTimestamp(3).toInstant(),r.getTimestamp(4).toInstant()),id,user).stream().findFirst();
+        return jdbc.query("SELECT room_id,seat_id,time_from,time_to,status FROM seat_reservation WHERE id=? AND user_id=?",(r,n)->new Preview(
+                r.getLong(1),r.getLong(2),r.getTimestamp(3).toInstant(),r.getTimestamp(4).toInstant(),r.getString(5)),id,user).stream().findFirst();
     }
     public Optional<ReservationCreated> snapshot(long id,long user) {
         var cancelled=jdbc.query("SELECT response::text FROM reservation_cancel_receipt WHERE user_id=? AND reservation_id=? ORDER BY id LIMIT 1",

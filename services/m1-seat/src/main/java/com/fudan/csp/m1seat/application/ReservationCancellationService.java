@@ -36,6 +36,7 @@ public class ReservationCancellationService {
         var receipt=repository.receipt(user,key);
         if(receipt.isPresent()) return replay(receipt.get(),id);
         var preview=repository.preview(id,user).orElseThrow(()->fail(404,"RESOURCE_NOT_FOUND"));
+        if(!List.of("RESERVED","CHECKED_IN","CANCELLED").contains(preview.status())) throw fail(409,"CONFLICT");
         // Legacy metadata is fetched before taking any business lock; normal bookings use the durable creation snapshot.
         var snapshot=repository.snapshot(id,user).orElseGet(()->{
             var seat=space.seat(preview.seat(),jwt,trace); var room=space.room(preview.room(),jwt,trace);
