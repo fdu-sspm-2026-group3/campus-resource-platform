@@ -82,7 +82,7 @@ class RoomBlockFixture implements AutoCloseable {
         return Map.of("seatId",id,"roomId",7,"seatNo","A"+id,"powerSocketType","FIXED","active",active);
     }
     static void clear(JdbcTemplate jdbc) {
-        for(String table:List.of("room_block_operation","room_block_audit_outbox","reservation_creation",
+        for(String table:List.of("seat_checkin_receipt","room_checkin_code","room_block_operation","room_block_audit_outbox","reservation_creation",
                 "seat_state_change_log","seat_reservation","room_block")) {
             if(Boolean.TRUE.equals(jdbc.queryForObject("SELECT to_regclass(?) IS NOT NULL",Boolean.class,table)))
                 jdbc.update("DELETE FROM "+table);
