@@ -133,3 +133,26 @@ release按用户确认的方式重新读取当前在用座位；读取失败返�
 V3迁移不改旧脚本；全局来源唯一约束若发现历史重复，会显式失败，禁止自动丢弃或合并历史。
 
 M2/M3调用方、服务账号发行及审计授权仍需对应owner对接；测试用真实PostgreSQL和HTTP夹具，不代表整条审批/报修链路已联调验收。
+
+## 已交付：G1-27/28 状态追溯与整教室预校验
+
+`GET /api/m1/v1/seat-states/{seatId}/history`：可选带时区的`from/to`须成对，按日志发生时间左闭右开过滤；
+未指定时返回全部现有日志，按`occurredAt,id`升序。只读本库原始日志，保留三种来源及原业务单号，
+旧日志的`fromStatus/sourceRef/reason/operator`缺失时显式返回null；不查询账号个人资料，不伪造历史。
+D-space提供座位编号和房间ID，停用但未注销的座位仍可查；无日志返回空数组，注销404、依赖故障503。
+
+JWT的`permissions`数组必须含`SEAT_STATE_HISTORY_READ`，按用户确认允许管理/验收账号查询全部院系。
+角色名、学生`SEAT_BOOK`、调用头均不授予此权限；D-identity管理员需要分配权限后才能进行真实联调（GAP-036）。
+
+`GET /api/m1/v1/availability-check?roomId=<id>&from=<带时区时间>&to=<带时区时间>`：
+复用`M1_M2_SERVICE_SUBJECT`与`X-Caller-Service=m2-room`的现有服务身份绑定；普通学生、错服务或缺配置均403。
+它查询D-space主数据与开放窗口、本库活动阻断和有效预约，并复用唯一AvailabilityCalculator。
+200中的`bookable=false`为正常冲突；按主数据、开放窗口、阻断、预约顺序列出全部冲突，阻断保留source/sourceRef。
+没有在用座位的房间也不可预约；`totalSeats`只计在用座位，`occupiedSeats`计不同有效重叠预约座位，
+即使座位后来停用/注销也保留冲突，因此两者没有大小约束。预约编号样本按seatId升序最多5个，
+不暴露用户/预约详情，不伪造已注销座位编号。时段可非整点或跨日，不施加个人预约的时长限制。
+
+阻断和预约在同一本库只读REPEATABLE_READ快照读取；检查不锁资源、不写日志，不保证后续写入必成功。
+请求含纳秒时间时仍保持精确半开语义：SQL显式选择微秒边界，候选占用由唯一判定器按原Instant过滤，避免驱动舍入漏冲突。
+依赖故障返回503；已有超时和最多2次幂等重试不变。后续业务写入仍需按已有协议重检、获取房间锁。
+没有新依赖、配置或迁移；通过`make test`/`make verify`验证，六服务部署联调与M2调用方G2-22仍待对应owner配合。
