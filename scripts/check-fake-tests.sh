@@ -139,18 +139,36 @@ fi
 
 # ==============================================================================
 # PT-08 测试方法名必须含需求编号 req_xxx_nnn_*
+#
+# ★ 只检查**真正的测试方法**，不检查辅助方法。
+#   早期实现用 `grep -oE 'void xxx('` 抓所有 void 方法，把 @BeforeEach /
+#   @DynamicPropertySource 辅助方法（properties / stop / resetState / prepare …）
+#   也当成测试方法，实测误报 59 处，导致 STRICT=1 下发布门禁永远失败——
+#   门禁红在假问题上，真正的漏测反而没人看。
+#   判据：方法签名前紧邻的注解是 @Test / @ParameterizedTest / @RepeatedTest
+#   / @TestFactory。
 # ==============================================================================
 pt08=""
 while IFS= read -r f; do
   [ -z "${f}" ] && continue
+  # 1) 取标记为测试的注解行，2) 向下找最近的方法签名，3) 抽出方法名
   while IFS= read -r m; do
     [ -z "${m}" ] && continue
     case "${m}" in
       req_*) ;;
       *) pt08="${pt08}${f}  ${m}"$'\n' ;;
     esac
-  done < <(grep -oE 'void[[:space:]]+[A-Za-z0-9_]+[[:space:]]*\(' "${f}" 2>/dev/null \
-             | sed -E 's/void[[:space:]]+//; s/[[:space:]]*\($//')
+  done < <(awk '
+      /@(Test|ParameterizedTest|RepeatedTest|TestFactory)[[:space:]]*$/ { armed = 1; next }
+      armed && /^[[:space:]]*(public|private|protected|static|final|void|async|[A-Za-z])/ {
+        if (match($0, /void[[:space:]]+[A-Za-z0-9_]+[[:space:]]*\(/)) {
+          s = substr($0, RSTART + 4, RLENGTH - 5)
+          gsub(/[[:space:]]+/, "", s)
+          print s
+        }
+        armed = 0
+      }
+    ' "${f}" 2>/dev/null)
 done <<< "${TEST_FILES}"
 
 if [ -z "${pt08}" ]; then
