@@ -31,13 +31,15 @@ public class ReservationCreationService {
     private final Clock clock;
     private final TransactionTemplate writes;
     private final ReservationReminderPlanner reminders;
+    private final SeatViolationService violations;
     private final BookingTimePolicy time=new BookingTimePolicy();
     private final AvailabilityCalculator availability=new AvailabilityCalculator();
 
     public ReservationCreationService(ReservationCreationRepository repository,SeatSearchRepository stateRepository,
-            DspaceSearchClient space,BookingConfigClient config,Clock clock,PlatformTransactionManager transactions,ReservationReminderPlanner reminders) {
+            DspaceSearchClient space,BookingConfigClient config,Clock clock,PlatformTransactionManager transactions,
+            ReservationReminderPlanner reminders,SeatViolationService violations) {
         this.repository=repository; this.stateRepository=stateRepository; this.space=space; this.config=config; this.clock=clock;
-        this.reminders=reminders;
+        this.reminders=reminders; this.violations=violations;
         // READ_COMMITTED ensures a waiter sees the preceding transaction's committed booking after acquiring the lock.
         this.writes=new TransactionTemplate(transactions);
         this.writes.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -62,6 +64,14 @@ public class ReservationCreationService {
         if(!time.wholeHours(q)) throw new SearchFailure(400,"BOOKING_NOT_ON_HOUR","预约须从整点开始且为整数小时");
         int max=config.positiveInteger("m1.booking.max-hours",jwt,trace);
         if(!time.withinLimit(q,max)) throw new SearchFailure(400,"BOOKING_DURATION_EXCEEDED","预约时长超过当前上限");
+        var policy=violations.policy(jwt,trace);
+        var suspension=violations.suspension(user,policy);
+        if(suspension.isPresent()) {
+            var receipt=repository.receipt(user,key);
+            if(receipt.isEmpty()) throw SeatViolationService.suspended(suspension.get());
+            if(!receipt.get().hash().equals(hash)) throw reusedKey();
+            return receipt.get().response();
+        }
         int checkin=config.positiveInteger("m1.checkin.window-minutes",jwt,trace);
         int before=config.positiveInteger("m1.remind.before-minutes",jwt,trace);
         int grace=config.positiveInteger("m1.remind.grace-minutes",jwt,trace);
@@ -75,11 +85,12 @@ public class ReservationCreationService {
                 ?space.windows(criteria,jwt,trace):List.<OpenWindow>of();
 
         // ③ 事务内：取锁 → 重读本库状态 → 用同一判定器重判 → 写入
-        return writes.execute(status->persist(user,key,hash,q,room,located,windows,checkin,before,grace));
+        return writes.execute(status->persist(user,key,hash,q,room,located,windows,checkin,before,grace,policy));
     }
 
     private ReservationCreated persist(long user,String key,String hash,ReservationCommand q,
-            DspaceSearchClient.Room room,DspaceSearchClient.LocatedSeat located,List<OpenWindow> windows,int checkin,int before,int grace) {
+            DspaceSearchClient.Room room,DspaceSearchClient.LocatedSeat located,List<OpenWindow> windows,
+            int checkin,int before,int grace,ViolationBanPolicy policy) {
         repository.lockRequest(user,key);
         // 并发同键：另一个事务可能已经写入回执
         var receipt=repository.receipt(user,key);
@@ -87,6 +98,9 @@ public class ReservationCreationService {
             if(!receipt.get().hash().equals(hash)) throw reusedKey();
             return receipt.get().response();
         }
+        // Expiry uses the same user → room lock order, including for bookings in different rooms.
+        violations.lockUser(user);
+        violations.suspension(user,policy).ifPresent(end->{throw SeatViolationService.suspended(end);});
         // 教室锁只保护本地读写：与 room-blocks 的写入共享同一把锁（7102）
         repository.lockRoom(room.id());
         var criteria=new SeatSearchCriteria(room.id(),q.timeFrom(),q.timeTo(),null,null,null);
