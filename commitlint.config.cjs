@@ -4,7 +4,10 @@
 //  只负责「格式」检查。语义与统计类检查（Implements 覆盖、行数、四段式拆分等）
 //  由 scripts/check-commits.sh 负责。
 //
-//  本地钩子：npx husky add .husky/commit-msg 'npx --no -- commitlint --edit "$1"'
+//  本地钩子：见 .husky/commit-msg（已入库）。
+//    ★ husky 9 起 `npx husky add` 已废弃，不要再按旧文档执行该命令；
+//      新环境 `npm install` 后 husky 会生成 .husky/_ 包装脚本，
+//      它读取同名的 .husky/commit-msg 并执行。
 // ==============================================================================
 
 module.exports = {
