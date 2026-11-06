@@ -85,9 +85,28 @@ info:
 
     ## 5. 权限
 
-    本契约用 `x-required-permission` 标注所需权限。权限码清单尚未冻结
-    （docs/05 GAP-003，由 G2 在第一次 Review 前产出），因此当前标注的是**语义名**；
-    冻结后统一切换为正式权限码常量，各服务**禁止硬编码角色名**（docs/11 §5.6）。
+    鉴权分两层，缺一不可：
+
+    **第一层：身份。** 全部操作都要求有效 JWT（见顶层 `security`）。用户身份只取
+    令牌 `sub`，**不接受**请求体/查询参数传入 `reporterId`、`operatorId`、`assigneeId`。
+
+    **第二层：权限码 + 资源关系。** 用 `x-required-permission` 标注权限码
+    （取自 d-identity 的 `permissions` 声明，**禁止硬编码角色名**，docs/11 §5.6）：
+
+    | 权限码 | 覆盖操作 | 使用者 |
+    |---|---|---|
+    | `TICKET_REPORT` | 上报、取消、验收、驳回验收、评价 | 学生（上报人） |
+    | `TICKET_READ` | 列表、详情、时间线 | 全部登录用户（服务端按角色裁剪） |
+    | `TICKET_DISPATCH` | 派单、改派 | 后勤管理员 |
+    | `TICKET_REPAIR` | 开工、完工 | 维修人员 |
+
+    其中 `TICKET_READ` 为本契约新增，需由 G2 在 d-identity 登记后前端才能鉴权。
+
+    `x-required-relation` 标注**权限码判不出来的资源级关系**，必须由本服务按
+    `assigneeId === 当前用户` / `reporterId === 当前用户` 自行校验，不满足时返回 `403`：
+    维修人错配用 `NOT_ASSIGNEE`，上报人错配用通用码 `FORBIDDEN_MISSING_PERMISSION`
+    （两者都已在 §6 登记，不新增错误码）。不能用 d-identity 的 `/authorize` 代替：
+    它只接受 `permission + resource`，判不出"是不是我这单"。
 
   contact:
     name: G3 / P5
@@ -107,6 +126,11 @@ tags:
     description: 评价
   - name: timeline
     description: 流转审计与时间线
+
+# 全部操作都要求有效 JWT（无匿名可访问的业务接口）。
+# 模块内的权限粒度由各操作的 x-required-permission 追加说明。
+security:
+  - bearerAuth: []
 
 # ==============================================================================
 # 接口定义
@@ -128,7 +152,7 @@ paths:
 
         联系方式为**必填**：`d-identity` 的 `GET /me` 明确不返回手机号或邮箱
         （最小暴露原则），服务端无法代替用户补齐，因此由上报人自己填写。
-      x-required-permission: authenticated
+      x-required-permission: TICKET_REPORT
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/RequestId'
@@ -196,7 +220,7 @@ paths:
         - 管理员：看全部
 
         分页用 `page`（从 0 开始）+ `size`（默认 20，上限 100）。
-      x-required-permission: authenticated
+      x-required-permission: TICKET_READ
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - name: status
@@ -275,7 +299,7 @@ paths:
       description: |
         仅"相关方"可见：上报人、被派维修人员、管理员。
         非相关方返回 `403 FORBIDDEN_MISSING_PERMISSION`（不返回 404，避免掩盖存在性）。
-      x-required-permission: authenticated
+      x-required-permission: TICKET_READ
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/RequestId'
@@ -306,7 +330,7 @@ paths:
 
         派单成功后向被派维修人员发送 `TICKET_DISPATCHED` 通知（REQ-X-010）。
         通知失败不阻断派单（R-33 降级），进本地待发队列。
-      x-required-permission: facility_admin
+      x-required-permission: TICKET_DISPATCH
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -355,7 +379,8 @@ paths:
         执行顺序（docs/02 §9.3）：**先提交本地事务（状态 → IN_REPAIR），再调用 M1**。
         M1 调用失败时返回 `202 DOWNSTREAM_SYNC_PENDING` 并写入 outbox，
         绝不出现"工单已维修中但座位仍可预约"的最终状态（REQ-M3-003）。
-      x-required-permission: assignee
+      x-required-permission: TICKET_REPAIR
+      x-required-relation: assignee
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -398,7 +423,8 @@ paths:
         `repairNote` **必填**，缺失或空白返回 `400 REPAIR_NOTE_REQUIRED`。
 
         本迁移**不触发** M1 调用 —— 恢复发生在验收通过时（`COMPLETED → ACCEPTED`）。
-      x-required-permission: assignee
+      x-required-permission: TICKET_REPAIR
+      x-required-relation: assignee
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -447,7 +473,8 @@ paths:
         **不得覆盖已有预约**。
 
         成功后发送 `TICKET_ACCEPTED` 通知。
-      x-required-permission: reporter
+      x-required-permission: TICKET_REPORT
+      x-required-relation: reporter
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -488,7 +515,8 @@ paths:
 
         退回后**不做任何 M1 调用** —— 座位仍处于维修下架状态。
         阻断由 `:start` 发起、`:accept` 释放，退回不影响它。
-      x-required-permission: reporter
+      x-required-permission: TICKET_REPORT
+      x-required-relation: reporter
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -533,7 +561,8 @@ paths:
         若此前已下架座位，取消时必须触发 `release`（REQ-X-002）；
         未下架则不调用 M1。判据是"本地是否存在生效中的 block 记录"
         （`TicketDetail.roomBlockActive`），不靠状态推断。
-      x-required-permission: reporter
+      x-required-permission: TICKET_REPORT
+      x-required-relation: reporter
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -575,7 +604,8 @@ paths:
         **同一工单只可评价一次**：重复提交返回 `409 TICKET_ALREADY_RATED`
         （业务冲突，与幂等键冲突是两个概念）。
         非 `ACCEPTED` 状态评价返回 `409 ILLEGAL_STATE_TRANSITION`。
-      x-required-permission: reporter
+      x-required-permission: TICKET_REPORT
+      x-required-relation: reporter
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -620,7 +650,7 @@ paths:
 
         每条记录必须含：操作人、前后状态、动作、时间、备注。
         `source` 区分变更来源（`USER` / `SYSTEM`：超时升级由定时任务产生）。
-      x-required-permission: authenticated
+      x-required-permission: TICKET_READ
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/RequestId'
@@ -686,6 +716,23 @@ paths:
           $ref: '#/components/responses/InternalError'
 
 components:
+  # ---------------------------------------------------------------------------
+  # 鉴权（与其余五个服务一致）
+  #
+  # d-identity 是 JWT 的唯一签发方，本服务只做本地验签（启动拉 JWKS 后缓存），
+  # 不逐次回源。此前本文件只有 x-required-permission 这个自定义扩展，
+  # 没有标准声明，后果是：Swagger UI 没有 Authorize 按钮、生成的客户端不带
+  # Authorization 头（第一个请求就 401）、契约测试无法验证"未认证返回 401"。
+  # ---------------------------------------------------------------------------
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        d-identity 签发的访问令牌。用户身份取自令牌 `sub`，
+        **不接受**请求体或查询参数传入上报人/操作人。
+
   # ---------------------------------------------------------------------------
   # 可复用参数
   # ---------------------------------------------------------------------------
@@ -1004,9 +1051,8 @@ components:
           type: integer
           format: int64
         seatId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
         category:
           $ref: '#/components/schemas/FaultCategory'
         createdAt:
@@ -1039,9 +1085,8 @@ components:
           description: 是否为幂等键重复提交
 
     DownstreamEffect:
-      type: object
+      type: ["object", "null"]
       description: 本次迁移引发的跨模块副作用（M1 写回），无副作用时为 null。
-      nullable: true
       properties:
         action:
           type: string
@@ -1078,9 +1123,8 @@ components:
           type: integer
           format: int64
         seatId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
         category:
           $ref: '#/components/schemas/FaultCategory'
         description:
@@ -1100,40 +1144,32 @@ components:
           readOnly: true
           description: 已脱敏的联系方式，形如 `138****0000`（R-07）
         assigneeId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
         assigneeName:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         repairNote:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         rating:
           $ref: '#/components/schemas/Rating'
         createdAt:
           type: string
           format: date-time
         dispatchedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         startedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         completedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         acceptedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         cancelledAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         roomBlockActive:
           type: boolean
           description: |
@@ -1155,17 +1191,15 @@ components:
           type: integer
           format: int64
         seatId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
         category:
           $ref: '#/components/schemas/FaultCategory'
         description:
           type: string
           description: 描述摘要（列表场景可截断）
         assigneeName:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         createdAt:
           type: string
           format: date-time
@@ -1199,8 +1233,7 @@ components:
           minimum: 1
           maximum: 5
         comment:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         createdAt:
           type: string
           format: date-time
@@ -1241,10 +1274,10 @@ components:
           type: string
           format: date-time
         fromStatus:
-          allOf:
-            - $ref: '#/components/schemas/TicketStatus'
-          nullable: true
           description: 首次记录（创建）时为 null
+          oneOf:
+            - $ref: '#/components/schemas/TicketStatus'
+            - type: "null"
         toStatus:
           $ref: '#/components/schemas/TicketStatus'
         action:
@@ -1254,16 +1287,13 @@ components:
         source:
           $ref: '#/components/schemas/TimelineSource'
         operatorId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
           description: 操作人 ID；`source=SYSTEM` 时为 null
         operatorName:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         note:
-          type: string
-          nullable: true
+          type: ["string", "null"]
 
     DownstreamSyncPendingResponse:
       type: object
