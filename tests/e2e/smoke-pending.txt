@@ -15,15 +15,10 @@
 # ==============================================================================
 
 # ---- D-identity：契约先行阶段，HTTP 实现待完成（GAP-032）---------------------
-d-identity  POST  /auth/login                 # GAP-032 登录与 JWT 签发未实现
 d-identity  GET   /me                         # GAP-032 当前用户查询未实现
-d-identity  GET   /.well-known/jwks.json       # GAP-032 验签公钥接口未实现
 d-identity  POST  /authorize                  # GAP-032 动态权限查询未实现
 d-identity  POST  /audit-events               # GAP-032 审计上报未实现
 d-identity  GET   /audit-events               # GAP-032 审计查询未实现
-d-identity  GET   /configs                    # GAP-032 配置列表未实现
-d-identity  GET   /configs/{key}              # GAP-032 单项配置查询未实现
-d-identity  PUT   /configs/{key}              # GAP-032 配置更新未实现
 
 # ---- M2：G2-12 已交付契约草案，HTTP 实现按后续块推进（GAP-030）--------------
 m2-room  POST   /room-bookings                    # GAP-030 申请提交未实现（G2-14/15）
@@ -50,12 +45,6 @@ m3-ticket  POST  /tickets/{id}                   # GAP-025 工单流转未实现
 m3-ticket  GET   /tickets/{id}/timeline          # GAP-025 流转时间线未实现
 m3-ticket  POST  /tickets/{id}/rating            # GAP-025 工单评价未实现
 
-# ---- D-notify：发送主链路已交付，模板管理与渠道列表待补 ------------------------
-d-notify  GET    /templates                      # GAP-026 模板列表未实现
-d-notify  GET    /templates/{templateCode}       # GAP-026 模板详情未实现
-d-notify  GET    /channels                       # GAP-026 渠道列表未实现
-d-notify  POST   /templates                      # GAP-020 模板创建未实现
-d-notify  PUT    /templates/{templateCode}       # GAP-020 模板更新未实现
 
 # ---- M1：G1-10契约先行，HTTP实现按后续块交付（GAP-033） ----
 m1-seat  GET   /rooms  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
