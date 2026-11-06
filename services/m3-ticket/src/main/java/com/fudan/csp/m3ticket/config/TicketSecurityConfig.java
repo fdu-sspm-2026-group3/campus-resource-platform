@@ -23,9 +23,15 @@ import org.springframework.web.client.RestTemplate;
 /**
  * 认证与时钟（与 m1-seat / d-space 同一方案：JWKS 本地验签，不逐次调身份服务）。
  *
- * <p>契约给本模块的写接口标注 {@code x-required-permission: authenticated}：
- * 只要求"是登录用户"，暂无模块内权限码。因此这里不对具体 authority 做限制，
- * 但<b>必须</b>要求有效 JWT —— 上报人身份来自令牌，不能是请求体里的字段。</p>
+ * <p>契约 §5 已把权限码冻结为 {@code TICKET_REPORT} / {@code TICKET_READ} /
+ * {@code TICKET_DISPATCH} / {@code TICKET_REPAIR}，另有 {@code x-required-relation}
+ * 标注资源级关系。</p>
+ *
+ * <p>本类<b>只负责认证</b>：要求有效 JWT，用户身份取自令牌 {@code sub}
+ * （不能是请求体里的字段）。按权限码授权属各接口自己的事 —— 当前唯一已实现的
+ * {@code POST /tickets} 只需要 {@code TICKET_REPORT}，随该接口的鉴权块一起补；
+ * 这里若提前按码拦截，会与"权限码还没在 d-identity 登记"的现状冲突
+ * （docs/16 §5.1），导致联调全线 403。</p>
  */
 @Configuration
 public class TicketSecurityConfig {
