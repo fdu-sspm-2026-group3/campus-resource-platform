@@ -59,10 +59,9 @@ d-notify  PUT    /templates/{templateCode}       # GAP-020 模板更新未实现
 
 # ---- M1：G1-10契约先行，HTTP实现按后续块交付（GAP-033） ----
 m1-seat  GET   /rooms  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  POST  /reservations  # GAP-035 G1-16/17创建及时间校验已实现，完整操作的提醒与违约封禁仍待G1-22/23
+m1-seat  POST  /reservations  # GAP-035 创建、时间校验及提醒已实现，违约封禁仍待G1-23
 m1-seat  GET   /reservations  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /reservations/{id}  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  POST  /reservations/{id}:cancel  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  POST  /reservations:reuse  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /violations  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /room-blocks  # GAP-033 仅契约已交付，业务HTTP接口尚未实现

@@ -188,3 +188,26 @@ outbox的SENT表示D-notify已202受理，最终渠道投递由D-notify负责；
 
 Compose已透传上述变量，实际值仅放入被忽略的环境文件；使用`make up-min SVC=m1-seat,d-space,d-identity,d-notify`启动开发环境。
 V4/V5为独立幂等迁移，不改旧迁移；通过真实PostgreSQL、JWKS、HTTP夹具及实际调度测试。真实凭证发行、部署通知链路和学生页面仍待GAP-038/G1-30。
+
+## 已交付：G1-22 预约提醒与本人取消
+
+新预约在事务外读取在线`m1.remind.before-minutes/grace-minutes`（默认15/10），锁内原子保存预约、来源日志、创建收据和两条提醒。
+参数变更用于新预约；相同请求重放不重排。V7新增`seat_reminder`与`reservation_cancel_receipt`，保留V6排他约束，不改旧迁移。
+
+开始前提醒提前向D-notify提交带scheduledAt的SEAT_REMIND_BEFORE；宽限到期后在预约行锁内重检仍为RESERVED、未超过当前签到期限与预约结束，再提交SEAT_REMIND_GRACE。
+稳定bizKey为`m1:reservation:<id>:remind-before|grace`，和Idempotency-Key一致；只用D-notify HTTP，不连接其数据库。
+载荷及发送意图在POST前持久化；新受理202、同键重放200都有效，响应校验消息ID、bizKey及状态，错误响应不算成功。
+1秒连接、3秒读取、最多重试2次；失败30秒后重试。过期、签到、取消或违约的提醒不再创建；旧预约不无依据追补新提醒。
+
+`POST /api/m1/v1/reservations/{id}:cancel`需本人JWT、SEAT_BOOK及请求键；其他用户404，终态409。
+RESERVED/CHECKED_IN可取消，释放及M1_SELF日志、提醒抑制同事务；同键精确重放，新键重复取消无第二次日志。
+优先复用创建/取消快照；遗留元数据确需D-space时在锁外获取，失败503且不写业务。取消不等待D-notify可用。
+
+已受理的定时提醒后台DELETE。发送结果不确定时按bizKey查询恢复messageId，失效业务只查询/撤销而不POST；未查到继续CANCEL_PENDING待对账，可能需管理员配合确认。
+远端SENT不能撤回，本地记COMPLETED；远端FAILED按现有契约不可取消则保留CANCEL_PENDING，不能伪报撤销成功（GAP-039）。
+ACCEPTED只表示D-notify已受理，最终渠道投递由D-notify负责；跨服务实际发送与撤销存在竞态边界，需真实部署验收。
+
+后台独立受`M1_REMINDER_SCHEDULING_ENABLED=true`、`M1_REMINDER_POLL_MS=30000`控制；Compose已透传。
+复用`D_NOTIFY_M1_TOKEN`和`M1_CHECKIN_CONFIG_TOKEN`，前者需通知创建/查询/撤销权限，后者读取当前签到窗口；缺凭证或配置故障保持待处理，不使用陈旧窗口。
+每轮两遍、每遍最多50个候选，先持久化意图再重检发送；多实例通过统一预约→提醒行锁顺序防重复；不持教室锁做通知HTTP。
+19项真实PG/HTTP及实际调度测试覆盖时效、幂等、丢响应、并发、故障补偿、取消权限和两项遗留取消回归；完整验证245项Java测试通过。

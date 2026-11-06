@@ -143,6 +143,12 @@ paths:
         新预约读取配置中心最新值；配置缺失、格式错误或服务不可用返回 503 UPSTREAM_UNAVAILABLE，不使用可能过期的宽松限制。
         幂等重放返回首次成功响应快照，不重新读取主数据或配置；同一用户同键但请求内容不同返回 409。
         成功后通过 D-notify 安排提醒（m1.remind.before-minutes/grace-minutes），恰好一次，通知故障不回滚业务。
+        G1-22：创建时读取在线提醒参数并原子保存两条稳定bizKey的通知任务，参数变更对新预约生效，幂等重放不重排。
+        开始前提醒可提前向D-notify提交scheduledAt；宽限提醒到期后在预约行锁下确认仍为RESERVED且未超过当前签到截止或预约结束才提交。
+        故障恢复后已失去时效的提醒不补发；发送方最多重试2次，远端200幂等重放与202新受理均有效。
+        签到、取消或违约时撤销未发送任务；已受理的定时任务通过D-notify DELETE撤销。发送结果不确定则按bizKey查询恢复messageId，未查到仍保留待对账，不能重新创建已取消业务的通知。
+        任务及载荷持久化；D_NOTIFY_M1_TOKEN用于通知，M1_CHECKIN_CONFIG_TOKEN用于宽限时当前签到窗口读取；缺凭证保持待处理。
+        M1_REMINDER_SCHEDULING_ENABLED默认true，M1_REMINDER_POLL_MS默认30000。已送达消息不可撤回，真实渠道最终投递和跨服务发送/撤销竞态见D-notify契约。
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
@@ -299,11 +305,12 @@ paths:
       tags: [Reservations]
       operationId: cancelSeatReservation
       summary: 取消自己的预约
-      description: REQ-M1-009/REQ-X-008；终态不可取消返回409 CONFLICT。成功置 CANCELLED、释放座位、记日志、撤销待发提醒。已取消的重复请求不重复产生副作用。
+      description: REQ-M1-009/REQ-X-008；仅本人且需SEAT_BOOK。RESERVED或CHECKED_IN可取消，COMPLETED/VIOLATED等终态409 CONFLICT。成功置 CANCELLED、释放座位、记日志、原子撤销本地待发提醒并排队撤销已受理的定时提醒。通知故障不回滚取消。相同请求键返回首次响应，异预约复用请求键409；新键重复取消不重复副作用。返回创建时元数据快照；遗留预约缺少快照时通过D-space及配置HTTP补足，失败503且不修改预约。
       parameters:
         - {$ref: '#/components/parameters/ReservationId'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
+        '503': {$ref: '#/components/responses/Unavailable'}
         '200':
           description: 取消自己的预约成功
           headers:
@@ -340,6 +347,7 @@ paths:
         '404': [RESOURCE_NOT_FOUND]
         '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY]
         '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
   /reservations:reuse:
     post:
       tags: [Reservations]

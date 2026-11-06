@@ -68,6 +68,9 @@ logging:
     com.fudan.csp: DEBUG
 
 m1:
+  reminder:
+    scheduling-enabled: ${M1_REMINDER_SCHEDULING_ENABLED:true}
+    poll-ms: ${M1_REMINDER_POLL_MS:30000}
   checkin:
     device-hashes: "${M1_CHECKIN_DEVICE_HASHES:{}}"
     config-token: ${M1_CHECKIN_CONFIG_TOKEN:}

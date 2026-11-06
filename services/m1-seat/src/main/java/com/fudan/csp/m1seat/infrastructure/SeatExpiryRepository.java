@@ -10,7 +10,8 @@ import org.springframework.stereotype.Repository;
 public class SeatExpiryRepository {
     public record Candidate(long id,long room) {}
     private final JdbcTemplate jdbc;
-    public SeatExpiryRepository(JdbcTemplate jdbc) {this.jdbc=jdbc;}
+    private final ReservationReminderRepository reminders;
+    public SeatExpiryRepository(JdbcTemplate jdbc,ReservationReminderRepository reminders) {this.jdbc=jdbc; this.reminders=reminders;}
     public List<Candidate> candidates(Instant now,int minutes) {
         return jdbc.query("SELECT id,room_id FROM seat_reservation WHERE status='RESERVED' "
                 +"AND (time_from<=? OR time_to<=?) ORDER BY time_from,id LIMIT 100",
@@ -25,5 +26,6 @@ public class SeatExpiryRepository {
                 b.seat(),b.room(),""+b.id(),Timestamp.from(now));
         jdbc.update("INSERT INTO seat_violation_outbox(reservation_id,user_id,room_id,seat_id,time_from,next_attempt_at) VALUES (?,?,?,?,?,?)",
                 b.id(),b.user(),b.room(),b.seat(),Timestamp.from(b.from()),Timestamp.from(now));
+        reminders.stop(b.id(),now);
     }
 }

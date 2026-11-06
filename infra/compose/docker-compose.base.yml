@@ -150,6 +150,8 @@ services:
       D_NOTIFY_M1_TOKEN: ${D_NOTIFY_M1_TOKEN:-}
       M1_CHECKIN_SCHEDULING_ENABLED: ${M1_CHECKIN_SCHEDULING_ENABLED:-true}
       M1_CHECKIN_POLL_MS: ${M1_CHECKIN_POLL_MS:-30000}
+      M1_REMINDER_SCHEDULING_ENABLED: ${M1_REMINDER_SCHEDULING_ENABLED:-true}
+      M1_REMINDER_POLL_MS: ${M1_REMINDER_POLL_MS:-30000}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
       interval: 10s

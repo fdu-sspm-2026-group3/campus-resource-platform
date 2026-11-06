@@ -30,12 +30,14 @@ public class ReservationCreationService {
     private final BookingConfigClient config;
     private final Clock clock;
     private final TransactionTemplate writes;
+    private final ReservationReminderPlanner reminders;
     private final BookingTimePolicy time=new BookingTimePolicy();
     private final AvailabilityCalculator availability=new AvailabilityCalculator();
 
     public ReservationCreationService(ReservationCreationRepository repository,SeatSearchRepository stateRepository,
-            DspaceSearchClient space,BookingConfigClient config,Clock clock,PlatformTransactionManager transactions) {
+            DspaceSearchClient space,BookingConfigClient config,Clock clock,PlatformTransactionManager transactions,ReservationReminderPlanner reminders) {
         this.repository=repository; this.stateRepository=stateRepository; this.space=space; this.config=config; this.clock=clock;
+        this.reminders=reminders;
         // READ_COMMITTED ensures a waiter sees the preceding transaction's committed booking after acquiring the lock.
         this.writes=new TransactionTemplate(transactions);
         this.writes.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -61,6 +63,8 @@ public class ReservationCreationService {
         int max=config.positiveInteger("m1.booking.max-hours",jwt,trace);
         if(!time.withinLimit(q,max)) throw new SearchFailure(400,"BOOKING_DURATION_EXCEEDED","预约时长超过当前上限");
         int checkin=config.positiveInteger("m1.checkin.window-minutes",jwt,trace);
+        int before=config.positiveInteger("m1.remind.before-minutes",jwt,trace);
+        int grace=config.positiveInteger("m1.remind.grace-minutes",jwt,trace);
         if(q.reuseFromReservationId()!=null && !repository.matchesHistory(q.reuseFromReservationId(),user,q))
             throw new SearchFailure(404,"RESOURCE_NOT_FOUND","历史预约不存在或座位、时长不匹配");
         var located=space.seat(q.seatId(),jwt,trace);
@@ -71,11 +75,11 @@ public class ReservationCreationService {
                 ?space.windows(criteria,jwt,trace):List.<OpenWindow>of();
 
         // ③ 事务内：取锁 → 重读本库状态 → 用同一判定器重判 → 写入
-        return writes.execute(status->persist(user,key,hash,q,room,located,windows,checkin));
+        return writes.execute(status->persist(user,key,hash,q,room,located,windows,checkin,before,grace));
     }
 
     private ReservationCreated persist(long user,String key,String hash,ReservationCommand q,
-            DspaceSearchClient.Room room,DspaceSearchClient.LocatedSeat located,List<OpenWindow> windows,int checkin) {
+            DspaceSearchClient.Room room,DspaceSearchClient.LocatedSeat located,List<OpenWindow> windows,int checkin,int before,int grace) {
         repository.lockRequest(user,key);
         // 并发同键：另一个事务可能已经写入回执
         var receipt=repository.receipt(user,key);
@@ -97,6 +101,7 @@ public class ReservationCreationService {
                 q.timeFrom(),q.timeTo(),"RESERVED",q.timeFrom().plusSeconds(checkin*60L));
         repository.log(user,result,now);
         repository.saveReceipt(user,key,hash,result,now);
+        reminders.plan(result,user,before,grace,now);
         return result;
     }
 
