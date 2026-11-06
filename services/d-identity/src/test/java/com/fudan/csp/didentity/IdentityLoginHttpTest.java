@@ -74,6 +74,21 @@ class IdentityLoginHttpTest {
     }
 
     @Test
+    void req_m1_008_crossUserViolationPermissionIsLimitedToDesignatedRoles() throws Exception {
+        String permission="SEAT_VIOLATION_READ_ALL";
+        assertThat(jwtPayload(token("demo.admin","Admin#2026","violation-admin")).path("permissions"))
+                .extracting(JsonNode::asText).contains(permission);
+        assertThat(jwtPayload(token("demo.student","Demo#2026","violation-student")).path("permissions"))
+                .extracting(JsonNode::asText).doesNotContain(permission);
+        assertThat(jdbc.queryForList("""
+                SELECT r.code FROM role_permission rp
+                JOIN rbac_role r ON r.id=rp.role_id
+                JOIN rbac_permission p ON p.id=rp.permission_id
+                WHERE rp.deleted_at IS NULL AND p.code=?
+                """,String.class,permission)).containsExactlyInAnyOrder("SYSTEM_ADMIN","OPERATIONS_ADMIN");
+    }
+
+    @Test
     void req_d_002_seededStudentCanLoginAndTokenCarriesRolesAndPermissions() throws Exception {
         String body = attempt("demo.student", "Demo#2026", "login-1")
                 .andExpect(status().isOk())
