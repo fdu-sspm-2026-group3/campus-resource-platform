@@ -50,6 +50,41 @@ class FakeTestScannerTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("[FAIL] PT-02", result.stdout)
 
+    def test_req_p_026_pt08_ignores_lifecycle_helpers(self):
+        """PT-08 只应检查 @Test 方法，不应把 @BeforeEach 等辅助方法当成测试。
+
+        实测旧实现把所有 `void xxx(` 都算作测试方法，在本仓库误报 59 处，
+        导致 `STRICT=1`（make verify-strict，发布前门禁）永远失败。
+        """
+        result = self.scan("""
+  @Test
+  void req_m1_002_ok() {
+    assertThat(1).isEqualTo(1);
+  }
+
+  @BeforeEach
+  void setUp() { }
+
+  @AfterAll
+  static void resetState() { }
+
+  @DynamicPropertySource
+  static void properties(Registry r) { }
+""")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("[PASS] PT-08", result.stdout)
+
+    def test_req_p_026_pt08_still_flags_unnamed_test_methods(self):
+        """收紧 PT-08 后仍必须能抓到真正缺 req_ 前缀的 @Test。"""
+        result = self.scan("""
+  @Test
+  void shouldBeCaught() {
+    assertThat(1).isEqualTo(1);
+  }
+""")
+        self.assertNotEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("[WARN] PT-08", result.stdout)
+
     def test_req_p_026_existing_assertj_is_recognized(self):
         result = self.scan("""
   @Test void req_m1_002_projection() {

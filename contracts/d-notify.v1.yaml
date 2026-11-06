@@ -85,10 +85,13 @@ tags:
 # ==============================================================================
 paths:
   /messages:
+    # ★ 幂等键只属于写操作，因此放在 post 的 operation 级，不能放在 path 级。
+    #   OpenAPI 的 path 级 parameters 对该路径下**所有** operation 生效，
+    #   放这里会让 GET /messages 也变成"必须携带 Idempotency-Key"，
+    #   而 GET 既没有请求体也没有 bizKey，"必须与 bizKey 一致"的约束无从满足。
     parameters:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CallerService'
-      - $ref: '#/components/parameters/IdempotencyKey'
 
     post:
       tags:

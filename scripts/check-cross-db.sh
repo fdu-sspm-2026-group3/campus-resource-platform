@@ -42,7 +42,13 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   [ -n "${own}" ] || continue
 
   # 排除 target/ 与测试资源中的 Testcontainers 配置（测试会起独立容器，允许显式指定库名）
-  hits="$(grep -rInE '(jdbc:postgresql://[^[:space:]]*/|databaseName=|DB_NAME=|\bdb_(m[123]|d_(identity|space|notify))\b)' \
+  #
+  # ★ 库名匹配不能带 \b：库名实际写作 db_m1_dev / db_d_notify_dev，
+  #   `db_m1` 后面紧跟的 `_` 属于 word 字符，`\b` 在 `1_` 之间不成立，
+  #   带 \b 的正则对 `DB_NAME: db_m1_dev` 这种真实写法**完全不命中**。
+  #   同理 `DB_NAME=` 只匹配 shell 写法，漏掉 YAML / properties 的 `DB_NAME:`。
+  #   正确做法：库名后允许 `_` 或非字母字符或行尾。
+  hits="$(grep -rInE '(jdbc:postgresql://[^[:space:]]*/|databaseName=|DB_NAME[=:]|db_(m[123]|d_(identity|space|notify))(_|[^a-z]|$))' \
             "${dir}" \
             --include='*.java' --include='*.yml' --include='*.yaml' \
             --include='*.properties' --include='*.xml' --include='*.sql' --include='*.sh' \
