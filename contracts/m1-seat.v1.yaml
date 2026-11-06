@@ -15,7 +15,7 @@ info:
     D-space提供主数据和开放时间；D-identity提供身份、权限及配置；D-notify提供通知。
     依赖调用连接1s/读取3s超时，幂等请求最多重试2次；无法可靠判断时503。
     通知和异步审计失败不回滚成功业务，进入待发重试；后台任务须注入Clock。
-    签到遵循ADR-0004随机日码与独立设备凭证；ADR-0005封禁策略及GAP-006改约补偿另行确定。
+    签到遵循ADR-0004随机日码与独立设备凭证；违约封禁遵循ADR-0005，GAP-006改约补偿另行确定。
     全局500表示INTERNAL_ERROR；错误码与docs/02 §1.5保持一致。
 servers:
   - url: http://localhost:18081/api/m1/v1
@@ -138,7 +138,9 @@ paths:
       operationId: createSeatReservation
       summary: 创建当前学生的预约
       description: REQ-M1-003/004；userId 来自认证身份。基本参数合法后依次检查：整点及整数小时、配置时长上限、违约阈值、主数据有效、开放窗口、教室阻断、座位冲突。上限读取 m1.booking.max-hours（默认4），签到期限读取
-        m1.checkin.window-minutes（默认15），违约阈值读取 m1.violation.limit；配置变化无需重新部署。并发请求必须原子保证同座位重叠预约不会同时成功，记录 M1_SELF
+        m1.checkin.window-minutes（默认15）。按当前 m1.violation.limit（默认3）和 m1.violation.ban-days（默认7）重算违约封禁；配置变化无需重新部署。
+        累计违约达到阈值时，从该笔记录的发生时间起封禁新预约；时段左闭右开，长度为配置天数（每日24小时）。解禁后重新累计，封禁期间的记录保留但不计入下一轮。
+        并发请求必须原子保证同座位重叠预约不会同时成功，记录 M1_SELF
         来源日志。整点按 Asia/Shanghai 判断，秒及小数秒必须为零；区间为左闭右开，时长必须为正。
         新预约读取配置中心最新值；配置缺失、格式错误或服务不可用返回 503 UPSTREAM_UNAVAILABLE，不使用可能过期的宽松限制。
         幂等重放返回首次成功响应快照，不重新读取主数据或配置；同一用户同键但请求内容不同返回 409。
@@ -499,8 +501,9 @@ paths:
       tags: [Violations]
       operationId: listSeatViolations
       summary: 分页查询违约记录
-      description: REQ-M1-008；学生缺省本人，不得查他人；有权限管理员可查询全部或指定 userId。按 occurredAt、violationId 倒序；阈值与封禁时长取配置，具体封禁策略待
-        ADR-0005。
+      description: REQ-M1-008；持有 SEAT_BOOK 的用户缺省查询本人，也可显式指定本人 userId；指定他人返回403。
+        持有 SEAT_VIOLATION_READ_ALL 的用户可查询全部或指定 userId。按 occurredAt、violationId 倒序。保留封禁期间的违约记录。
+        优先返回预约时的教室和座位名称；遗留预约缺少快照时从 D-space 读取，若无法取得真实名称则返回503。
       parameters:
         - {$ref: '#/components/parameters/UserId'}
         - {$ref: '#/components/parameters/Page'}
@@ -538,17 +541,19 @@ paths:
                     seatId: 10231
                     roomName: 3号楼201
                     seatNo: A-101-03
-                    reason: 业务状态变化
+                    reason: CHECKIN_TIMEOUT
                     occurredAt: '2026-10-23T14:00:00+08:00'
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
         '403': [FORBIDDEN_MISSING_PERMISSION]
         '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
   /availability-check:
     get:
       tags: [Integration]
@@ -1002,7 +1007,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Forbidden:
-      description: FORBIDDEN_MISSING_PERMISSION；创建或复用预约时也可能 SEAT_VIOLATION_LIMIT_REACHED
+      description: FORBIDDEN_MISSING_PERMISSION；创建或复用预约时也可能 SEAT_VIOLATION_LIMIT_REACHED，其 details.suspendedUntil 为可重新预约的时刻（date-time）
       headers:
         X-Request-Id:
           description: 回传或生成的追踪ID
