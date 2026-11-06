@@ -153,7 +153,7 @@ campus-space-platform/
 
 | 编号 | 规则 |
 |---|---|
-| **R-22** | 提交信息格式：`<type>(<scope>): <摘要>`，type ∈ `feat/fix/refactor/test/docs/chore/ci/build/perf`，scope 为服务名或目录名。正文必须含 `Implements: REQ-XXX-nnn`（无对应需求的纯重构写 `Refs:`）。 |
+| **R-22** | 提交信息格式：`<type>(<scope>): <摘要>`，type ∈ `feat/fix/refactor/test/docs/chore/ci/build/perf/contract/migration/infra/revert`，scope 为服务名或目录名（取值见 `docs/09` §3，CI 用 `scope-enum` 强制）。正文必须含 `Implements: REQ-XXX-nnn`（无对应需求的纯重构写 `Refs:`）。<br>★ `contract` / `migration` / `infra` 三个 type 是 R-42 四段式提交的前提，缺了它们 R-42 与 `commitlint.config.cjs` 会直接冲突（R-22 编号更小，**不要**按"编号小者优先"判定 R-42 失效）。 |
 | **R-23** | **单次提交有效变更 ≤ 400 行**（不含自动生成的 lock 文件、迁移脚本、快照）。超出的拆成多个提交。 |
 | **R-24** | **禁止直推 `main` 和 `develop`。** 所有变更走 `feature/*` 分支 + PR。 |
 | **R-25** | **禁止 `git push --force` 到 `main`/`develop`**；禁止 `--no-verify` 跳过钩子。 |
