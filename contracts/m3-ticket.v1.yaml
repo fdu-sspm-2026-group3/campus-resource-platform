@@ -78,7 +78,9 @@ info:
 
     ## 4. 个人数据（R-07）
 
-    `contactPhone` 在**所有出参**中必须脱敏（形如 `138****0000`）。
+    写入用 `contactPhone`（明文、`writeOnly`），出参一律用 `contactPhoneMasked`
+    （形如 `138****0000`）。**读写字段名不同名**，避免"同名字段写入明文、读出脱敏"
+    的歧义（与 `contracts/m2-room.v1.yaml` 的 `contactPhone` / `contactPhoneMasked` 一致）。
     `images` 只返回可访问的 URL，不返回存储路径。日志中禁止打印完整联系方式。
 
     ## 5. 权限
@@ -121,8 +123,11 @@ paths:
       description: |
         登录用户上报故障，创建工单，初始状态 `REPORTED`。
 
-        必填：位置（`roomId`，`seatId` 可选）、故障类别、描述。
-        可选：图片（最多 3 张）、联系方式（不填则取当前用户档案）。
+        必填：位置（`roomId`，`seatId` 可选）、故障类别、描述、联系方式。
+        可选：图片（最多 3 张）。
+
+        联系方式为**必填**：`d-identity` 的 `GET /me` 明确不返回手机号或邮箱
+        （最小暴露原则），服务端无法代替用户补齐，因此由上报人自己填写。
       x-required-permission: authenticated
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -865,7 +870,7 @@ components:
     ReportTicketRequest:
       type: object
       additionalProperties: false
-      required: [roomId, category, description]
+      required: [roomId, category, description, contactPhone]
       properties:
         roomId:
           type: integer
@@ -894,7 +899,10 @@ components:
         contactPhone:
           type: string
           pattern: '^1[3-9]\d{9}$'
-          description: 联系方式。不填则取当前用户档案中的手机号
+          writeOnly: true
+          description: |
+            联系方式，**必填**（个人数据，R-07）。仅入库用于联系维修；
+            任何出参都不返回原值，只返回 `contactPhoneMasked`。
 
     DispatchRequest:
       type: object
@@ -1087,9 +1095,10 @@ components:
           format: int64
         reporterName:
           type: string
-        contactPhone:
+        contactPhoneMasked:
           type: string
-          description: 已脱敏，形如 `138****0000`（R-07）
+          readOnly: true
+          description: 已脱敏的联系方式，形如 `138****0000`（R-07）
         assigneeId:
           type: integer
           format: int64
