@@ -129,6 +129,14 @@
             <includes>
               <include>**/*IT.java</include>
             </includes>
+            <!-- ★ 与 surefire 同理：Testcontainers 依赖的 docker-java 默认请求
+                 API 1.32，Docker 29+ 的 MinAPIVersion 是 1.40，会被 400 拒绝，
+                 表现为 "Could not find a valid Docker environment"。
+                 只在 surefire 配过是不够的 —— 第一个 *IT.java 落地时 failsafe
+                 会重踩这个坑。 -->
+            <systemPropertyVariables>
+              <api.version>${docker.api.version}</api.version>
+            </systemPropertyVariables>
           </configuration>
         </plugin>
 

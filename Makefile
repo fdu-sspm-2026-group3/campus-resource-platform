@@ -26,6 +26,10 @@ ifeq (,$(wildcard ./mvnw))
 MVN          := mvn
 endif
 
+# Python 解释器：Windows 上通常只有 `python`，没有 `python3`。
+# 写死 python3 会让 Git Bash / Windows 组员直接 `command not found`。
+PYTHON       := $(shell command -v python3 >/dev/null 2>&1 && echo python3 || echo python)
+
 # ---- 颜色 ---------------------------------------------------------------------
 C_RESET := \033[0m
 C_BOLD  := \033[1m
@@ -145,17 +149,17 @@ test: ## 单元测试（*Test.java）
 	$(MVN) -B -ntp test
 
 it: ## 集成测试（*IT.java，Testcontainers 起真实 PostgreSQL）
-	$(MVN) -B -ntp verify -DskipUnitTests=false -Dsurefire.failIfNoSpecifiedTests=false
+	$(MVN) -B -ntp verify
 
 ct: ## 契约测试（实现是否符合 contracts/*.yaml）
 	@bash scripts/check-contract.sh --runtime
 
 test-contract-parser: ## 契约路径解析器回归测试（REQ-X-013 / REQ-P-013）
-	@python3 tests/scripts/test_contract_paths.py
+	@$(PYTHON) tests/scripts/test_contract_paths.py
 
 .PHONY: test-fake-test-scanner
 test-fake-test-scanner: ## 伪测试扫描器回归（REQ-P-026）
-	@python3 tests/scripts/test_fake_tests.py
+	@$(PYTHON) tests/scripts/test_fake_tests.py
 
 pit: ## 变异测试（阈值：存活率 ≤ 20%）
 	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
@@ -188,8 +192,8 @@ check-fake-tests: test-fake-test-scanner ## 伪测试扫描（AGENTS.md R-16/R-1
 check-traceability: ## 需求追踪矩阵（REQ-P-025）
 	@bash scripts/check-traceability.sh
 
-verify: ## 提交前必须通过 = test + it + ct + check + check-commits
-	@$(MAKE) --no-print-directory test
+verify: ## 提交前必须通过 = it(含单元) + ct + check + check-commits
+	@$(MAKE) --no-print-directory it
 	@$(MAKE) --no-print-directory ct
 	@$(MAKE) --no-print-directory check
 	@$(MAKE) --no-print-directory check-commits
