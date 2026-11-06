@@ -449,7 +449,7 @@ def fig_flow_m2():
 def fig_flow_m3():
     fig, ax = canvas(13.0, 9.0)
     title(ax, "业务流程 · M3 物业报修工单",
-          "工单状态机已实现并有 41 个测试；HTTP 层尚未编写")
+          "6 个状态 6 个动作；上报接口已打通（1/11），其余 10 个操作待补")
 
     states = [
         ("REPORTED", "学生上报故障\n位置 / 类别 / 描述 / 图片", G3),
@@ -483,9 +483,9 @@ def fig_flow_m3():
         fc="#eef6ec", ec=GOOD, lw=1.6, fs=8.6)
 
     box(ax, 55, 6.5, 41, 15.0,
-        "当前状态：0 / 11 个契约操作已实现\n\n"
-        "已具备：状态机 + 迁移校验 + 3 张表 + 41 个测试\n"
-        "缺失：没有 Controller，工单开不出来",
+        "当前状态：1 / 11 个契约操作已实现\n\n"
+        "已具备：状态机 + 迁移校验 + 3 张表 + 60 个测试\n"
+        "缺失：派单/开工/完工/验收/取消/驳回/查询/评价",
         fc="#f7f6f2", ec=RULE, fs=8.6, tc=INK2)
 
     caption(ax, "6 个状态、6 个动作：DISPATCH / CANCEL / START / COMPLETE / ACCEPT / REJECT；"
