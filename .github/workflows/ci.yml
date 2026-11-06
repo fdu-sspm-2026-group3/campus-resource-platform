@@ -67,6 +67,7 @@ jobs:
         run: |
           cd web
           npm ci --no-audit --no-fund
+          npm run type-check
           npm run build
 
       - name: 构建 + 单元测试 + 集成测试
