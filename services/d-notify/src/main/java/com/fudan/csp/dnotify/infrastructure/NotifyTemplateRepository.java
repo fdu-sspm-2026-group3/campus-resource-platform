@@ -14,5 +14,7 @@ public interface NotifyTemplateRepository extends JpaRepository<NotifyTemplateEn
 
     List<NotifyTemplateEntity> findByEnabledOrderByCodeAsc(boolean enabled);
 
+    List<NotifyTemplateEntity> findAllByOrderByCodeAsc();
+
     boolean existsByCode(String code);
 }

@@ -59,4 +59,9 @@ public class NotifyException extends RuntimeException {
         return new NotifyException(ErrorCode.RESOURCE_NOT_FOUND, 404,
                 "消息不存在：" + messageId, Map.of("messageId", messageId));
     }
+
+    public static NotifyException templateCodeConflict(String templateCode) {
+        return new NotifyException(ErrorCode.CONFLICT, 409,
+                "模板码已存在：" + templateCode, Map.of("templateCode", templateCode));
+    }
 }
