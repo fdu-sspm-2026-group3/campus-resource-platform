@@ -11,9 +11,18 @@ spring:
     name: m3-ticket
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # d-identity 是签发的唯一来源；本服务只做本地验签，不逐次调用身份服务
+          jwk-set-uri: ${D_IDENTITY_JWKS_URI:http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json}
   jackson:
     time-zone: Asia/Shanghai
     default-property-inclusion: non_null
+    deserialization:
+      # 契约里所有请求体都是 additionalProperties: false，未知字段必须拒绝而不是静默丢弃（R-13）
+      fail-on-unknown-properties: true
   jpa:
     # ★ Flyway 是 schema 的唯一来源；Hibernate 只校验，绝不改库（AGENTS.md R-01）
     hibernate:

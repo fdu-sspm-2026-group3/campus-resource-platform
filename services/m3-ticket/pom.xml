@@ -27,6 +27,12 @@
       <artifactId>spring-boot-starter-validation</artifactId>
     </dependency>
 
+    <!-- 认证：本地验签 d-identity 签发的 JWT（与 m1-seat / d-space 同一方案） -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+    </dependency>
+
     <!-- 健康检查与 /actuator/info（AGENTS.md R-32） -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
