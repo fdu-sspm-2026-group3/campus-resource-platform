@@ -30,6 +30,16 @@ const form = ref<TemplateForm>(blankForm())
 const error = ref('')
 const notice = ref('')
 
+/**
+ * 幂等键：一次用户意图只生成一个（AGENTS.md R-12 / docs/02 §1.3）。
+ *
+ * 在打开表单时生成并保持到提交成功，双击或网络重试都复用同一个键，
+ * 服务端按「同键重放返回首次结果」避免产生第二个模板。
+ * 若在 submit() 里现生成，两次点击就是两个键、两条记录。
+ */
+const createKey = ref(crypto.randomUUID())
+const editKey = ref(crypto.randomUUID())
+
 function blankForm(): TemplateForm {
   return { code: '', name: '', subject: '', body: '', variables: '' }
 }
@@ -50,6 +60,7 @@ function startCreate() {
   formMode.value = 'create'
   editing.value = null
   form.value = blankForm()
+  createKey.value = crypto.randomUUID()
   error.value = ''
   notice.value = ''
 }
@@ -57,6 +68,7 @@ function startCreate() {
 function startEdit(template: Template) {
   formMode.value = 'edit'
   editing.value = template
+  editKey.value = crypto.randomUUID()
   form.value = {
     code: template.code,
     name: template.name,
@@ -74,13 +86,17 @@ async function submit() {
   try {
     const variables = parseVariables(form.value.variables)
     if (formMode.value === 'create') {
-      const created = await http.post<Template>('/api/d/notify/v1/templates', {
-        code: form.value.code.trim(),
-        name: form.value.name.trim(),
-        subject: form.value.subject,
-        body: form.value.body,
-        variables,
-      })
+      const created = await http.post<Template>(
+        '/api/d/notify/v1/templates',
+        {
+          code: form.value.code.trim(),
+          name: form.value.name.trim(),
+          subject: form.value.subject,
+          body: form.value.body,
+          variables,
+        },
+        { idempotencyKey: createKey.value },
+      )
       notice.value = `模板 ${created.code} 已创建`
       startCreate()
     } else {
@@ -93,6 +109,7 @@ async function submit() {
           body: form.value.body,
           variables,
         },
+        { idempotencyKey: editKey.value },
       )
       notice.value = `模板 ${updated.code} 已更新，后续发送立即生效`
       editing.value = null
