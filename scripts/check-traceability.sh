@@ -101,11 +101,36 @@ fi
 
 # ------------------------------------------------------------------------------
 # 4. 状态列统计（从 docs/00 表格的最后一列读取）
+#
+# ★ Markdown 表格行以 `|` 结尾，awk -F'|' 切分后 $NF 恒为空字段，
+#   直接 print $NF 只会输出若干空行，统计结果显示成一个孤立的数字
+#   （实测输出为「63」，既无标签也无含义）。正确取值是 $(NF-1)。
 # ------------------------------------------------------------------------------
 section "需求状态分布"
-STATUSES="$(grep -E '^\| *REQ-[A-Z]+-[0-9]{3} *\|' "${REQ_DOC}" 2>/dev/null \
-  | awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $NF); print $NF}' \
-  | sort | uniq -c | sort -rn || true)"
+# 状态列是自由文本（「已完成（…）」「进行中（…）」都会附带说明），
+# 因此不能按整列值聚合，否则每条都是 count=1。
+# 改为按**状态关键词**计数：对每条需求的状态单元格做子串匹配。
+# 不用 sed/awk 截断括号，因为它们在 Git Bash 下按字节处理，
+# 会把 `已完成` 切成残缺字节。关键词匹配是字节安全的。
+STATUS_CELLS="$(grep -E '^\| *REQ-[A-Z]+-[0-9]{3} *\|' "${REQ_DOC}" 2>/dev/null \
+  | awk -F'|' '{s = $(NF-1); gsub(/^[ \t]+|[ \t]+$/, "", s); print s}' || true)"
+STATUSES=""
+STATUS_TOTAL=0
+for kw in 已完成 进行中 部分实现 待验证 未开始 未启动 待办; do
+  n="$(printf '%s\n' "${STATUS_CELLS}" | grep -c "${kw}" 2>/dev/null || true)"
+  [ -z "${n}" ] && n=0
+  if [ "${n}" -gt 0 ]; then
+    STATUSES="${STATUSES}$(printf '%4d  %s\n' "${n}" "${kw}")"$'\n'
+    STATUS_TOTAL=$((STATUS_TOTAL + n))
+  fi
+done
+# 未被上述关键词覆盖的，归入「其他」
+ALL_ROWS="$(printf '%s\n' "${STATUS_CELLS}" | grep -c . || true)"
+[ -z "${ALL_ROWS}" ] && ALL_ROWS=0
+if [ "${ALL_ROWS}" -gt "${STATUS_TOTAL}" ]; then
+  STATUSES="${STATUSES}$(printf '%4d  %s\n' "$((ALL_ROWS - STATUS_TOTAL))" "其他")"$'\n'
+fi
+STATUSES="${STATUSES%"${STATUSES##*[![:space:]]}"}"
 
 if [ -n "${STATUSES}" ]; then
   printf '%s\n' "${STATUSES}" | while IFS= read -r l; do
