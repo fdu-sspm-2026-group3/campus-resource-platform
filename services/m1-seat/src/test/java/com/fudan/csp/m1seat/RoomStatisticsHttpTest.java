@@ -20,6 +20,7 @@ import org.testcontainers.junit.jupiter.*;
 
 import static com.fudan.csp.m1seat.RoomBlockFixture.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -81,7 +82,7 @@ class RoomStatisticsHttpTest {
                 .andExpect(jsonPath("$.rooms[0].activeSeatCount").value(2))
                 .andExpect(jsonPath("$.rooms[0].turnoverRate").value(1.5))
                 .andExpect(jsonPath("$.rooms[0].violationCount").value(2))
-                .andExpect(jsonPath("$.rooms[0].peakHours[*].hour").value(List.of(9,10,12)))
+                .andExpect(jsonPath("$.rooms[0].peakHours[*].hour").value(contains(9,10,12)))
                 .andExpect(jsonPath("$.rooms[0].peakHours[0].reservedSeatHours").value(1))
                 .andExpect(jsonPath("$.rooms[0].peakHours[1].reservedSeatHours").value(1))
                 .andExpect(jsonPath("$.rooms[0].peakHours[2].reservedSeatHours").value(1))
@@ -92,11 +93,13 @@ class RoomStatisticsHttpTest {
         booking(8,104,23,"09:00",23,"10:00","COMPLETED");
         violation(8,5,23,"00:00");
         query(RANGE, PERMISSION).andExpect(status().isOk())
-                .andExpect(jsonPath("$.rooms[*].roomId").value(List.of(7,8,9)))
+                .andExpect(jsonPath("$.rooms[*].roomId").value(contains(7,8,9)))
                 .andExpect(jsonPath("$.rooms[0].utilizationRate").value(0))
                 .andExpect(jsonPath("$.rooms[1].openSeatHours").value(0))
                 .andExpect(jsonPath("$.rooms[1].activeSeatCount").value(0))
+                .andExpect(jsonPath("$.rooms[1].utilizationRate").hasJsonPath())
                 .andExpect(jsonPath("$.rooms[1].utilizationRate").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.rooms[1].turnoverRate").hasJsonPath())
                 .andExpect(jsonPath("$.rooms[1].turnoverRate").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.rooms[1].completedReservations").value(1))
                 .andExpect(jsonPath("$.rooms[1].violationCount").value(1))
