@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ReservationCreationRepository {
     public record Receipt(String hash,ReservationCreated response) {}
+    public record ReuseSource(long seat, Duration duration) {}
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     public ReservationCreationRepository(JdbcTemplate jdbc,ObjectMapper json) { this.jdbc=jdbc; this.json=json; }
@@ -26,6 +27,12 @@ public class ReservationCreationRepository {
     public Optional<Receipt> receipt(long user,String key) {
         return jdbc.query("SELECT request_hash,response::text FROM reservation_creation WHERE user_id=? AND idempotency_key=?",
                 (r,n)->new Receipt(r.getString(1),decode(r.getString(2))),user,key).stream().findFirst();
+    }
+    public Optional<ReuseSource> reuseSource(long id, long user) {
+        return jdbc.query("SELECT seat_id,time_from,time_to FROM seat_reservation WHERE id=? AND user_id=?",
+                (row, index) -> new ReuseSource(row.getLong("seat_id"), Duration.between(
+                        row.getTimestamp("time_from").toInstant(), row.getTimestamp("time_to").toInstant())),
+                id, user).stream().findFirst();
     }
     public boolean matchesHistory(long id,long user,ReservationCommand q) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM seat_reservation WHERE id=? "
