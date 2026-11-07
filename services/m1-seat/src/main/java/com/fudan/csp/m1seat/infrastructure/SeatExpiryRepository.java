@@ -8,14 +8,14 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class SeatExpiryRepository {
-    public record Candidate(long id,long room) {}
+    public record Candidate(long id,long room,long user) {}
     private final JdbcTemplate jdbc;
     private final ReservationReminderRepository reminders;
     public SeatExpiryRepository(JdbcTemplate jdbc,ReservationReminderRepository reminders) {this.jdbc=jdbc; this.reminders=reminders;}
     public List<Candidate> candidates(Instant now,int minutes) {
-        return jdbc.query("SELECT id,room_id FROM seat_reservation WHERE status='RESERVED' "
+        return jdbc.query("SELECT id,room_id,user_id FROM seat_reservation WHERE status='RESERVED' "
                 +"AND (time_from<=? OR time_to<=?) ORDER BY time_from,id LIMIT 100",
-                (r,n)->new Candidate(r.getLong(1),r.getLong(2)),Timestamp.from(now.minusSeconds(minutes*60L)),Timestamp.from(now));
+                (r,n)->new Candidate(r.getLong(1),r.getLong(2),r.getLong(3)),Timestamp.from(now.minusSeconds(minutes*60L)),Timestamp.from(now));
     }
     public void expire(CheckinRepository.Booking b,Instant now) {
         jdbc.update("UPDATE seat_reservation SET status='VIOLATED',updated_at=? WHERE id=?",Timestamp.from(now),b.id());

@@ -12,13 +12,15 @@ class ReminderFixture extends RoomBlockFixture {
     final Map<String,String> states=new ConcurrentHashMap<>();
     final AtomicInteger posts=new AtomicInteger(),deletes=new AtomicInteger();
     volatile int notifyStatus=202,configStatus=200,before=15,grace=10,window=15;
+    volatile int violationLimit=3,banDays=7;
     volatile boolean loseAck=false,failDelete=false;
     volatile String notifyBearer,notifyCaller;
     ReminderFixture() {
         server.createContext("/api/d/identity/v1/configs/",e->{
             String key=e.getRequestURI().getPath().replace("/api/d/identity/v1/configs/","");
             int value=switch(key) {case "m1.booking.max-hours"->4; case "m1.remind.before-minutes"->before;
-                case "m1.remind.grace-minutes"->grace; default->window;};
+                case "m1.remind.grace-minutes"->grace; case "m1.violation.limit"->violationLimit;
+                case "m1.violation.ban-days"->banDays; default->window;};
             byte[] bytes=JSON.writeValueAsBytes(Map.of("key",key,"value",value,"version",1));
             e.getResponseHeaders().set("Content-Type","application/json"); e.sendResponseHeaders(configStatus,bytes.length);
             try(var out=e.getResponseBody()) {out.write(bytes);}
@@ -61,5 +63,6 @@ class ReminderFixture extends RoomBlockFixture {
         p.add("m1.checkin.scheduling-enabled",()->"false"); p.add("m1.reminder.scheduling-enabled",()->"false");
     }
     void resetReminder() {reset(); bodies.clear(); states.clear(); posts.set(0); deletes.set(0);
-        notifyStatus=202; configStatus=200; before=15; grace=10; window=15; loseAck=false; failDelete=false;}
+        notifyStatus=202; configStatus=200; before=15; grace=10; window=15; violationLimit=3; banDays=7;
+        loseAck=false; failDelete=false;}
 }

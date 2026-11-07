@@ -13,14 +13,17 @@ public class SeatExpiryWorker {
     private final SeatExpiryRepository expiry;
     private final CheckinRepository checkins;
     private final ReservationCreationRepository rooms;
+    private final SeatViolationRepository violations;
     private final BookingConfigClient config;
     private final Clock clock;
     private final String token;
     private final TransactionTemplate transactions;
     private final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(getClass());
     public SeatExpiryWorker(SeatExpiryRepository expiry,CheckinRepository checkins,ReservationCreationRepository rooms,
-            BookingConfigClient config,Clock clock,PlatformTransactionManager manager,@Value("${m1.checkin.config-token:}") String token) {
-        this.expiry=expiry; this.checkins=checkins; this.rooms=rooms; this.config=config; this.clock=clock; this.token=token;
+            SeatViolationRepository violations,BookingConfigClient config,Clock clock,PlatformTransactionManager manager,
+            @Value("${m1.checkin.config-token:}") String token) {
+        this.expiry=expiry; this.checkins=checkins; this.rooms=rooms; this.violations=violations;
+        this.config=config; this.clock=clock; this.token=token;
         transactions=new TransactionTemplate(manager); transactions.setTimeout(15);
         transactions.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -33,6 +36,7 @@ public class SeatExpiryWorker {
             if(Thread.currentThread().isInterrupted()) break;
             transactions.executeWithoutResult(s->{
                 // Same room lock as creation/release; row lock arbitrates against check-in.
+                violations.lockUser(candidate.user());
                 rooms.lockRoom(candidate.room());
                 var current=checkins.booking(candidate.id());
                 if(current.isEmpty() || !current.get().status().equals("RESERVED")) return;

@@ -102,6 +102,15 @@ class IdentityConfigHttpTest {
     }
 
     @Test
+    void req_m1_008_banDaysIsSeededReadableAndUpdatable() throws Exception {
+        String key="m1.violation.ban-days";
+        String student=login("demo.student","Demo#2026","cfg-ban-student");
+        read(key,student).andExpect(status().isOk()).andExpect(jsonPath("$.value",is(7)));
+        update(key,5,admin(),"cfg-ban-update").andExpect(status().isOk());
+        read(key,student).andExpect(status().isOk()).andExpect(jsonPath("$.value",is(5)));
+    }
+
+    @Test
     void req_d_005_unknownConfigKeyReturns404() throws Exception {
         read("m1.no.such.key", admin())
                 .andExpect(status().isNotFound())
