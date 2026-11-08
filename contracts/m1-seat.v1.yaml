@@ -870,8 +870,13 @@ paths:
       tags: [Statistics]
       operationId: getRoomStatistics
       summary: 管理端查询运营统计
-      description: REQ-M1-011；from/to 为 Asia/Shanghai 日期，左闭右开且to>from。利用率=有效预约与开放窗口交集的座位小时/开放座位小时；有效预约状态 RESERVED/CHECKED_IN/COMPLETED，排除
-        CANCELLED/VIOLATED。周转率=区间内开始的COMPLETED预约数/区间内至少开放一次的不同在用座位数。违约数按违约发生时间；高峰分布按本地小时聚合有效预约座位小时。零分母时rate=null，不返回NaN。未指定roomId返回授权范围所有教室。此处明确v1指标口径供评审。
+      description: |
+        REQ-M1-011。需签名 JWT 中的 STATISTICS_READ 专用权限，可查询全校。仅返回教室级汇总。
+        from/to 为 Asia/Shanghai 日期，左闭右开且 to>from。未指定 roomId 时返回 D-space 当前未注销教室，按 ID 升序。指定不存在或已注销教室返回 404。
+        使用查询时 D-space 的启用状态、座位清单及按日开放窗口。临时教室阻断不改动计划开放时数。
+        利用率是有效预约与开放窗口交集的座位小时 / 开放座位小时。仅计算当前启用的教室和座位，按座位合并重叠时段避免重复计时。有效预约状态为 RESERVED、CHECKED_IN、COMPLETED。
+        周转率是区间内开始的 COMPLETED 预约数 / 区间内至少开放一次的不同在用座位数。违约数按违约发生时间统计。两项事件数均按原记录教室归属，含已停用座位。
+        高峰分布把利用率分子按上海本地小时拆分，跨日同一小时相加，按小时升序省略零值。零分母时比率返回 null。D-space 不可用时返回 503。
       parameters:
         - name: from
           in: query
@@ -917,12 +922,14 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
         '500': {$ref: '#/components/responses/InternalError'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
         '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
         '500': [INTERNAL_ERROR]
         '503': [UPSTREAM_UNAVAILABLE]
 components:
