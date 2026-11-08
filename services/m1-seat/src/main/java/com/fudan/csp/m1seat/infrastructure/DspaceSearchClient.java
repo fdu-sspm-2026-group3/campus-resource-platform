@@ -15,7 +15,8 @@ import org.springframework.web.client.*;
 /** HTTP-only master-data access; incomplete responses fail closed. */
 @Component
 public class DspaceSearchClient {
-    public record Room(long id,long departmentId,String visibility,boolean active,Integer floor,int capacity,String name) {}
+    public record Room(long id,long departmentId,String visibility,boolean active,Integer floor,int capacity,String name,
+                       String location) {}
     public record Seat(long id,String number,PowerSocketType socket,boolean active) {}
     public record LocatedSeat(long roomId,Seat seat) {}
     private static final ZoneId ZONE=ZoneId.of("Asia/Shanghai");
@@ -50,7 +51,7 @@ public class DspaceSearchClient {
             String visibility=text(n,"visibility");
             if(!List.of("CAMPUS","DEPARTMENT").contains(visibility)) throw SearchFailure.upstream();
             return new Room(actual,positive(n,"departmentId"),visibility,bool(n,"active"),floor,
-                    Math.toIntExact(positive(n,"capacity")),text(n,"name"));
+                    Math.toIntExact(positive(n,"capacity")),text(n,"name"),n.hasNonNull("location")?text(n,"location"):null);
         } catch(IllegalArgumentException|ArithmeticException e) { throw SearchFailure.upstream(); }
     }
     public LocatedSeat seat(long id,Jwt token,String trace) {
