@@ -39,7 +39,10 @@ paths:
       tags: [Search]
       operationId: listVisibleStudyRooms
       summary: 查询当前学生可见自习室
-      description: REQ-M1-001；只返回校级及本人院系的在用自习室。可用座位数按查询时段复用唯一判定器计算。
+      description: |
+        REQ-M1-001。通过 JWT 中的院系识别本人，仅返回校级及本人院系的在用自习室，按教室 ID 升序。
+        from/to 必须构成有效半开区间。开放时间取查询覆盖日期的规则，座位数按整个查询区间使用统一可预约判定。
+        没有可用座位时仍返回该可见教室，计数为 0。缺少有效院系返回 403。
       parameters:
         - {$ref: '#/components/parameters/From'}
         - {$ref: '#/components/parameters/To'}
@@ -67,11 +70,13 @@ paths:
                   availableSeatCount: 1
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '503': {$ref: '#/components/responses/Unavailable'}
         '500': {$ref: '#/components/responses/InternalError'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
         '500': [INTERNAL_ERROR]
         '503': [UPSTREAM_UNAVAILABLE]
   /rooms/{roomId}/available-seats:
