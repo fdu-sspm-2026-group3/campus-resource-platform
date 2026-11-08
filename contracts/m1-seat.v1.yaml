@@ -207,7 +207,9 @@ paths:
       tags: [Reservations]
       operationId: listSeatReservations
       summary: 分页查询自己的历史预约
-      description: REQ-M1-009；userId 缺省本人，禁止查他人。可选 from/to 成对提供，按区间重叠筛选；按 timeFrom、reservationId 倒序。
+      description: REQ-M1-009；需 SEAT_BOOK。userId 缺省本人，指定他人返回403。
+        返回本人预约的当前状态及 checkedInAt。可选 from/to 必须成对提供且 from 早于 to，
+        按左闭右开区间重叠筛选；按 timeFrom、reservationId 倒序。展示字段与详情使用同一快照规则。
       parameters:
         - {$ref: '#/components/parameters/UserId'}
         - {$ref: '#/components/parameters/OptionalFrom'}
@@ -254,17 +256,22 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
         '403': [FORBIDDEN_MISSING_PERMISSION]
         '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
   /reservations/{id}:
     get:
       tags: [Reservations]
       operationId: getSeatReservation
       summary: 查询自己的预约详情
-      description: REQ-M1-009；仅预约本人可访问。
+      description: REQ-M1-009；需 SEAT_BOOK。不存在或属于他人的预约均返回404。
+        状态和 checkedInAt 取当前记录。教室名、座位编号、插座类型及创建时的签到截止优先使用保存的预约快照。
+        遗留记录没有快照时，从 D-space 补齐真实展示字段，并按当前签到窗口估算截止；
+        无法取得所需数据时返回503。签到操作仍按实时窗口及预约结束时间校验。
       parameters:
         - {$ref: '#/components/parameters/ReservationId'}
       responses:
@@ -296,12 +303,14 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
         '403': [FORBIDDEN_MISSING_PERMISSION]
         '404': [RESOURCE_NOT_FOUND]
         '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
   /reservations/{id}:cancel:
     post:
       tags: [Reservations]
@@ -355,7 +364,10 @@ paths:
       tags: [Reservations]
       operationId: reuseSeatReservation
       summary: 按历史座位与时长再次预约
-      description: REQ-M1-009；历史记录必须属于本人；指定新起点，沿用原座位与时长，复用创建预约全部校验，冲突明确返回原因。
+      description: REQ-M1-009；需 SEAT_BOOK。来源预约不存在或属于他人均返回404。
+        由服务端从本人预约推导座位与原时长，客户端只指定来源预约ID和新起点。
+        共用创建预约的时长、封禁、开放时段、阻断、座位冲突及提醒逻辑，失败返回具体原因。
+        与普通创建共享该用户的幂等键空间；相同来源和新起点的成功重放返回首次响应，不重复创建预约或提醒。
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:

@@ -48,8 +48,5 @@ m3-ticket  POST  /tickets/{id}/rating            # GAP-025 工单评价未实现
 
 # ---- M1：G1-10契约先行，HTTP实现按后续块交付（GAP-033） ----
 m1-seat  GET   /rooms  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  GET   /reservations  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  GET   /reservations/{id}  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  POST  /reservations:reuse  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /room-blocks  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
 m1-seat  GET   /statistics/rooms  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
