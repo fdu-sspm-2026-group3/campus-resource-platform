@@ -1,15 +1,15 @@
 package com.fudan.csp.m3ticket.api;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fudan.csp.m3ticket.application.DispatchTicketService;
 import com.fudan.csp.m3ticket.application.ReportTicketService;
-import com.fudan.csp.m3ticket.domain.InvalidArgumentException;
+import com.fudan.csp.m3ticket.domain.ticket.DispatchCommand;
 import com.fudan.csp.m3ticket.domain.ticket.ReportTicketCommand;
 import jakarta.validation.Valid;
-import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -19,19 +19,26 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * M3 工单接口（基础路径 {@code /api/m3/v1}，见契约 {@code servers}）。
+ *
+ * <p>所有写接口都要求有效 JWT + {@code Idempotency-Key}（契约 §3 / R-12）。
+ * 操作人一律取自令牌主体，不接受请求体传入 —— 否则任何登录用户都能以他人名义操作。</p>
+ *
+ * <p>契约给这些接口标注了 {@code x-required-permission}（{@code TICKET_REPORT} /
+ * {@code TICKET_DISPATCH} 等）。本服务目前只做认证、不做授权判定：权限码需先在
+ * d-identity 登记，否则联调时所有请求都会被判 403。授权接入在权限码发布后统一开启。</p>
  */
 @RestController
 @RequestMapping("/api/m3/v1")
 public class TicketController {
 
-    private static final int KEY_MIN_LENGTH = 8;
-    private static final int KEY_MAX_LENGTH = 128;
-
-    private final ReportTicketService service;
+    private final ReportTicketService reportService;
+    private final DispatchTicketService dispatchService;
     private final ObjectMapper json;
 
-    public TicketController(ReportTicketService service, ObjectMapper json) {
-        this.service = service;
+    public TicketController(ReportTicketService reportService, DispatchTicketService dispatchService,
+            ObjectMapper json) {
+        this.reportService = reportService;
+        this.dispatchService = dispatchService;
         this.json = json;
     }
 
@@ -48,42 +55,40 @@ public class TicketController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @AuthenticationPrincipal Jwt jwt) {
 
-        requireValidKey(idempotencyKey);
+        ApiGuards.requireValidKey(idempotencyKey);
         ReportTicketCommand command = new ReportTicketCommand(
-                currentUserId(jwt),
+                ApiGuards.currentUserId(jwt),
                 request.roomId(),
                 request.seatId(),
                 request.category(),
                 request.description(),
                 request.images(),
                 request.contactPhone());
-        return TicketCreatedResponse.from(
-                service.report(command, idempotencyKey, serialize(request)));
+        return TicketCreatedResponse.from(reportService.report(
+                command, idempotencyKey, ApiGuards.serialize(json, request)));
     }
 
-    private static void requireValidKey(String idempotencyKey) {
-        if (idempotencyKey.length() < KEY_MIN_LENGTH || idempotencyKey.length() > KEY_MAX_LENGTH) {
-            throw new InvalidArgumentException(
-                    "Idempotency-Key 长度必须在 " + KEY_MIN_LENGTH + "~" + KEY_MAX_LENGTH + " 之间",
-                    Map.of("length", idempotencyKey.length()));
-        }
-    }
+    /**
+     * 派单 / 改派（REQ-M3-002）。
+     *
+     * <p>路径里的冒号是契约的写法（{@code /tickets/{id}:dispatch}），
+     * 用来在一张工单上表达多种动作，而不是把它们塞进请求体由服务端猜测。</p>
+     */
+    @PostMapping("/tickets/{id}:dispatch")
+    public TicketStateChangeResponse dispatch(
+            @PathVariable("id") long ticketId,
+            @Valid @RequestBody DispatchTicketRequest request,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @AuthenticationPrincipal Jwt jwt) {
 
-    private static long currentUserId(Jwt jwt) {
-        String subject = jwt == null ? null : jwt.getSubject();
-        try {
-            return Long.parseLong(subject);
-        } catch (RuntimeException e) {
-            // 签名有效但主体不是用户 ID：既不能当匿名放行，也不能落到 500
-            throw new InvalidArgumentException("令牌主体不是合法的用户 ID");
-        }
-    }
-
-    private String serialize(ReportTicketRequest request) {
-        try {
-            return json.writeValueAsString(request);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("无法序列化请求体用于幂等指纹", e);
-        }
+        ApiGuards.requireValidKey(idempotencyKey);
+        DispatchCommand command = new DispatchCommand(
+                ticketId,
+                request.assigneeId(),
+                request.note(),
+                request.reassignRequested(),
+                ApiGuards.currentUserId(jwt));
+        return TicketStateChangeResponse.from(dispatchService.dispatch(
+                command, idempotencyKey, ApiGuards.serialize(json, request)));
     }
 }
