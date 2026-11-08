@@ -79,7 +79,9 @@ async function confirm() {
     const result = await run<Booking>('/reservations:reuse', { reservationId: id, timeFrom })
     if (!result) return
     success.value = '再次预约成功：' + result.roomName + ' ' + result.seatNo
+    action.value = null
     await load(0)
+    return
   }
   action.value = null
 }
