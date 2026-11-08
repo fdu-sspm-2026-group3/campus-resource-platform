@@ -1,0 +1,87 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import {
+  errorMessage, formatRange, formatTime, localDay, readSeat, startAt, useSeatWrite,
+  type Booking, type BookingPage,
+} from '@/student/seat/seatApi'
+
+const route = useRoute()
+const choices = ref<Booking[]>([])
+const reservationId = ref<number | null>(null)
+const code = ref('')
+const loading = ref(false)
+const error = ref('')
+const signedAt = ref('')
+const { pending: saving, error: writeError, run } = useSeatWrite()
+
+async function load() {
+  if (loading.value) return
+  loading.value = true
+  error.value = ''
+  try {
+    const today = startAt(localDay(), 0)
+    const end = new Date(today.getTime() + 24 * 3600_000)
+    const params = new URLSearchParams({ from: today.toISOString(), to: end.toISOString(), size: '100' })
+    const result = await readSeat<BookingPage>('/reservations?' + params)
+    const options = result.items.filter(booking => booking.status === 'RESERVED')
+    const value = route.query.reservationId
+    const id = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : null
+    if (id !== null && Number.isSafeInteger(id) && !options.some(booking => booking.reservationId === id)) {
+      const detail = await readSeat<Booking>('/reservations/' + id)
+      if (detail.status === 'RESERVED') options.unshift(detail)
+    }
+    choices.value = options
+    reservationId.value = options.find(booking => booking.reservationId === id)?.reservationId
+      ?? options[0]?.reservationId ?? null
+  } catch (failure) {
+    error.value = errorMessage(failure)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function checkin() {
+  if (reservationId.value === null) return
+  const id = reservationId.value
+  const result = await run<{ checkedInAt: string }>('/checkins', {
+    reservationId: id, code: code.value.trim().toLowerCase(),
+  })
+  if (!result) return
+  signedAt.value = result.checkedInAt
+  code.value = ''
+  choices.value = choices.value.filter(booking => booking.reservationId !== id)
+  reservationId.value = choices.value[0]?.reservationId ?? null
+}
+
+onMounted(() => { void load() })
+</script>
+
+<template>
+  <section class="m1-panel">
+    <h2>预约签到</h2>
+    <p class="m1-muted">到达教室后，输入屏幕上的 12 位签到码。</p>
+    <p v-if="loading" class="m1-muted" role="status">正在读取待签到预约…</p>
+    <p v-if="error" class="m1-error" role="alert">{{ error }}</p>
+    <button v-if="error && !loading" class="m1-button m1-secondary" type="button" @click="load">重新加载</button>
+    <p v-if="signedAt" class="m1-success" role="status">签到成功：{{ formatTime(signedAt) }}</p>
+    <p v-if="!loading && !error && !choices.length">当前没有待签到的预约。</p>
+    <form v-if="choices.length" class="m1-form" @submit.prevent="checkin">
+      <fieldset :disabled="saving">
+        <label>待签到预约
+          <select v-model="reservationId">
+            <option v-for="booking in choices" :key="booking.reservationId" :value="booking.reservationId">
+              {{ booking.roomName }} {{ booking.seatNo }} · {{ formatRange(booking.timeFrom, booking.timeTo) }}
+            </option>
+          </select>
+        </label>
+        <label>签到码
+          <input v-model="code" name="checkinCode" autocomplete="off" autocapitalize="none"
+            spellcheck="false" maxlength="12" pattern="[0-9a-fA-F]{12}" required />
+        </label>
+        <button class="m1-button" type="submit">确认签到</button>
+      </fieldset>
+      <p v-if="writeError" class="m1-error" role="alert">{{ writeError }}</p>
+    </form>
+  </section>
+</template>
