@@ -199,6 +199,144 @@ class DispatchTicketHttpTest {
                 .isEqualTo(3041L);
     }
 
+    // ---------------------------------------------------------------- 状态约束
+
+    @Test
+    void req_m3_002_dispatchTwiceIsRejected() throws Exception {
+        long ticketId = reportTicket();
+        dispatch(ticketId, "dispatch-1", HTTP.token("12"), dispatchBody(3041L))
+                .andExpect(status().isOk());
+
+        dispatch(ticketId, "dispatch-2", HTTP.token("12"), dispatchBody(3050L))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ILLEGAL_STATE_TRANSITION"))
+                .andExpect(jsonPath("$.details.currentStatus").value("DISPATCHED"))
+                .andExpect(jsonPath("$.details.attemptedAction").value("DISPATCH"))
+                .andExpect(jsonPath("$.details.allowedFrom[0]").value("REPORTED"));
+
+        assertThat(jdbc.queryForObject("SELECT assignee_id FROM tickets WHERE id = ?", Long.class, ticketId))
+                .as("非法流转不得改动处理人")
+                .isEqualTo(3041L);
+        assertThat(dispatchLogs(ticketId)).as("非法流转不得写流转日志").hasSize(1);
+    }
+
+    @Test
+    void req_m3_002_reassignOnReportedIsRejected() throws Exception {
+        long ticketId = reportTicket();
+
+        dispatch(ticketId, "reassign-1", HTTP.token("12"), reassignBody(3050L))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ILLEGAL_STATE_TRANSITION"))
+                .andExpect(jsonPath("$.details.currentStatus").value("REPORTED"))
+                .andExpect(jsonPath("$.details.attemptedAction").value("REASSIGN"))
+                .andExpect(jsonPath("$.details.allowedFrom[0]").value("DISPATCHED"));
+
+        Map<String, Object> ticket = jdbc.queryForMap(
+                "SELECT status, assignee_id FROM tickets WHERE id = ?", ticketId);
+        assertThat(ticket.get("status")).isEqualTo("REPORTED");
+        assertThat(ticket.get("assignee_id")).isNull();
+        assertThat(dispatchLogs(ticketId)).isEmpty();
+    }
+
+    @ParameterizedTest(name = "[{index}] {0} 状态派单应 409")
+    @MethodSource("nonDispatchableStatuses")
+    void req_m3_002_dispatchRejectedFromNonReportedStates(String status) throws Exception {
+        long ticketId = seedTicket(status);
+
+        dispatch(ticketId, "dispatch-1", HTTP.token("12"), dispatchBody(3041L))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ILLEGAL_STATE_TRANSITION"))
+                .andExpect(jsonPath("$.details.currentStatus").value(status))
+                .andExpect(jsonPath("$.details.allowedFrom[0]").value("REPORTED"));
+
+        assertThat(jdbc.queryForObject("SELECT status FROM tickets WHERE id = ?", String.class, ticketId))
+                .as("拒绝后状态保持不变")
+                .isEqualTo(status);
+        assertThat(dispatchLogs(ticketId)).isEmpty();
+    }
+
+    static Stream<Arguments> nonDispatchableStatuses() {
+        return Stream.of("IN_REPAIR", "COMPLETED", "ACCEPTED", "CANCELLED").map(Arguments::of);
+    }
+
+    @Test
+    void req_m3_002_dispatchMissingTicketReturnsNotFound() throws Exception {
+        dispatch(999_999L, "dispatch-1", HTTP.token("12"), dispatchBody(3041L))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
+
+    // ------------------------------------------------------------------ 输入校验
+
+    @Test
+    void req_m3_002_dispatchRequiresToken() throws Exception {
+        long ticketId = reportTicket();
+        mvc.perform(post(DISPATCH_URL, ticketId)
+                        .header("Idempotency-Key", "dispatch-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(dispatchBody(3041L))))
+                .andExpect(status().isUnauthorized());
+
+        assertThat(jdbc.queryForObject("SELECT status FROM tickets WHERE id = ?", String.class, ticketId))
+                .isEqualTo("REPORTED");
+    }
+
+    @Test
+    void req_m3_002_dispatchRequiresIdempotencyKey() throws Exception {
+        long ticketId = reportTicket();
+        mvc.perform(post(DISPATCH_URL, ticketId)
+                        .header("Authorization", "Bearer " + HTTP.token("12"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(dispatchBody(3041L))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.details.header").value("Idempotency-Key"));
+    }
+
+    @Test
+    void req_m3_002_dispatchRejectsUnknownField() throws Exception {
+        long ticketId = reportTicket();
+        Map<String, Object> body = dispatchBody(3041L);
+        body.put("assigneeName", "张师傅");
+
+        dispatch(ticketId, "dispatch-1", HTTP.token("12"), body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+    }
+
+    @Test
+    void req_m3_002_dispatchRejectsNonPositiveAssignee() throws Exception {
+        long ticketId = reportTicket();
+        dispatch(ticketId, "dispatch-1", HTTP.token("12"), dispatchBody(0L))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.details.fieldErrors.assigneeId").exists());
+    }
+
+    @Test
+    void req_m3_002_dispatchRejectsUnparsableTicketId() throws Exception {
+        // 契约的路径参数是 int64；非数字不能落到 500，也不能被当成"工单不存在"
+        mvc.perform(post("/api/m3/v1/tickets/abc:dispatch")
+                        .header("Authorization", "Bearer " + HTTP.token("12"))
+                        .header("Idempotency-Key", "dispatch-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(dispatchBody(3041L))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+    }
+
+    @Test
+    void req_m3_002_dispatchRejectsOverlongNote() throws Exception {
+        long ticketId = reportTicket();
+        Map<String, Object> body = dispatchBody(3041L);
+        body.put("note", "备".repeat(501));
+
+        dispatch(ticketId, "dispatch-1", HTTP.token("12"), body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"))
+                .andExpect(jsonPath("$.details.fieldErrors.note").exists());
+    }
+
     // -------------------------------------------------------------------- 夹具
 
     /** 走真实上报接口建单，保证派单测试面对的是契约允许的初始状态。 */
