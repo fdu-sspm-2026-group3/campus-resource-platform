@@ -16,7 +16,6 @@
 
 # ---- D-identity：契约先行阶段，HTTP 实现待完成（GAP-032）---------------------
 d-identity  GET   /me                         # GAP-032 当前用户查询未实现
-d-identity  POST  /authorize                  # GAP-032 动态权限查询未实现
 d-identity  POST  /audit-events               # GAP-032 审计上报未实现
 d-identity  GET   /audit-events               # GAP-032 审计查询未实现
 
