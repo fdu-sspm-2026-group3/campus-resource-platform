@@ -74,7 +74,13 @@ jobs:
         run: mvn -B -ntp verify
 
       - name: 上传测试报告
+        id: test-reports
         if: always()
+        # ★ 归档失败不应让流水线红。最常见原因是 Actions 存储配额耗尽，
+        #   与本次改动是否正确无关（2026-11-08 实测：全部测试通过，
+        #   仅因配额爆表导致 build 作业失败）。测试结论由上面的
+        #   `mvn verify` 步骤判定，报告只是附件。
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
@@ -82,13 +88,31 @@ jobs:
             **/target/surefire-reports/**
             **/target/failsafe-reports/**
           if-no-files-found: ignore
+          # ★ 必须设 retention-days：不设时按仓库默认保留 90 天，
+          #   且 overwrite 默认 false 意味着每次运行都新建一个 artifact，
+          #   几十次提交后就会撑爆免费额度（私有仓库 500 MB），
+          #   表现为 `Artifact storage quota has been hit`。
+          retention-days: 3
 
-      - name: 上传构建产物（供部署作业使用）
-        uses: actions/upload-artifact@v4
-        with:
-          name: service-jars
-          path: services/*/target/*.jar
-          if-no-files-found: error
+      - name: 记录报告归档失败
+        if: ${{ always() && steps.test-reports.outcome == 'failure' }}
+        run: |
+          echo "::warning::测试报告未归档，请检查 Actions 存储配额而不必怀疑测试结果。"
+          echo '测试报告未能作为附件归档。测试结论见「构建 + 单元测试 + 集成测试」步骤日志。' >> "$GITHUB_STEP_SUMMARY"
+
+      # ==========================================================================
+      # ★ 这里刻意**不上传构建产物**（原 `service-jars`，每次约 306 MB）
+      #
+      #   ① 没有任何作业下载它：全仓库无 download-artifact 调用；
+      #   ② 部署作业也不需要它：deploy-test / deploy-prod 走 `make up` →
+      #      docker compose `build:` → infra/docker/service.Dockerfile 的
+      #      build 阶段自己执行 `mvn -DskipTests package`；
+      #   ③ 6 个 fat jar 合计约 306 MB，上传一次就吃掉免费额度的 60%
+      #      （私有仓库 500 MB），十几次运行必然配额爆表。
+      #
+      #   若将来部署改为「下载预构建产物」而不是就地构建，再按需加回
+      #   download-artifact + 带 retention-days 的上传步骤。
+      # ==========================================================================
 
   # ============================================================================
   # 契约检查（R-08 / R-11：契约先行 + 破坏性变更必须升版本）
@@ -279,8 +303,12 @@ jobs:
         run: mvn -B -ntp org.pitest:pitest-maven:mutationCoverage
       - name: 上传变异测试报告
         if: always()
+        # 变异测试本身已是非阻塞作业；报告归档失败（如配额耗尽）不应让它变红
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: pit-reports
           path: '**/target/pit-reports/**'
           if-no-files-found: ignore
+          # 与 test-reports 同理：不设保留期会长期占用 Actions 存储额度
+          retention-days: 3
