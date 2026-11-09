@@ -14,6 +14,27 @@
 
 登录 / me / JWKS / authorize / audit-events / configs
 
+## 动态权限查询（REQ-D-003）
+
+`POST /api/d/identity/v1/authorize` 供业务模块判断当前用户是否拥有某项权限。
+以 M2 提交教室申请为例：将已登录申请人的原始凭证放在
+`Authorization: Bearer <accessToken>`，`Content-Type` 用 `application/json`，
+`subjectId` 使用凭证里的用户 ID（`sub`，在请求体中写为整数）。例如：
+
+```json
+{"subjectId": 1024, "permission": "ROOM_BOOKING_SUBMIT", "resource": {"roomId": 7}}
+```
+
+有权限和没有权限均返回 HTTP 200；调用方根据响应中的 `allowed` 决定是否继续。
+`reason` 是判定说明，`matchedRoles` 列出该用户当前的有效角色。
+接口每次从身份数据库读取当前权限，撤销授权后无须重新登录即可看到拒绝结果。
+
+- 400：请求体错误；401：缺少或使用无效登录凭证；403：尝试查询其他用户。
+- `X-Caller-Service` 只是调用方标记，不能证明身份或放行跨用户查询。
+- `resource` 是可选上下文，本接口只查权限码；业务服务仍须检查指定教室、审批节点等资源条件。
+  审批人枚举、跨用户授权与专用服务身份留待规则确认。
+- 只读查询，无须 `Idempotency-Key`。调用失败时，业务模块不可将失败当作允许。
+
 ## 本地运行
 
 ```bash
