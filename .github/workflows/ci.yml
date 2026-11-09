@@ -92,7 +92,7 @@ jobs:
           #   且 overwrite 默认 false 意味着每次运行都新建一个 artifact，
           #   几十次提交后就会撑爆免费额度（私有仓库 500 MB），
           #   表现为 `Artifact storage quota has been hit`。
-          retention-days: 7
+          retention-days: 3
 
       - name: 记录报告归档失败
         if: ${{ always() && steps.test-reports.outcome == 'failure' }}
@@ -311,4 +311,4 @@ jobs:
           path: '**/target/pit-reports/**'
           if-no-files-found: ignore
           # 与 test-reports 同理：不设保留期会长期占用 Actions 存储额度
-          retention-days: 7
+          retention-days: 3
