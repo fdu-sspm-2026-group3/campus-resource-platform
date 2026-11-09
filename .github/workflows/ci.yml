@@ -35,6 +35,8 @@ permissions:
 env:
   JAVA_VERSION: '17'
   NODE_VERSION: '20'
+  # PR 与 main 用于验证。develop 和发布标签保留部署所需的完整归档。
+  ARCHIVE_DEPLOY_ARTIFACTS: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) }}
 
 jobs:
   # ============================================================================
@@ -74,7 +76,9 @@ jobs:
         run: mvn -B -ntp verify
 
       - name: 上传测试报告
+        id: test-reports
         if: always()
+        continue-on-error: ${{ env.ARCHIVE_DEPLOY_ARTIFACTS != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
@@ -83,7 +87,14 @@ jobs:
             **/target/failsafe-reports/**
           if-no-files-found: ignore
 
+      - name: 记录报告归档失败
+        if: ${{ always() && steps.test-reports.outcome == 'failure' }}
+        run: |
+          echo "::warning::测试报告未归档。测试结果仍由 Maven 步骤判定，可在本次运行日志查看。"
+          echo '测试报告未能作为附件归档。请查看「构建 + 单元测试 + 集成测试」步骤中的测试结果。' >> "$GITHUB_STEP_SUMMARY"
+
       - name: 上传构建产物（供部署作业使用）
+        if: ${{ env.ARCHIVE_DEPLOY_ARTIFACTS == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: service-jars
