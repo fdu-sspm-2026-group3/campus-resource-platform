@@ -1,0 +1,155 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import {
+  errorMessage, formatRange, formatTime, futureStart, hours, localDay, readSeat, statusLabels, useSeatWrite,
+  type Booking, type BookingPage,
+} from '@/student/seat/seatApi'
+
+const size = 20
+const page = ref(0)
+const total = ref(0)
+const items = ref<Booking[]>([])
+const detail = ref<Booking | null>(null)
+const action = ref<{ type: 'cancel' | 'reuse'; booking: Booking } | null>(null)
+const date = ref('')
+const hour = ref(8)
+const loading = ref(false)
+const loadingDetail = ref(false)
+const error = ref('')
+const success = ref('')
+const { pending: saving, error: writeError, run } = useSeatWrite()
+const lastPage = computed(() => Math.max(0, Math.ceil(total.value / size) - 1))
+
+async function load(index: number) {
+  if (loading.value) return
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await readSeat<BookingPage>('/reservations?page=' + index + '&size=' + size)
+    items.value = result.items
+    total.value = result.total
+    page.value = result.page
+  } catch (failure) {
+    error.value = errorMessage(failure)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function showDetail(booking: Booking) {
+  loadingDetail.value = true
+  detail.value = null
+  error.value = ''
+  try {
+    detail.value = await readSeat<Booking>('/reservations/' + booking.reservationId)
+  } catch (failure) {
+    error.value = errorMessage(failure)
+  } finally {
+    loadingDetail.value = false
+  }
+}
+
+function select(type: 'cancel' | 'reuse', booking: Booking) {
+  action.value = { type, booking }
+  date.value = localDay(new Date(Math.max(Date.now(), Date.parse(booking.timeTo)) + 24 * 3600_000))
+  hour.value = 8
+  writeError.value = ''
+  success.value = ''
+}
+
+async function confirm() {
+  const selected = action.value
+  if (!selected) return
+  const id = selected.booking.reservationId
+  if (selected.type === 'cancel') {
+    const result = await run<Booking>('/reservations/' + id + ':cancel')
+    if (!result) return
+    const update = (item: Booking) => item.reservationId === id ? { ...item, status: result.status } : item
+    items.value = items.value.map(update)
+    if (detail.value) detail.value = update(detail.value)
+    success.value = '预约已取消。'
+  } else {
+    let timeFrom: string
+    try {
+      timeFrom = futureStart(date.value, hour.value).toISOString()
+    } catch (failure) {
+      writeError.value = failure instanceof Error ? failure.message : '请选择有效时段。'
+      return
+    }
+    const result = await run<Booking>('/reservations:reuse', { reservationId: id, timeFrom })
+    if (!result) return
+    success.value = '再次预约成功：' + result.roomName + ' ' + result.seatNo
+    action.value = null
+    await load(0)
+    return
+  }
+  action.value = null
+}
+
+onMounted(() => { void load(0) })
+</script>
+
+<template>
+  <section class="m1-panel">
+    <h2>我的预约</h2>
+    <p v-if="success" class="m1-success" role="status">{{ success }}</p>
+    <p v-if="error" class="m1-error" role="alert">{{ error }}</p>
+    <p v-if="loading" class="m1-muted" role="status">正在读取预约…</p>
+    <button v-if="error && !loading" class="m1-button m1-secondary" type="button" @click="load(page)">重新加载</button>
+    <p v-if="!loading && !error && !items.length">暂无预约记录。</p>
+    <ul v-if="items.length" class="m1-list">
+      <li v-for="booking in items" :key="booking.reservationId">
+        <h3>{{ booking.roomName }} · {{ booking.seatNo }}</h3>
+        <p>{{ formatRange(booking.timeFrom, booking.timeTo) }} · {{ statusLabels[booking.status] }}</p>
+        <div class="m1-actions">
+          <button class="m1-button m1-secondary" type="button" :disabled="loadingDetail || saving"
+            @click="showDetail(booking)">查看详情</button>
+          <RouterLink v-if="booking.status === 'RESERVED'"
+            :to="{ path: '/student/checkin', query: { reservationId: booking.reservationId } }">去签到</RouterLink>
+          <button v-if="booking.status === 'RESERVED' || booking.status === 'CHECKED_IN'"
+            class="m1-button m1-secondary" type="button" :disabled="saving" @click="select('cancel', booking)">取消预约</button>
+        </div>
+      </li>
+    </ul>
+    <div v-if="lastPage" class="m1-actions">
+      <button class="m1-button m1-secondary" type="button" :disabled="loading || saving || page === 0"
+        @click="load(page - 1)">上一页</button>
+      <span>第 {{ page + 1 }} / {{ lastPage + 1 }} 页</span>
+      <button class="m1-button m1-secondary" type="button" :disabled="loading || saving || page >= lastPage"
+        @click="load(page + 1)">下一页</button>
+    </div>
+  </section>
+
+  <section v-if="detail" class="m1-panel">
+    <h2>预约详情</h2>
+    <p>{{ detail.roomName }} · {{ detail.seatNo }} · {{ statusLabels[detail.status] }}</p>
+    <p>{{ formatRange(detail.timeFrom, detail.timeTo) }}</p>
+    <p v-if="detail.checkedInAt">签到时间 {{ formatTime(detail.checkedInAt) }}</p>
+    <button class="m1-button" type="button" :disabled="saving" @click="select('reuse', detail)">再次预约</button>
+  </section>
+
+  <section v-if="action" class="m1-panel">
+    <h2>{{ action.type === 'cancel' ? '取消这笔预约？' : '选择新的开始时间' }}</h2>
+    <p>{{ action.booking.roomName }} · {{ action.booking.seatNo }}</p>
+    <form class="m1-form" @submit.prevent="confirm">
+      <fieldset :disabled="saving">
+        <template v-if="action.type === 'reuse'">
+          <p class="m1-muted">沿用原座位和时长，开始时间以北京时间为准。</p>
+          <div class="m1-fields">
+            <label>新预约日期<input v-model="date" type="date" :min="localDay()" required /></label>
+            <label>新开始时间
+              <select v-model="hour">
+                <option v-for="value in hours" :key="value" :value="value">{{ String(value).padStart(2, '0') }}:00</option>
+              </select>
+            </label>
+          </div>
+        </template>
+        <div class="m1-actions">
+          <button class="m1-button" type="submit">{{ action.type === 'cancel' ? '确认取消' : '确认再次预约' }}</button>
+          <button class="m1-button m1-secondary" type="button" @click="action = null">返回</button>
+        </div>
+      </fieldset>
+      <p v-if="writeError" class="m1-error" role="alert">{{ writeError }}</p>
+    </form>
+  </section>
+</template>
