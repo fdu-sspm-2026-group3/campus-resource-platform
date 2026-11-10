@@ -104,6 +104,9 @@ paths:
         - `scheduledAt` 省略或早于当前时间 → 立即发送（`status=SENT` 或 `FAILED`）
         - `scheduledAt` 在未来 → 落库为 `SCHEDULED`，由调度器到期投递
         - 同一 `bizKey` 重复提交只发送一次（REQ-D-012）
+        - `templateCode` 对应的模板已停用（`enabled=false`）→ `409 TEMPLATE_DISABLED`，
+          **不落库、不发送**；停用只拦截新消息，已受理的 `SCHEDULED` 消息仍按原定时刻投递，
+          已渲染的正文不因模板后续修改而改变
 
         关联需求：REQ-D-012、REQ-D-013、REQ-D-014、REQ-D-015、REQ-D-017。
       operationId: createMessage
@@ -200,7 +203,10 @@ paths:
                 $ref: '#/components/schemas/Error'
 
         '409':
-          description: 幂等键复用于不同请求体 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`
+          description: |
+            幂等键复用于不同请求体 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`；
+            或模板已停用 `TEMPLATE_DISABLED`（该模板被管理端置为 `enabled=false`，
+            新消息不落库、不发送）。
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
             X-Service-Version: { $ref: '#/components/headers/ServiceVersion' }
@@ -706,6 +712,13 @@ components:
           type: array
           items:
             type: string
+        enabled:
+          type: boolean
+          description: |
+            可选，省略时保持原值。置 false 表示停用该模板：
+            `GET /templates` 仍可查到（支持 `enabled` 过滤），
+            但发送侧按模板码取用时的行为见 `PUT` 操作说明。
+            停用是状态变更而非删除，历史消息的 `templateCode` 仍可追溯。
 
     # --------------------------------------------------------------------------
     # 响应
@@ -838,5 +851,6 @@ components:
         - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
         - TEMPLATE_NOT_FOUND
         - TEMPLATE_VARIABLE_MISSING
+        - TEMPLATE_DISABLED
         - CHANNEL_UNAVAILABLE
         - INTERNAL_ERROR
