@@ -126,6 +126,12 @@ release按用户确认的方式重新读取当前在用座位；读取失败返�
 状态、日志、响应快照和审计待发项原子提交。同键同体仅alreadyApplied变true，不重新读外部数据或重复写入；同键异体409。
 迟到的block重试返回首次动作快照，即使其中status仍为ACTIVE，也不会重新激活已释放的记录；它不是当前状态查询。
 
+`GET /api/m1/v1/room-blocks?roomId=<id>&status=ACTIVE&page=0&size=20` 查询当前保存的教室阻断记录。
+持有 `SEAT_STATE_HISTORY_READ` 的管理或验收账号可查询任意教室；已绑定的 M2/M3 JWT 必须携带匹配的
+`X-Caller-Service`，并且只返回各自来源的记录和计数。记录按创建时间、阻断 ID 倒序。
+可选状态为 `ACTIVE`（尚未释放）和 `RELEASED`，缺省返回两种状态。限时记录是否影响预约仍由起止时间决定。
+列表仅读取 M1 数据库，分页数据和总数来自同一快照，D-space 不可用时仍可查询已保存的记录。
+
 审计HTTP在业务提交后执行，1秒连接/3秒读取、最多重试2次；失败保留PENDING，恢复后以原eventId去重重试。
 队列通过SKIP LOCKED支持多实例，不持业务房间锁；未配置审计凭证时事件保持待发，不能视为已审计。
 非UUID追踪头保留在审计after.traceId，requestId使用它确定性映射的UUID；合法UUID原样保留。

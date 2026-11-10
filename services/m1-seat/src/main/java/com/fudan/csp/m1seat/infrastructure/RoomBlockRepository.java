@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.*;
 import com.fudan.csp.m1seat.api.SearchFailure;
 import com.fudan.csp.m1seat.domain.RoomBlockCommands.*;
+import com.fudan.csp.m1seat.domain.RoomBlockList;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.sql.Timestamp;
@@ -40,6 +41,44 @@ public class RoomBlockRepository {
                 (r,n)->new Stored(r.getLong(1),r.getLong(2),Source.valueOf(r.getString(3)),r.getString(4),
                         instant(r.getTimestamp(5)),instant(r.getTimestamp(6)),r.getString(7)),source.name(),ref).stream().findFirst();
     }
+
+    public RoomBlockList list(long roomId, Source source, RoomBlockList.Status status, int page, int size) {
+        String where = " WHERE room_id = ?";
+        List<Object> args = new ArrayList<>();
+        args.add(roomId);
+        if (source != null) {
+            where += " AND source = ?";
+            args.add(source.name());
+        }
+        if (status != null) {
+            where += " AND status = ?";
+            args.add(status.name());
+        }
+        long total = jdbc.queryForObject("SELECT count(*) FROM room_block" + where, Long.class, args.toArray());
+        long offset = (long) page * size;
+        if (offset >= total) {
+            return new RoomBlockList(page, size, total, List.of());
+        }
+
+        args.add(size);
+        args.add(offset);
+        var items = jdbc.query("""
+                SELECT id, room_id, source, source_ref, time_from, time_to, status, reason, created_at, released_at
+                FROM room_block%s
+                ORDER BY created_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """.formatted(where), (r, n) -> {
+            String reason = r.getString("reason");
+            return new RoomBlockList.Entry(r.getLong("id"), r.getLong("room_id"),
+                    Source.valueOf(r.getString("source")), r.getString("source_ref"),
+                    instant(r.getTimestamp("time_from")), instant(r.getTimestamp("time_to")),
+                    RoomBlockList.Status.valueOf(r.getString("status")),
+                    reason == null || reason.isBlank() ? "历史记录未填写原因" : reason,
+                    instant(r.getTimestamp("created_at")), instant(r.getTimestamp("released_at")));
+        }, args.toArray());
+        return new RoomBlockList(page, size, total, items);
+    }
+
     public long insert(Block q,String key,Instant now) {
         return jdbc.queryForObject("INSERT INTO room_block(room_id,source,source_ref,time_from,time_to,reason,idempotency_key,created_at) "
                 +"VALUES (?,?,?,?,?,?,?,?) RETURNING id",Long.class,q.roomId(),q.source().name(),q.sourceRef(),
