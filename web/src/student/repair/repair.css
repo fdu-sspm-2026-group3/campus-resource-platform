@@ -1,0 +1,139 @@
+.repair {
+  max-width: 560px;
+  margin-inline: auto;
+  padding: 0.75rem;
+  color: var(--csp-text);
+}
+.repair__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.repair__head h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 6vw, 2rem);
+  line-height: 1.25;
+}
+.repair__logout {
+  flex: none;
+  min-height: 44px;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--csp-border);
+  border-radius: var(--csp-radius);
+  background: var(--csp-bg);
+  color: var(--csp-text);
+  font: inherit;
+  cursor: pointer;
+}
+.repair__logout:hover {
+  border-color: var(--csp-accent);
+  color: var(--csp-accent);
+}
+.repair__kicker {
+  margin: 0 0 0.2rem;
+  color: var(--csp-accent);
+  font-weight: 650;
+}
+.repair__card {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1rem;
+  padding: clamp(0.9rem, 3vw, 1.3rem);
+  border: 1px solid var(--csp-border);
+  border-radius: var(--csp-radius);
+  background: var(--csp-surface);
+}
+.repair__card h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+.repair__field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.repair__field > span {
+  font-weight: 600;
+}
+.repair__field b {
+  color: var(--csp-danger);
+}
+
+/* 学生端须在 375px 宽度下可用（REQ-M1-013）：
+   控件统一 16px 字号，避免 iOS 聚焦时自动放大导致布局跳动 */
+.repair__field :is(select, input, textarea) {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--csp-border);
+  border-radius: var(--csp-radius);
+  background: var(--csp-bg);
+  color: var(--csp-text);
+  font: inherit;
+  font-size: 16px;
+}
+.repair__field textarea {
+  resize: vertical;
+  min-height: 96px;
+}
+.repair__field :is(select, input, textarea):disabled {
+  opacity: 0.6;
+}
+.repair__field small {
+  color: var(--csp-text-muted);
+  font-size: 12px;
+}
+.repair__invalid {
+  color: var(--csp-danger) !important;
+}
+.repair__button {
+  min-height: 44px;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--csp-accent);
+  border-radius: var(--csp-radius);
+  background: var(--csp-accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.repair__button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.repair__error {
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--csp-radius);
+  background: var(--csp-danger-weak);
+  color: var(--csp-danger);
+}
+.repair__hint {
+  margin: 0;
+  color: var(--csp-text-muted);
+  font-size: 13px;
+}
+.repair__done {
+  border-color: var(--csp-success);
+}
+.repair__summary {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 0.9rem;
+  margin: 0;
+}
+.repair__summary dt {
+  color: var(--csp-text-muted);
+}
+.repair__summary dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .repair {
+    padding: 0.6rem;
+  }
+}
