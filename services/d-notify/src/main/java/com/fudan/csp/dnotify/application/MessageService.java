@@ -77,6 +77,13 @@ public class MessageService {
         var template = templates.findByCode(cmd.templateCode())
                 .orElseThrow(() -> NotifyException.templateNotFound(cmd.templateCode()));
 
+        // ---- 模板停用：新消息一律拒绝，不落库不发送（GAP-041）------------------
+        // 已受理的 SCHEDULED 消息不受影响：它们保存的是渲染后的正文，
+        // 调度器投递时不再回查模板，因此停用不会吞掉已经答应的提醒。
+        if (!template.isEnabled()) {
+            throw NotifyException.templateDisabled(cmd.templateCode());
+        }
+
         // ---- 模板变量校验：缺失即拒绝，绝不发送半成品（REQ-D-014）--------------
         validateVariables(template, cmd.variables());
 
