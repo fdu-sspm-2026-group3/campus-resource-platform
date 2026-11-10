@@ -11,8 +11,8 @@ import jakarta.validation.constraints.Size;
 /**
  * {@code PUT /templates/{templateCode}} 请求体（契约 components.schemas.UpdateTemplateRequest）。
  *
- * <p>不含 {@code code} 与 {@code enabled}：前者是身份不可改，后者契约未定义。
- * 请求体里即便带上 {@code code} 也会被 Jackson 忽略。</p>
+ * <p>不含 {@code code}：模板码是身份，创建后不可变；请求体里即便带上也会被
+ * Jackson 忽略。{@code enabled} 是可选字段，省略时保持原值（GAP-041）。</p>
  */
 public record UpdateTemplateRequest(
 
@@ -29,9 +29,11 @@ public record UpdateTemplateRequest(
         String body,
 
         @NotNull
-        List<String> variables) {
+        List<String> variables,
+
+        Boolean enabled) {
 
     public UpdateTemplateCommand toCommand() {
-        return new UpdateTemplateCommand(name, subject, body, variables);
+        return new UpdateTemplateCommand(name, subject, body, variables, enabled);
     }
 }

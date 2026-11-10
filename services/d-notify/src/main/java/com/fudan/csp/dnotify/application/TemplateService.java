@@ -80,8 +80,9 @@ public class TemplateService {
     /**
      * 修改模板。
      *
-     * <p>只改可变字段；{@code code} 与 {@code enabled} 不在契约的
-     * {@code UpdateTemplateRequest} 里，保持原值。</p>
+     * <p>只改可变字段；{@code code} 是身份，创建后不可变。
+     * {@code enabled} 只在请求体显式给出时才覆盖——省略表示"保持原值"，
+     * 否则一次只想改文案的调用会把模板意外停用（GAP-041）。</p>
      */
     @Transactional
     public TemplateView update(String code, UpdateTemplateCommand cmd) {
@@ -92,6 +93,9 @@ public class TemplateService {
         entity.setSubject(cmd.subject());
         entity.setBody(cmd.body());
         entity.setVariables(cmd.variables());
+        if (cmd.enabled() != null) {
+            entity.setEnabled(cmd.enabled());
+        }
         entity.setUpdatedAt(clock.instant());
 
         return toView(templates.save(entity));

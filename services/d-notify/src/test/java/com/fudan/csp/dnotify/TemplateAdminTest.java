@@ -208,6 +208,63 @@ class TemplateAdminTest {
     }
 
     @Test
+    @DisplayName("REQ-D-014 修改省略 enabled 时保持原值")
+    void req_d_014_updateWithoutEnabledKeepsCurrentValue() {
+        template("TEST_KEEP_ENABLED", List.of());
+
+        ResponseEntity<Map> resp = update("TEST_KEEP_ENABLED", Map.of(
+                "name", "n", "subject", "s", "body", "b", "variables", List.of()));
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(resp.getBody().get("enabled"))
+                .as("省略 enabled 不得把模板意外停用").isEqualTo(true);
+    }
+
+    @Test
+    @DisplayName("REQ-D-014 停用模板后新消息被拒绝且不落库")
+    void req_d_014_disabledTemplateRejectsNewMessage() {
+        template("TEST_DISABLE_SEND", List.of("a"));
+
+        ResponseEntity<Map> disabled = update("TEST_DISABLE_SEND", Map.of(
+                "name", "n", "subject", "s", "body", "b",
+                "variables", List.of("a"), "enabled", false));
+        assertThat(disabled.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(disabled.getBody().get("enabled")).isEqualTo(false);
+
+        ResponseEntity<Map> sent = send("m1:reservation:9001:remind-before",
+                "TEST_DISABLE_SEND", Map.of("a", "x"));
+
+        assertThat(sent.getStatusCode()).as("停用模板不得继续发送").isEqualTo(HttpStatus.CONFLICT);
+        assertThat(sent.getBody().get("code")).isEqualTo("TEMPLATE_DISABLED");
+
+        Integer rows = jdbc.queryForObject(
+                "SELECT count(*) FROM notify_message WHERE biz_key = ?", Integer.class,
+                "m1:reservation:9001:remind-before");
+        assertThat(rows).as("被拒绝的消息不得落库").isZero();
+    }
+
+    @Test
+    @DisplayName("REQ-D-014 重新启用模板后可以继续发送")
+    void req_d_014_reenabledTemplateAcceptsMessagesAgain() {
+        template("TEST_REENABLE", List.of("a"));
+        update("TEST_REENABLE", Map.of("name", "n", "subject", "s", "body", "b",
+                "variables", List.of("a"), "enabled", false));
+
+        ResponseEntity<Map> disabled = send("m1:reservation:9002:remind-before",
+                "TEST_REENABLE", Map.of("a", "x"));
+        assertThat(disabled.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+        ResponseEntity<Map> enabled = update("TEST_REENABLE", Map.of(
+                "name", "n", "subject", "s", "body", "b",
+                "variables", List.of("a"), "enabled", true));
+        assertThat(enabled.getBody().get("enabled")).isEqualTo(true);
+
+        ResponseEntity<Map> sent = send("m1:reservation:9003:remind-before",
+                "TEST_REENABLE", Map.of("a", "x"));
+        assertThat(sent.getStatusCode()).as("重新启用后应恢复发送").isEqualTo(HttpStatus.ACCEPTED);
+    }
+
+    @Test
     @DisplayName("REQ-D-014 修改不存在的模板 → 404")
     void req_d_014_updateMissingTemplateNotFound() {
         ResponseEntity<Map> resp = update("TEST_NO_SUCH", Map.of(
