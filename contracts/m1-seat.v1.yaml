@@ -755,8 +755,20 @@ paths:
       tags: [Integration]
       operationId: listRoomBlocks
       summary: 查询教室阻断
-      description: REQ-X-005；仅授权管理或服务身份，按 createdAt、blockId 倒序。
+      description: |
+        REQ-X-005。已验签 JWT 的 permissions 数组包含 SEAT_STATE_HISTORY_READ 的管理或验收账号可查询任意教室。
+        已绑定的 M2/M3 服务主体须带匹配的 X-Caller-Service（m2-room / m3-ticket），只能查询本服务来源
+        （M2_APPROVAL / M3_MAINTENANCE），即使 JWT 也含读权限。其他身份无权查询。
+        先按教室、授权来源及可选状态筛选，再按 createdAt、blockId 倒序分页；total 为筛选后总数。
+        ACTIVE 表示尚未释放的记录，包含未来或已结束的限时阻断；是否覆盖某个时段由 timeFrom、timeTo 判断。
+        不传 status 返回两种状态；无匹配记录或页码超出范围时 items 为空。
+        历史数据缺少 reason 时显示“历史记录未填写原因”。
       parameters:
+        - name: X-Caller-Service
+          in: header
+          required: false
+          schema: {type: string, enum: [m2-room, m3-ticket]}
+          description: M2/M3 服务身份必填。管理或验收账号无需此请求头。
         - name: roomId
           in: query
           required: true
