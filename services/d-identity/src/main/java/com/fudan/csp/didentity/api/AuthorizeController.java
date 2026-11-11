@@ -40,23 +40,12 @@ public class AuthorizeController {
             throw IdentityException.invalidArgument("权限查询参数无效");
         }
         // Resource-specific approval rules remain with the business service.
-        return authorization.authorize(callerId(jwt), subjectId.longValue(), permission.textValue());
+        return authorization.authorize(IdentityPrincipal.subjectId(jwt), subjectId.longValue(),
+                permission.textValue());
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiError> invalidBody(HttpServletRequest request) {
         return ResponseEntity.badRequest().body(ApiError.of("INVALID_ARGUMENT", "请求体格式错误", request));
-    }
-
-    private static long callerId(Jwt jwt) {
-        try {
-            long id = Long.parseLong(jwt == null ? null : jwt.getSubject());
-            if (id > 0) {
-                return id;
-            }
-        } catch (NumberFormatException e) {
-            throw new IdentityException(401, "UNAUTHENTICATED", "登录凭证中的用户身份无效");
-        }
-        throw new IdentityException(401, "UNAUTHENTICATED", "登录凭证中的用户身份无效");
     }
 }

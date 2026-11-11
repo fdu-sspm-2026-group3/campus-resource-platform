@@ -30,6 +30,10 @@ public class IdentityException extends RuntimeException {
         return new IdentityException(401, "BAD_CREDENTIALS", "用户名或密码错误");
     }
 
+    public static IdentityException unauthenticated() {
+        return new IdentityException(401, "UNAUTHENTICATED", "请重新登录");
+    }
+
     public static IdentityException accountDisabled() {
         return new IdentityException(403, "ACCOUNT_DISABLED", "账号已停用");
     }
