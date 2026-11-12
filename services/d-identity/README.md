@@ -14,6 +14,15 @@
 
 登录 / me / JWKS / authorize / audit-events / configs
 
+## 查询当前账号（REQ-D-002）
+
+`GET /api/d/identity/v1/me` 接收 `Authorization: Bearer <accessToken>`，无请求体。
+身份服务只使用已验证登录凭证中的用户编号（`sub`），不会根据请求参数查询其他人。
+
+响应沿用登录结果中的 `user` 结构：用户编号、账号名、展示名、院系编号、当前角色与权限。
+未分配院系时 `departmentId` 为 `null`。资料和授权从数据库读取，旧令牌不会使这个接口返回过时的角色或权限。
+账号停用返回 403（`ACCOUNT_DISABLED`）；凭证无效、账号不存在或已删除返回 401（`UNAUTHENTICATED`）。
+
 ## 动态权限查询（REQ-D-003）
 
 `POST /api/d/identity/v1/authorize` 供业务模块判断当前用户是否拥有某项权限。
