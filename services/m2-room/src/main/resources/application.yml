@@ -9,6 +9,11 @@
 spring:
   application:
     name: m2-room
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${D_IDENTITY_JWKS_URI:}
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
@@ -61,3 +66,9 @@ logging:
   level:
     root: INFO
     com.fudan.csp: DEBUG
+
+csp:
+  identity:
+    base-url: ${D_IDENTITY_BASE_URL:}
+    connect-timeout-ms: ${D_IDENTITY_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${D_IDENTITY_READ_TIMEOUT_MS:3000}
