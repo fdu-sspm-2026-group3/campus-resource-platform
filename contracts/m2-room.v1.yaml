@@ -12,6 +12,9 @@ info:
     所有写操作必须幂等；外部副作用在本地状态事务提交后执行，失败保留待发/补偿记录。
     通知、审计失败不阻断业务。冲突、占用和释放只调用 M1，不在 M2 重复实现。
     依据 docs/00 §2、docs/02 §7、ADR-0002（提议中）。
+    G2-15 前置补充：教室申请时长上限初始化为 60 分钟，仍要求起止整点。
+    开发环境单级审批可配置给现有 demo.admin 账号；必须使用其实际用户 ID 和真实权限。
+    以下为已确认的实施方案，不代表配置种子、审批人绑定或提交接口已实现。
   x-status: "draft"
 x-task:
   id: "TASK-M2-CONTRACT-001"
@@ -20,10 +23,61 @@ x-task:
   requirements: ["REQ-M2-001", "REQ-M2-002", "REQ-M2-003", "REQ-M2-004", "REQ-M2-007", "REQ-M2-008"]
   sequence: "contract(m2-room) → 人工验收；迁移、测试、实现、文档同步分别执行后续块"
   validation: "A-NONE；make check-contract 与 make verify，运行时失败如实报告，不为绿灯伪造服务"
+x-submission-task:
+  id: "TASK-M2-SUBMISSION-060"
+  block: "G2-12 补充（G2-15 前置契约块）"
+  requirements: ["REQ-M2-001", "REQ-M2-002", "REQ-M2-003", "REQ-M2-006"]
+  scope: "本块只改 contracts/m2-room.v1.yaml；保持 G2-14 红测试及既有迁移不变"
+  decision: "任务发起人确认默认上限 60 分钟、开发环境指定演示管理员；不代填跨服务评审结论"
+  alternatives: "保留整点规则采用 60 分钟；45 分钟会使所有正时长整点申请超限，故不采用"
+  sequence:
+    - "contract(m2-room)：本块明确时长、单级审批人及成功提交语义；人工验收"
+    - "docs(docs)：在 docs/10 登记 G2-15 支撑块、同步 ADR-0002 和 docs/02；人工验收"
+    - "contract(d-identity)：与 P4 对齐并登记时长配置键；独立提交、人工验收"
+    - "migration(d-identity)：幂等初始化演示教室的 60 分钟配置，不覆盖已改值；人工验收"
+    - "migration(m2-room)：新增版本化单级审批配置、指定审批人、配置快照及幂等回执；人工验收"
+    - "test(m2-room)：补提交成功、时长、配置缺失、幂等及 M1 预校验失败用例；保留红证据、人工验收"
+    - "feat(m2-room)：按 docs/10 预先拆分的支撑块接入鉴权、依赖和事务提交，每块不超过 400 行并人工验收"
+    - "docs(docs)：同步 docs/00、02、05、07、08 的真实结果，不把 HTTP 夹具称为整栈联调"
+  acceptance:
+    - "G2-14 五项权限拒绝测试保持有效，非法请求不新增业务记录"
+    - "默认配置下 09:00—10:00 可提交，09:00—11:00 返回 400 INVALID_ARGUMENT"
+    - "合法提交返回 201 PENDING_L1，数据库恰好新增申请、一级节点和 SUBMITTED 记录"
+    - "配置改为 120 后，新申请允许两小时；既有申请的审批人及配置快照不变"
+    - "同键同体只创建一次；异体返回 409；外部校验失败不得产生申请"
+  validation: "本块 A-NONE，运行 make check-contract / make verify；G2-15 完成必须 A-GREEN，禁止削弱测试"
+x-submission-policy:
+  duration: |
+    对每间启用预约的教室，在 D-identity 配置中心登记 m2.room.<roomId>.max-booking-minutes。
+    通过 GET /api/d/identity/v1/configs/{key} 读取；value 为整数分钟且至少为 60。
+    初始化值为 60，种子重复执行不得覆盖管理员修改；不继承 M1 四小时限制。
+    新申请在权限校验通过后读取当前配置，实际时长不得超过该值；超限返回 400 INVALID_ARGUMENT。
+    配置缺失、非法或读取失败返回 503 UPSTREAM_UNAVAILABLE，不使用代码中的 60 兜底放行。
+    起止仍为整点且开始早于结束；60 分钟上限下只允许一小时申请。
+    申请保存采用的配置键、版本和值；修改配置只影响后续新申请，不重新处理已成功的幂等回放。
+    该配置键尚需在 D-identity 契约独立登记并初始化，本文件不代表提供方已交付。
+  approver: |
+    第一阶段每间已配置教室绑定一个有效单级流程版本，节点指定 D-identity 的实际用户 ID。
+    M2 保存教室与流程的对应关系及审批人引用，不复制账号表，不调用 authorize 来枚举或挑选用户。
+    缺少有效流程、审批人未配置或存在多个有效匹配时返回 409 APPROVAL_CHAIN_NOT_CONFIGURED。
+    提交时冻结流程版本、节点顺序和指定用户 ID；后续配置变更不自动替换在途审批人。
+    申请请求不能指定审批人。审批动作须同时满足当前节点指定用户匹配及在线 ROOM_BOOKING_APPROVE 授权。
+    开发环境可将演示教室配置给 demo.admin：以该账号登录后从 /me 获取实际 userId，再通过受审配置建立绑定。
+    不猜测数据库自增 ID，不把用户名或 SYSTEM_ADMIN 角色硬编码为放行条件，不跳过认证。
+    仅自动测试的外部 HTTP 夹具可使用虚构用户 ID；整栈演示必须使用真实存在的演示账号。
+    demo.admin 不是生产默认审批人。账号停用、权限撤回后的接管以及多级匹配另行定义。
+  submission: |
+    新申请依次验证身份和 ROOM_BOOKING_SUBMIT、输入、D-space 教室信息、时长配置及审批流程，并调用 M1 预校验。
+    M1 调用使用为 m2-room 配置的专用服务身份及 X-Caller-Service: m2-room，不拿申请人凭证冒充服务身份。
+    所有必要校验成功后，在一个本地事务中创建申请、一级 PENDING 节点、SUBMITTED 业务记录及幂等回执。
+    提交成功仅表示已受理审批，不表示教室已占用；本阶段不在提交时调用 M1 room-blocks:block。
+    审批链配置缺失、时长超限或上游校验失败均不新增申请、节点或提交记录。
+    既有成功请求的幂等回放仍先检查当前提交权限，然后返回首次结果，不重新选择审批人或套用新上限。
+    提交时的 M1 预校验属于 G2-22，须在剧本登记为 G2-15 的支撑工作，不能等到终审才校验。
 x-pending-decisions:
-  - "ADR-0002 U-01/U-02：规则匹配歧义、审批人解析和资源范围须与 D-identity 对齐。"
+  - "ADR-0002 U-01/U-02：本块明确按教室绑定单级流程和指定用户；多级匹配、接管及扩展资源范围仍待确认。"
   - "U-03/U-04/U-05：已通过撤销审批、转交、通过后驳回未定义；REQ-M2-007/008 仅部分覆盖。"
-  - "U-06：教室最长申请时长的数据/配置来源未定；不得采用 M1 四小时常量。"
+  - "U-06：M2 确认采用配置中心按教室设置分钟上限，初值 60；提供方契约登记、种子和真实联调尚未完成。"
   - "U-07/U-08：按级超时、截止边界及跨服务竞争后续确认；预校验不是资源锁。"
   - "分页、时间筛选、响应裁剪及幂等作用域为草案提出的接口细节，待消费方评审后冻结。"
 servers:
@@ -47,17 +101,18 @@ paths:
       description: |
         需 ROOM_BOOKING_SUBMIT，调用 D-identity 判定；申请人取自已验证 JWT 的 sub，不接受代填身份。
         时间必须带时区，起止为整点，开始早于结束，date 与 timeFrom 在校区时区的日期一致。
-        时长不得超过该教室配置上限（来源待 U-06 确认），用途去除首尾空白后不得为空。
+        时长不得超过配置中心 m2.room.<roomId>.max-booking-minutes 的值，初值 60 分钟；用途去除首尾空白后不得为空。
+        配置缺失、非法或读取失败返回 UPSTREAM_UNAVAILABLE，不默认放行；完整约定见 x-submission-policy。
         通过 D-space 获取教室信息，通过 M1 availability-check 在提交阶段提示冲突。
         bookable=false 返回 ROOM_TIME_CONFLICT，不创建申请；必要校验依赖不可用时不猜测通过。
-        成功按匹配配置创建 PENDING_L1 及有序节点，配置修改不静默替换在途安排。
+        第一阶段按教室绑定的单级流程创建 PENDING_L1，冻结指定审批人及流程版本；配置修改不静默替换在途安排。
         冲突预校验不因契约已定义而被登记为 G2-22 已实现。
       parameters:
         - { $ref: "#/components/parameters/IdempotencyKey" }
       requestBody:
         required: true
         content:
-          application/json: { schema: { $ref: "#/components/schemas/CreateBooking" }, example: { roomId: 7, date: "2026-10-21", timeFrom: "2026-10-21T09:00:00+08:00", timeTo: "2026-10-21T11:00:00+08:00", purpose: "课程小组讨论", expectedAttendees: 25, contactPhone: "00000000000" } }
+          application/json: { schema: { $ref: "#/components/schemas/CreateBooking" }, example: { roomId: 7, date: "2026-10-21", timeFrom: "2026-10-21T09:00:00+08:00", timeTo: "2026-10-21T10:00:00+08:00", purpose: "课程小组讨论", expectedAttendees: 25, contactPhone: "00000000000" } }
       responses:
         "201": { $ref: "#/components/responses/Created" }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -257,15 +312,14 @@ components:
             applicantId: 1024
             date: "2026-10-21"
             timeFrom: "2026-10-21T09:00:00+08:00"
-            timeTo: "2026-10-21T11:00:00+08:00"
+            timeTo: "2026-10-21T10:00:00+08:00"
             purpose: "课程小组讨论"
             expectedAttendees: 25
             status: "PENDING_L1"
             currentLevel: 1
             approvalChain:
-              - { level: 1, approverRole: "ROOM_ADMIN", status: "PENDING" }
+              - { level: 1, approverId: 2048, status: "PENDING" }
             conflictCheck: { bookable: true, warnings: [] }
-            deadlineAt: "2026-10-22T09:00:00+08:00"
             createdAt: "2026-10-20T09:00:00+08:00"
     BookingResult:
       description: "申请详情或操作后的结果，申请人及当前节点由服务端确定。"
@@ -346,6 +400,7 @@ components:
       required: ["level", "status"]
       properties:
         level: { type: "integer", minimum: 1 }
+        approverId: { type: "integer", format: "int64", minimum: 1, readOnly: true, description: "指定审批人的 D-identity 用户 ID 快照；单级指定用户方案返回此字段，示例 2048 为虚构值，不是 demo.admin 固定 ID" }
         approverRole: { type: "string", description: "配置中的角色标识，仅用于展示/解析，不可代替权限判断或硬编码比较" }
         status: { type: "string", enum: ["NOT_STARTED", "PENDING", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED"] }
         deadlineAt: { type: ["string", "null"], format: "date-time", description: "节点激活后的期限，具体配置和边界待确认" }
