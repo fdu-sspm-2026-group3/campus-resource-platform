@@ -39,7 +39,10 @@ paths:
       tags: [Search]
       operationId: listVisibleStudyRooms
       summary: 查询当前学生可见自习室
-      description: REQ-M1-001；只返回校级及本人院系的在用自习室。可用座位数按查询时段复用唯一判定器计算。
+      description: |
+        REQ-M1-001。通过 JWT 中的院系识别本人，仅返回校级及本人院系的在用自习室，按教室 ID 升序。
+        from/to 必须构成有效半开区间。开放时间取查询覆盖日期的规则，座位数按整个查询区间使用统一可预约判定。
+        没有可用座位时仍返回该可见教室，计数为 0。缺少有效院系返回 403。
       parameters:
         - {$ref: '#/components/parameters/From'}
         - {$ref: '#/components/parameters/To'}
@@ -67,11 +70,13 @@ paths:
                   availableSeatCount: 1
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '503': {$ref: '#/components/responses/Unavailable'}
         '500': {$ref: '#/components/responses/InternalError'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
         '500': [INTERNAL_ERROR]
         '503': [UPSTREAM_UNAVAILABLE]
   /rooms/{roomId}/available-seats:
@@ -207,7 +212,9 @@ paths:
       tags: [Reservations]
       operationId: listSeatReservations
       summary: 分页查询自己的历史预约
-      description: REQ-M1-009；userId 缺省本人，禁止查他人。可选 from/to 成对提供，按区间重叠筛选；按 timeFrom、reservationId 倒序。
+      description: REQ-M1-009；需 SEAT_BOOK。userId 缺省本人，指定他人返回403。
+        返回本人预约的当前状态及 checkedInAt。可选 from/to 必须成对提供且 from 早于 to，
+        按左闭右开区间重叠筛选；按 timeFrom、reservationId 倒序。展示字段与详情使用同一快照规则。
       parameters:
         - {$ref: '#/components/parameters/UserId'}
         - {$ref: '#/components/parameters/OptionalFrom'}
@@ -254,17 +261,22 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
         '403': [FORBIDDEN_MISSING_PERMISSION]
         '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
   /reservations/{id}:
     get:
       tags: [Reservations]
       operationId: getSeatReservation
       summary: 查询自己的预约详情
-      description: REQ-M1-009；仅预约本人可访问。
+      description: REQ-M1-009；需 SEAT_BOOK。不存在或属于他人的预约均返回404。
+        状态和 checkedInAt 取当前记录。教室名、座位编号、插座类型及创建时的签到截止优先使用保存的预约快照。
+        遗留记录没有快照时，从 D-space 补齐真实展示字段，并按当前签到窗口估算截止；
+        无法取得所需数据时返回503。签到操作仍按实时窗口及预约结束时间校验。
       parameters:
         - {$ref: '#/components/parameters/ReservationId'}
       responses:
@@ -296,12 +308,14 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
         '403': [FORBIDDEN_MISSING_PERMISSION]
         '404': [RESOURCE_NOT_FOUND]
         '500': [INTERNAL_ERROR]
+        '503': [UPSTREAM_UNAVAILABLE]
   /reservations/{id}:cancel:
     post:
       tags: [Reservations]
@@ -355,7 +369,10 @@ paths:
       tags: [Reservations]
       operationId: reuseSeatReservation
       summary: 按历史座位与时长再次预约
-      description: REQ-M1-009；历史记录必须属于本人；指定新起点，沿用原座位与时长，复用创建预约全部校验，冲突明确返回原因。
+      description: REQ-M1-009；需 SEAT_BOOK。来源预约不存在或属于他人均返回404。
+        由服务端从本人预约推导座位与原时长，客户端只指定来源预约ID和新起点。
+        共用创建预约的时长、封禁、开放时段、阻断、座位冲突及提醒逻辑，失败返回具体原因。
+        与普通创建共享该用户的幂等键空间；相同来源和新起点的成功重放返回首次响应，不重复创建预约或提醒。
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
@@ -738,8 +755,20 @@ paths:
       tags: [Integration]
       operationId: listRoomBlocks
       summary: 查询教室阻断
-      description: REQ-X-005；仅授权管理或服务身份，按 createdAt、blockId 倒序。
+      description: |
+        REQ-X-005。已验签 JWT 的 permissions 数组包含 SEAT_STATE_HISTORY_READ 的管理或验收账号可查询任意教室。
+        已绑定的 M2/M3 服务主体须带匹配的 X-Caller-Service（m2-room / m3-ticket），只能查询本服务来源
+        （M2_APPROVAL / M3_MAINTENANCE），即使 JWT 也含读权限。其他身份无权查询。
+        先按教室、授权来源及可选状态筛选，再按 createdAt、blockId 倒序分页；total 为筛选后总数。
+        ACTIVE 表示尚未释放的记录，包含未来或已结束的限时阻断；是否覆盖某个时段由 timeFrom、timeTo 判断。
+        不传 status 返回两种状态；无匹配记录或页码超出范围时 items 为空。
+        历史数据缺少 reason 时显示“历史记录未填写原因”。
       parameters:
+        - name: X-Caller-Service
+          in: header
+          required: false
+          schema: {type: string, enum: [m2-room, m3-ticket]}
+          description: M2/M3 服务身份必填。管理或验收账号无需此请求头。
         - name: roomId
           in: query
           required: true
@@ -858,8 +887,13 @@ paths:
       tags: [Statistics]
       operationId: getRoomStatistics
       summary: 管理端查询运营统计
-      description: REQ-M1-011；from/to 为 Asia/Shanghai 日期，左闭右开且to>from。利用率=有效预约与开放窗口交集的座位小时/开放座位小时；有效预约状态 RESERVED/CHECKED_IN/COMPLETED，排除
-        CANCELLED/VIOLATED。周转率=区间内开始的COMPLETED预约数/区间内至少开放一次的不同在用座位数。违约数按违约发生时间；高峰分布按本地小时聚合有效预约座位小时。零分母时rate=null，不返回NaN。未指定roomId返回授权范围所有教室。此处明确v1指标口径供评审。
+      description: |
+        REQ-M1-011。需签名 JWT 中的 STATISTICS_READ 专用权限，可查询全校。仅返回教室级汇总。
+        from/to 为 Asia/Shanghai 日期，左闭右开且 to>from。未指定 roomId 时返回 D-space 当前未注销教室，按 ID 升序。指定不存在或已注销教室返回 404。
+        使用查询时 D-space 的启用状态、座位清单及按日开放窗口。临时教室阻断不改动计划开放时数。
+        利用率是有效预约与开放窗口交集的座位小时 / 开放座位小时。仅计算当前启用的教室和座位，按座位合并重叠时段避免重复计时。有效预约状态为 RESERVED、CHECKED_IN、COMPLETED。
+        周转率是区间内开始的 COMPLETED 预约数 / 区间内至少开放一次的不同在用座位数。违约数按违约发生时间统计。两项事件数均按原记录教室归属，含已停用座位。
+        高峰分布把利用率分子按上海本地小时拆分，跨日同一小时相加，按小时升序省略零值。零分母时比率返回 null。D-space 不可用时返回 503。
       parameters:
         - name: from
           in: query
@@ -905,12 +939,14 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
         '500': {$ref: '#/components/responses/InternalError'}
       x-error-codes:
         '400': [INVALID_ARGUMENT]
         '401': [UNAUTHENTICATED]
         '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
         '500': [INTERNAL_ERROR]
         '503': [UPSTREAM_UNAVAILABLE]
 components:

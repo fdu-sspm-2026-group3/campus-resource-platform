@@ -46,11 +46,18 @@ public class ReservationCreationService {
         this.writes.setTimeout(30);
     }
 
+    public ReservationCreated reuse(long id, Instant from, String key, Jwt jwt, String trace) {
+        long user = bookingUser(jwt);
+        validateKey(key);
+        var source = repository.reuseSource(id, user)
+                .orElseThrow(() -> new SearchFailure(404, "RESOURCE_NOT_FOUND", "历史预约不存在"));
+        var command = new ReservationCommand(source.seat(), from, from.plus(source.duration()), id);
+        return create(command, key, jwt, trace);
+    }
+
     public ReservationCreated create(ReservationCommand q,String key,Jwt jwt,String trace) {
-        Object permissions=jwt.getClaims().get("permissions");
-        if(!(permissions instanceof Collection<?> list) || !list.contains("SEAT_BOOK")) throw forbidden();
-        long user=positiveIdentity(jwt.getSubject()),department=positiveIdentity(jwt.getClaims().get("departmentId"));
-        if(key==null || key.isBlank() || key.length()>128) throw new IllegalArgumentException("缺失或非法幂等键");
+        long user=bookingUser(jwt),department=positiveIdentity(jwt.getClaims().get("departmentId"));
+        validateKey(key);
         String hash=fingerprint(q);
 
         // ① 事务外快路径：命中回执直接返回首次快照，不触碰任何上游
@@ -127,6 +134,16 @@ public class ReservationCreationService {
 
     private static SearchFailure reusedKey() {
         return new SearchFailure(409,"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY","相同请求键不能用于不同预约");
+    }
+
+    static long bookingUser(Jwt jwt) {
+        Object permissions=jwt.getClaims().get("permissions");
+        if(!(permissions instanceof Collection<?> list) || !list.contains("SEAT_BOOK")) throw forbidden();
+        return positiveIdentity(jwt.getSubject());
+    }
+
+    private static void validateKey(String key) {
+        if(key==null || key.isBlank() || key.length()>128) throw new IllegalArgumentException("缺失或非法幂等键");
     }
 
     private static long positiveIdentity(Object claim) {

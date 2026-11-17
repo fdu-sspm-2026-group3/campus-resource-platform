@@ -47,20 +47,34 @@ public class MessageService {
     private final ChannelRouter router;
     private final TemplateRenderer renderer;
     private final Clock clock;
+    private final RetryPolicy retryPolicy;
 
     public MessageService(NotifyTemplateRepository templates,
                           NotifyMessageRepository messages,
                           ChannelRouter router,
                           TemplateRenderer renderer,
-                          Clock clock) {
+                          Clock clock,
+                          RetryPolicy retryPolicy) {
         this.templates = templates;
         this.messages = messages;
         this.router = router;
         this.renderer = renderer;
         this.clock = clock;
+        this.retryPolicy = retryPolicy;
     }
 
-    @Transactional
+    /**
+     * 创建并投递通知。
+     *
+     * <p><b>为什么 {@code noRollbackFor = NotifyException.class}</b>：
+     * 渠道不可用时契约要求"消息落库为 FAILED 并进入重试队列"，同时返回 503。
+     * 若用默认回滚规则，抛异常会把刚保存的 FAILED 行一并回滚——
+     * 调用方拿到 503，事后却查不到任何记录，渠道恢复后也不会补发，
+     * 等于静默丢弃（GAP-021）。因此显式声明该异常不触发回滚。
+     * 真正的脏数据风险由"发之前先校验"（模板存在、变量齐全、停用检查）
+     * 挡住，走到落库这一步时记录本身是合法的。</p>
+     */
+    @Transactional(noRollbackFor = NotifyException.class)
     public CreateResult create(CreateMessageCommand cmd) {
         String fingerprint = fingerprint(cmd);
 
@@ -77,6 +91,13 @@ public class MessageService {
         var template = templates.findByCode(cmd.templateCode())
                 .orElseThrow(() -> NotifyException.templateNotFound(cmd.templateCode()));
 
+        // ---- 模板停用：新消息一律拒绝，不落库不发送（GAP-041）------------------
+        // 已受理的 SCHEDULED 消息不受影响：它们保存的是渲染后的正文，
+        // 调度器投递时不再回查模板，因此停用不会吞掉已经答应的提醒。
+        if (!template.isEnabled()) {
+            throw NotifyException.templateDisabled(cmd.templateCode());
+        }
+
         // ---- 模板变量校验：缺失即拒绝，绝不发送半成品（REQ-D-014）--------------
         validateVariables(template, cmd.variables());
 
@@ -85,11 +106,6 @@ public class MessageService {
 
         Channel requested = cmd.channel() == null ? Channel.AUTO : cmd.channel();
         NotificationChannel channel = router.resolve(requested);
-        if (channel == null) {
-            throw new NotifyException(ErrorCode.CHANNEL_UNAVAILABLE, 503,
-                    "渠道不可用：" + requested + "，调用方应降级且不阻断主流程（REQ-D-017）",
-                    java.util.Map.of("channel", requested.name()));
-        }
 
         Instant now = clock.instant();
         boolean scheduled = cmd.scheduledAt() != null && cmd.scheduledAt().isAfter(now);
@@ -98,7 +114,7 @@ public class MessageService {
         entity.setMessageId(newMessageId());
         entity.setBizKey(cmd.bizKey());
         entity.setTemplateCode(cmd.templateCode());
-        entity.setChannel(channel.channel());
+        entity.setChannel(channel == null ? requested : channel.channel());
         entity.setRecipients(cmd.recipients());
         entity.setVariables(cmd.variables());
         entity.setSubjectRendered(subject);
@@ -116,6 +132,23 @@ public class MessageService {
             return new CreateResult(toView(entity), false);
         }
 
+        // ---- 渠道不可用：落库为 FAILED 并排队，而不是只抛 503（REQ-D-017 / GAP-021）--
+        // 契约承诺"消息已落库为 FAILED 并进入重试队列"。此前直接抛异常、不落库，
+        // 调用方拿到的 503 只说明"这次没发出去"，事后查不到任何痕迹，
+        // 渠道修好后也不会有补发——等于静默丢弃。
+        if (channel == null) {
+            entity.setStatus(MessageStatus.FAILED);
+            entity.setAttemptCount(1);
+            entity.setLastError("渠道不可用：" + requested);
+            entity.setNextRetryAt(retryPolicy.nextAttempt(1, now));
+            messages.save(entity);
+            throw new NotifyException(ErrorCode.CHANNEL_UNAVAILABLE, 503,
+                    "渠道不可用：" + requested + "，消息已落库为 FAILED 并进入重试队列，"
+                            + "调用方应降级且不阻断主流程（REQ-D-017）",
+                    java.util.Map.of("channel", requested.name(),
+                            "messageId", entity.getMessageId()));
+        }
+
         entity.setStatus(MessageStatus.SENT);
         entity.setSentAt(now);
         entity.setAttemptCount(1);
@@ -125,9 +158,11 @@ public class MessageService {
                 channel.send(new DeliveryTarget(subject, body, addresses));
 
         if (!result.success()) {
+            // 投递失败同样进入重试队列，不静默丢弃
             entity.setStatus(MessageStatus.FAILED);
             entity.setLastError(result.error());
             entity.setSentAt(null);
+            entity.setNextRetryAt(retryPolicy.nextAttempt(1, now));
         }
 
         messages.save(entity);
@@ -244,6 +279,7 @@ public class MessageService {
                 e.getScheduledAt(),
                 e.getSentAt(),
                 e.getAttemptCount(),
+                e.getNextRetryAt(),
                 e.getLastError(),
                 e.getCreatedAt(),
                 e.getUpdatedAt());

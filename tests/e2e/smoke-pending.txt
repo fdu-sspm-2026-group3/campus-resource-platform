@@ -15,8 +15,6 @@
 # ==============================================================================
 
 # ---- D-identity：契约先行阶段，HTTP 实现待完成（GAP-032）---------------------
-d-identity  GET   /me                         # GAP-032 当前用户查询未实现
-d-identity  POST  /authorize                  # GAP-032 动态权限查询未实现
 d-identity  POST  /audit-events               # GAP-032 审计上报未实现
 d-identity  GET   /audit-events               # GAP-032 审计查询未实现
 
@@ -44,12 +42,3 @@ m3-ticket  GET   /tickets/{id}                   # GAP-025 工单详情未实现
 m3-ticket  POST  /tickets/{id}                   # GAP-025 工单流转未实现
 m3-ticket  GET   /tickets/{id}/timeline          # GAP-025 流转时间线未实现
 m3-ticket  POST  /tickets/{id}/rating            # GAP-025 工单评价未实现
-
-
-# ---- M1：G1-10契约先行，HTTP实现按后续块交付（GAP-033） ----
-m1-seat  GET   /rooms  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  GET   /reservations  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  GET   /reservations/{id}  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  POST  /reservations:reuse  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  GET   /room-blocks  # GAP-033 仅契约已交付，业务HTTP接口尚未实现
-m1-seat  GET   /statistics/rooms  # GAP-033 仅契约已交付，业务HTTP接口尚未实现

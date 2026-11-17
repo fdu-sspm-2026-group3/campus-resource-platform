@@ -13,6 +13,13 @@ import org.springframework.web.bind.annotation.*;
 public class SeatSearchController {
     private final SeatSearchApplicationService service;
     public SeatSearchController(SeatSearchApplicationService service) { this.service=service; }
+    @GetMapping("/api/m1/v1/rooms")
+    public List<SeatSearchApplicationService.VisibleRoom> rooms(
+            @RequestParam("from") Instant from,@RequestParam("to") Instant to,
+            @AuthenticationPrincipal Jwt jwt,HttpServletRequest request) {
+        return service.rooms(from,to,jwt,(String)request.getAttribute("traceId"));
+    }
+
     @GetMapping("/api/m1/v1/rooms/{roomId}/available-seats")
     public List<SeatSearchResult> search(@PathVariable("roomId") long roomId,
             @RequestParam("from") Instant from,@RequestParam("to") Instant to,

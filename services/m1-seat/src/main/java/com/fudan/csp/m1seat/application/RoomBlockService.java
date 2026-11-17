@@ -24,6 +24,16 @@ public class RoomBlockService {
             ReservationCreationRepository roomLocks,DspaceSearchClient space,Clock clock,SeatSearchRepository states) {
         this.repository=repository; this.callers=callers; this.roomLocks=roomLocks; this.space=space; this.clock=clock; this.states=states;
     }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public RoomBlockList list(long roomId, RoomBlockList.Status status, int page, int size, String caller, Jwt jwt) {
+        var source = callers.authorizeList(caller, jwt);
+        if (roomId < 1 || page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("教室或分页参数无效");
+        }
+        return repository.list(roomId, source.orElse(null), status, page, size);
+    }
+
     @Transactional(isolation=Isolation.READ_COMMITTED,timeout=40)
     public JsonNode release(Release q,String key,String caller,Jwt jwt,String trace) {
         String operator=callers.authorize(q.source(),caller,jwt);

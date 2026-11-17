@@ -24,6 +24,7 @@ public record MessageView(
         Instant scheduledAt,
         Instant sentAt,
         int attemptCount,
+        Instant nextRetryAt,
         String lastError,
         Instant createdAt,
         Instant updatedAt) {

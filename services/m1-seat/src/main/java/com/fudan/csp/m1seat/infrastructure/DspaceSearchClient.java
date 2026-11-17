@@ -15,7 +15,8 @@ import org.springframework.web.client.*;
 /** HTTP-only master-data access; incomplete responses fail closed. */
 @Component
 public class DspaceSearchClient {
-    public record Room(long id,long departmentId,String visibility,boolean active,Integer floor,int capacity,String name) {}
+    public record Room(long id,long departmentId,String visibility,boolean active,Integer floor,int capacity,String name,
+                       String location) {}
     public record Seat(long id,String number,PowerSocketType socket,boolean active) {}
     public record LocatedSeat(long roomId,Seat seat) {}
     private static final ZoneId ZONE=ZoneId.of("Asia/Shanghai");
@@ -27,15 +28,30 @@ public class DspaceSearchClient {
         rest=new RestTemplate(factory);
     }
     public Room room(long id,Jwt token,String trace) {
-        JsonNode n=get("/rooms/"+id,token,trace,true);
+        Room result = readRoom(get("/rooms/"+id,token,trace,true));
+        if (result.id() != id) throw SearchFailure.upstream();
+        return result;
+    }
+
+    public List<Room> rooms(Jwt token, String trace) {
+        JsonNode nodes = get("/rooms", token, trace, false);
+        if (!nodes.isArray()) throw SearchFailure.upstream();
+        Map<Long, Room> rooms = new TreeMap<>();
+        for (JsonNode node : nodes) {
+            Room room = readRoom(node);
+            if (rooms.putIfAbsent(room.id(), room) != null) throw SearchFailure.upstream();
+        }
+        return List.copyOf(rooms.values());
+    }
+
+    private static Room readRoom(JsonNode n) {
         try {
             long actual=positive(n,"roomId");
-            if(actual!=id) throw SearchFailure.upstream();
             Integer floor=n.hasNonNull("floor")?Math.toIntExact(positive(n,"floor")):null;
             String visibility=text(n,"visibility");
             if(!List.of("CAMPUS","DEPARTMENT").contains(visibility)) throw SearchFailure.upstream();
             return new Room(actual,positive(n,"departmentId"),visibility,bool(n,"active"),floor,
-                    Math.toIntExact(positive(n,"capacity")),text(n,"name"));
+                    Math.toIntExact(positive(n,"capacity")),text(n,"name"),n.hasNonNull("location")?text(n,"location"):null);
         } catch(IllegalArgumentException|ArithmeticException e) { throw SearchFailure.upstream(); }
     }
     public LocatedSeat seat(long id,Jwt token,String trace) {
@@ -75,15 +91,7 @@ public class DspaceSearchClient {
                 windows.add(new OpenWindow(midnight.plusSeconds(start*60L),midnight.plusSeconds(end*60L)));
             }
         }
-        windows.sort(Comparator.comparing(OpenWindow::from));
-        List<OpenWindow> merged=new ArrayList<>();
-        for(OpenWindow w:windows) {
-            if(!merged.isEmpty() && !w.from().isAfter(merged.get(merged.size()-1).to())) {
-                OpenWindow previous=merged.remove(merged.size()-1);
-                merged.add(new OpenWindow(previous.from(),w.to().isAfter(previous.to())?w.to():previous.to()));
-            } else merged.add(w);
-        }
-        return List.copyOf(merged);
+        return OpenWindow.merge(windows);
     }
     private JsonNode get(String path,Jwt jwt,String trace,boolean roomLookup) {
         HttpHeaders headers=new HttpHeaders(); headers.setBearerAuth(jwt.getTokenValue());

@@ -1,0 +1,152 @@
+import { computed, readonly, ref } from 'vue'
+import { ApiError, http } from '@/shared/api/http'
+
+export const base = '/api/m1/v1'
+const tokenKey = 'csp.token'
+const token = ref(localStorage.getItem(tokenKey))
+const generation = ref(0)
+
+export const signedIn = computed(() => Boolean(token.value))
+export const sessionGeneration = readonly(generation)
+
+export function setStudentToken(value: string | null) {
+  if (value) localStorage.setItem(tokenKey, value)
+  else localStorage.removeItem(tokenKey)
+  if (token.value !== value) {
+    token.value = value
+    generation.value++
+  }
+}
+
+window.addEventListener('storage', event => {
+  if (event.key === tokenKey || event.key === null) {
+    setStudentToken(localStorage.getItem(tokenKey))
+  }
+})
+
+export type Power = 'FIXED' | 'RAIL' | 'NONE'
+export type BookingStatus = 'RESERVED' | 'CHECKED_IN' | 'COMPLETED' | 'VIOLATED' | 'CANCELLED'
+
+export interface WindowRange { from: string; to: string }
+export interface Room {
+  roomId: number
+  name: string
+  location: string
+  openWindows: WindowRange[]
+  availableSeatCount: number
+}
+export interface Seat {
+  seatId: number
+  roomId: number
+  seatNo: string
+  floor: number
+  roomCapacity: number
+  powerSocketType: Power
+}
+export interface Booking {
+  reservationId: number
+  roomName: string
+  seatNo: string
+  timeFrom: string
+  timeTo: string
+  checkinDeadline: string
+  checkedInAt?: string | null
+  status: BookingStatus
+}
+export interface BookingPage { items: Booking[]; total: number; page: number; size: number }
+
+export const powerLabels: Record<Power, string> = { FIXED: '固定插座', RAIL: '轨道插座', NONE: '无插座' }
+export const statusLabels: Record<BookingStatus, string> = {
+  RESERVED: '待签到', CHECKED_IN: '已签到', COMPLETED: '已完成', VIOLATED: '已违约', CANCELLED: '已取消',
+}
+
+export function requestKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function expireSession(error: unknown, issuedToken: string | null) {
+  if (error instanceof ApiError && error.status === 401 && issuedToken === token.value) {
+    setStudentToken(null)
+  }
+}
+
+export async function readSeat<T>(path: string): Promise<T> {
+  const issuedToken = token.value
+  try {
+    return await http.get<T>(base + path)
+  } catch (error) {
+    expireSession(error, issuedToken)
+    throw error
+  }
+}
+
+export function errorMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) return '暂时无法完成操作，请重试。'
+  switch (error.code) {
+    case 'TIMEOUT': return '请求超时，请重试。'
+    case 'NETWORK_ERROR': return '连接失败，请检查网络后重试。'
+    case 'SEAT_ALREADY_TAKEN': return '这个座位在所选时段已被预约，请更换座位或时间。'
+    case 'SEAT_BLOCKED_BY_ROOM': return error.details?.blockSource === 'M3_MAINTENANCE'
+      ? '教室在这个时段维修，请更换教室或时间。' : '教室在这个时段已被整室占用，请更换教室或时间。'
+    case 'SEAT_OUT_OF_OPEN_WINDOW': return '预约时段超出教室开放时间。'
+    case 'SEAT_VIOLATION_LIMIT_REACHED': return typeof error.details?.suspendedUntil === 'string'
+      ? '违约封禁尚未结束，可再次预约时间：' + formatTime(error.details.suspendedUntil)
+      : '违约封禁尚未结束，暂时无法预约。'
+    default: return error.message
+  }
+}
+
+export function useSeatWrite() {
+  const pending = ref(false)
+  const error = ref('')
+  const attempts = new Map<string, string>()
+  async function run<T>(path: string, body?: unknown): Promise<T | undefined> {
+    if (pending.value) return undefined
+    const intent = JSON.stringify([path, body])
+    const key = attempts.get(intent) ?? requestKey()
+    attempts.set(intent, key)
+    const issuedToken = token.value
+    pending.value = true
+    error.value = ''
+    try {
+      const result = await http.post<T>(base + path, body, { idempotencyKey: key })
+      attempts.delete(intent)
+      return result
+    } catch (failure) {
+      expireSession(failure, issuedToken)
+      error.value = errorMessage(failure)
+      return undefined
+    } finally {
+      pending.value = false
+    }
+  }
+  return { pending, error, run }
+}
+
+const shanghaiDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+})
+const shanghaiTime = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
+
+export function localDay(date = new Date()) {
+  const parts = Object.fromEntries(shanghaiDate.formatToParts(date).map(part => [part.type, part.value]))
+  return [parts.year, parts.month, parts.day].join('-')
+}
+
+export function startAt(day: string, hour: number) {
+  return new Date(day + 'T' + String(hour).padStart(2, '0') + ':00:00+08:00')
+}
+
+export function futureStart(day: string, hour: number): Date {
+  const start = startAt(day, hour)
+  if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
+    throw new Error('请选择未来的整点开始时间。')
+  }
+  return start
+}
+
+export function formatTime(value: string) { return shanghaiTime.format(new Date(value)) }
+export function formatRange(from: string, to: string) { return formatTime(from) + ' 至 ' + formatTime(to) }
+export const hours = Array.from({ length: 24 }, (_, hour) => hour)

@@ -83,6 +83,15 @@ public class NotifyMessageEntity {
     @Column(name = "attempt_count", nullable = false)
     private int attemptCount;
 
+    /**
+     * 下一次重试时刻（REQ-D-017 / GAP-021）。
+     *
+     * <p>{@code FAILED} 且非空 = 仍在重试队列，到点自动重投；
+     * {@code FAILED} 且为空 = 重试耗尽，必须人工介入；其余状态恒为空。</p>
+     */
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
+
     @Column(name = "last_error", columnDefinition = "text")
     private String lastError;
 

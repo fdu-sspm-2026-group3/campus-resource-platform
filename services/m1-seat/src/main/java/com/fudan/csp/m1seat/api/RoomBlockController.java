@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fudan.csp.m1seat.application.RoomBlockService;
 import com.fudan.csp.m1seat.domain.RoomBlockCommands.*;
+import com.fudan.csp.m1seat.domain.RoomBlockList;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -22,6 +23,17 @@ public class RoomBlockController {
             @NotBlank @Size(max=255) String reason) {}
     private final RoomBlockService service;
     public RoomBlockController(RoomBlockService service) { this.service=service; }
+
+    @GetMapping("/api/m1/v1/room-blocks")
+    public RoomBlockList list(@RequestParam("roomId") long roomId,
+            @RequestParam(value = "status", required = false) RoomBlockList.Status status,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size,
+            @RequestHeader(value = "X-Caller-Service", required = false) String caller,
+            @AuthenticationPrincipal Jwt jwt) {
+        return service.list(roomId, status, page, size, caller, jwt);
+    }
+
     @PostMapping("/api/m1/v1/room-blocks:release")
     public JsonNode release(@Valid @RequestBody ReleaseRequest q,
             @RequestHeader(value="Idempotency-Key",required=false) String key,

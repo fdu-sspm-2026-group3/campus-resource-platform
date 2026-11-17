@@ -9,7 +9,7 @@ import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** REQ-D-002：按用户名取凭据；口令哈希只在服务层使用，不进入日志或响应。 */
+/** REQ-D-002：查询登录凭据与最小用户资料；口令哈希不进入日志或响应。 */
 @Repository
 public class IdentityUserRepository {
 
@@ -31,6 +31,19 @@ public class IdentityUserRepository {
                 rs.getObject("department_id", Long.class), rs.getBoolean("enabled"),
                 rs.getString("password_hash")), username).stream().findFirst();
     }
+
+    /** 当前用户查询只读取契约需要的列，不触及口令哈希。 */
+    public Optional<UserProfile> findProfileById(long id) {
+        return jdbc.query("""
+                        SELECT id, username, display_name, department_id, enabled
+                          FROM app_user
+                         WHERE id = ? AND deleted_at IS NULL
+                        """, (rs, n) -> new UserProfile(rs.getLong("id"), rs.getString("username"),
+                rs.getString("display_name"), rs.getObject("department_id", Long.class), rs.getBoolean("enabled")),
+                id).stream().findFirst();
+    }
+
+    public record UserProfile(long id, String username, String displayName, Long departmentId, boolean enabled) {}
 
     // ---------------- 登录幂等回执 ----------------
 

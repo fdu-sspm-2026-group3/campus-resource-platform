@@ -43,6 +43,16 @@ public class NotifyException extends RuntimeException {
                 "模板不存在：" + templateCode, Map.of("templateCode", templateCode));
     }
 
+    /**
+     * 模板已停用（GAP-041）：管理端把模板置为 {@code enabled=false} 后，
+     * 新消息一律拒绝。错误码与"模板不存在"区分开，否则调用方会把
+     * 管理端的主动停用误判为配置错误。
+     */
+    public static NotifyException templateDisabled(String templateCode) {
+        return new NotifyException(ErrorCode.TEMPLATE_DISABLED, 409,
+                "模板已停用：" + templateCode, Map.of("templateCode", templateCode));
+    }
+
     public static NotifyException idempotencyConflict(String bizKey) {
         return new NotifyException(ErrorCode.IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, 409,
                 "同一幂等键被用于不同请求体，请检查调用方 bizKey 生成逻辑",

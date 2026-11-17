@@ -6,12 +6,15 @@ import java.time.Instant;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class SeatSearchRepository {
     public record State(List<RoomBlockWindow> blocks,Map<Long,List<ReservationWindow>> reservations) {}
     private final JdbcTemplate jdbc;
     public SeatSearchRepository(JdbcTemplate jdbc) { this.jdbc=jdbc; }
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public State state(SeatSearchCriteria q) {
         // Fetch a conservative candidate set; the calculator retains the request's full Instant precision.
         Timestamp upper=PostgresTimeBounds.ceiling(q.to()),lower=PostgresTimeBounds.floor(q.from());

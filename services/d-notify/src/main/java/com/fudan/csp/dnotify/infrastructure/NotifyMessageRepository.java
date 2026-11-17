@@ -26,6 +26,15 @@ public interface NotifyMessageRepository extends JpaRepository<NotifyMessageEnti
             MessageStatus status, Instant now);
 
     /**
+     * 重试扫描：到点且仍在重试队列中的失败消息（REQ-D-017 / GAP-021）。
+     *
+     * <p>{@code nextRetryAt} 为空的 FAILED 消息不会命中——
+     * 那表示重试次数已耗尽、需要人工介入，后台不得再自动捞起。</p>
+     */
+    List<NotifyMessageEntity> findTop100ByStatusAndNextRetryAtLessThanEqualOrderByNextRetryAtAsc(
+            MessageStatus status, Instant now);
+
+    /**
      * 多条件查询（REQ-D-016）。用原生 SQL 是因为需要查询 recipients 这个 JSONB 数组。
      * 参数全部显式 CAST，避免 PostgreSQL 在 NULL 参数时无法推断类型。
      */

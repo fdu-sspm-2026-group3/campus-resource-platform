@@ -48,6 +48,20 @@ info:
     渠道不可用时返回 `503 CHANNEL_UNAVAILABLE`，消息落库为 `FAILED` 并进入重试队列。
     调用方**不得**因通知失败而回滚自己的业务事务。
 
+    ## 失败重试（GAP-021 / REQ-D-017）
+
+    投递失败的消息进入重试队列，由后台按指数退避自动重投，
+    不需要调用方做任何事。可观察的状态在 `Message.nextRetryAt`：
+
+    - 退避间隔：30s → 2min → 10min → 30min → 2h（最多 5 次重投）
+    - 重试期间 `status` 保持 `FAILED`、`nextRetryAt` 有值
+    - 次数耗尽后 `nextRetryAt` 置空，表示**不再自动恢复，必须人工介入**
+    - 重投成功后 `status=SENT`、`sentAt` 有值、`nextRetryAt` 清空、
+      `attemptCount` 累计（含首次）
+
+    **不静默丢弃**：每一次失败都留有 `lastError` 与 `attemptCount`，
+    管理端可按 `status=FAILED` 查出所有待处理消息。
+
     ## 模板变量（REQ-D-014）
 
     模板声明的变量必须全部提供，否则 `400 TEMPLATE_VARIABLE_MISSING`，
@@ -104,6 +118,9 @@ paths:
         - `scheduledAt` 省略或早于当前时间 → 立即发送（`status=SENT` 或 `FAILED`）
         - `scheduledAt` 在未来 → 落库为 `SCHEDULED`，由调度器到期投递
         - 同一 `bizKey` 重复提交只发送一次（REQ-D-012）
+        - `templateCode` 对应的模板已停用（`enabled=false`）→ `409 TEMPLATE_DISABLED`，
+          **不落库、不发送**；停用只拦截新消息，已受理的 `SCHEDULED` 消息仍按原定时刻投递，
+          已渲染的正文不因模板后续修改而改变
 
         关联需求：REQ-D-012、REQ-D-013、REQ-D-014、REQ-D-015、REQ-D-017。
       operationId: createMessage
@@ -200,7 +217,10 @@ paths:
                 $ref: '#/components/schemas/Error'
 
         '409':
-          description: 幂等键复用于不同请求体 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`
+          description: |
+            幂等键复用于不同请求体 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`；
+            或模板已停用 `TEMPLATE_DISABLED`（该模板被管理端置为 `enabled=false`，
+            新消息不落库、不发送）。
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
             X-Service-Version: { $ref: '#/components/headers/ServiceVersion' }
@@ -706,6 +726,13 @@ components:
           type: array
           items:
             type: string
+        enabled:
+          type: boolean
+          description: |
+            可选，省略时保持原值。置 false 表示停用该模板：
+            `GET /templates` 仍可查到（支持 `enabled` 过滤），
+            但发送侧按模板码取用时的行为见 `PUT` 操作说明。
+            停用是状态变更而非删除，历史消息的 `templateCode` 仍可追溯。
 
     # --------------------------------------------------------------------------
     # 响应
@@ -745,6 +772,16 @@ components:
           type: integer
           minimum: 0
           description: 已尝试投递次数
+        nextRetryAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            下一次重试的时刻（GAP-021 / REQ-D-017）。
+            - `FAILED` 且非空：仍在重试队列中，到点会自动重投
+            - `FAILED` 且为空：重试次数已耗尽或不可自动重试，**必须人工介入**，
+              调用方据此判断"这条通知不会自己恢复了"
+            - 其余状态恒为空
         lastError:
           type: string
           description: 最近一次失败原因（FAILED 时有值）
@@ -838,5 +875,6 @@ components:
         - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
         - TEMPLATE_NOT_FOUND
         - TEMPLATE_VARIABLE_MISSING
+        - TEMPLATE_DISABLED
         - CHANNEL_UNAVAILABLE
         - INTERNAL_ERROR
