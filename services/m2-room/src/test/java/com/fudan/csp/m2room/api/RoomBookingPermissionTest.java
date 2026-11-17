@@ -37,6 +37,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -95,6 +96,8 @@ class RoomBookingPermissionTest {
 
     @BeforeEach
     void preparePermissionScenario(TestInfo testInfo) {
+        // HttpURLConnection 的流式 POST 在 401 时先抛异常，导致无法检查真实错误响应。
+        http.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
         identityStatus = 200;
         expectedAuthorization = null;
         CALLS.clear();
