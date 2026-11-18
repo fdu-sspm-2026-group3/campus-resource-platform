@@ -66,3 +66,12 @@ logging:
   level:
     root: INFO
     com.fudan.csp: DEBUG
+
+dspace:
+  d-identity:
+    base-url: ${D_IDENTITY_BASE_URL:http://d-identity:8080/api/d/identity/v1}
+  audit:
+    token: ${D_SPACE_AUDIT_TOKEN:}
+    scheduling-enabled: ${D_SPACE_AUDIT_SCHEDULING_ENABLED:true}
+    poll-ms: ${D_SPACE_AUDIT_POLL_MS:30000}
+    retry-seconds: ${D_SPACE_AUDIT_RETRY_SECONDS:30}

@@ -16,13 +16,13 @@
 5. **从空库必须能一次性重放到最新版本**（REQ-P-022）。验证方式：`make reset`。
 6. 时间列统一 `TIMESTAMPTZ`；软删除用 `deleted_at`，不用物理删除（R-06）。
 
-## 当前状态
+## 当前状态（2026-11-18）
 
-**尚未添加迁移脚本。** 第一个迁移脚本的提交块见 `docs/10-实施序列与提交剧本.md`：
+| 脚本 | 用途 |
+|---|---|
+| [V1__space_master.sql](V1__space_master.sql) | 教室、座位、周开放窗口、日期例外及其窗口五张主数据表 |
+| [V2__search_room_metadata.sql](V2__search_room_metadata.sql) | 新增结构化楼层和可见范围，不推测历史楼层 |
+| [V3__room_availability_support.sql](V3__room_availability_support.sql) | 可用性幂等回执及审计待发表，只有本库外键 |
+| [R__seed_space.sql](R__seed_space.sql) | 示例教室、座位及配套周开放规则，不覆盖既有业务数据 |
 
-- `d-identity` → `G2-02`（RBAC 五表 + 用户院系表）
-- `d-space` → `G1-02`（教室、座位、开放时间规则表）
-- `d-notify` → `G3-02`（消息、模板、渠道表）
-- `m1-seat` → `G1-11`（座位预约表、教室阻断表、状态变更日志表）
-- `m2-room` → `G2-13`（申请、审批链、审批记录表）
-- `m3-ticket` → `G3-13`（工单、流转日志、评价表）
+本次只刷新说明，没有修改上述 SQL。V3 的隔离空库迁移、启动及重复执行已验证；没有清空现有环境执行完整 `make reset`，不冒称全栈 A-RESET 已通过。

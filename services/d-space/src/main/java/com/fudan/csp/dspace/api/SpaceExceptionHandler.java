@@ -18,9 +18,22 @@ public class SpaceExceptionHandler {
         return ResponseEntity.status(404).body(ApiError.of("RESOURCE_NOT_FOUND", "资源不存在或已注销", request));
     }
     @ExceptionHandler({ConstraintViolationException.class, MethodArgumentTypeMismatchException.class,
-            org.springframework.web.bind.MissingServletRequestParameterException.class})
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.bind.MissingRequestHeaderException.class,
+            org.springframework.http.converter.HttpMessageNotReadableException.class,
+            com.fudan.csp.dspace.domain.AvailabilityFailure.Invalid.class})
     public ResponseEntity<ApiError> invalid(Exception e, HttpServletRequest request) {
         return ResponseEntity.badRequest().body(ApiError.of("INVALID_ARGUMENT", "请求参数格式或取值错误", request));
+    }
+    @ExceptionHandler(com.fudan.csp.dspace.domain.AvailabilityFailure.KeyConflict.class)
+    public ResponseEntity<ApiError> keyConflict(Exception e, HttpServletRequest request) {
+        return ResponseEntity.status(409).body(ApiError.of("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY",
+                "该幂等键已用于不同请求", request));
+    }
+    @ExceptionHandler(com.fudan.csp.dspace.domain.AvailabilityFailure.InvalidActor.class)
+    public ResponseEntity<ApiError> invalidActor(Exception e, HttpServletRequest request) {
+        return ResponseEntity.status(401).header("WWW-Authenticate", "Bearer")
+                .body(ApiError.of("UNAUTHENTICATED", "身份标识无效", request));
     }
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> unexpected(Exception e, HttpServletRequest request) {
