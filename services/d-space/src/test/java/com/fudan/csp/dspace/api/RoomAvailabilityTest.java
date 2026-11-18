@@ -217,6 +217,142 @@ class RoomAvailabilityTest {
         assertThat(opening.path("windows").get(0).path("from").asText()).isEqualTo("08:00");
     }
 
+    @Test
+    void req_d_011_successPersistsTheOriginalResponseAndRequestFingerprint() throws Exception {
+        JsonNode response = expect(send(roomId, admin, key, body(false, "考试占用")), 200, null);
+        var stored = receipts();
+        assertThat(stored).hasSize(1);
+        assertThat(stored.get(0).get("actor_id")).isEqualTo(17L);
+        assertThat(stored.get(0).get("idempotency_key")).isEqualTo(key);
+        assertThat(stored.get(0).get("request_hash").toString()).matches("[0-9a-f]{64}");
+        assertThat(stored.get(0).get("response_status")).isEqualTo(200);
+        assertThat(JSON.readTree(stored.get(0).get("response_body").toString())).isEqualTo(response);
+        assertThat(stored.get(0).get("deleted_at")).isNull();
+    }
+
+    @Test
+    void req_d_011_successPersistsAnAuditablePendingEvent() throws Exception {
+        var earliest = clock.instant();
+        MvcResult result = send(roomId, admin, key, body(false, "考试占用"));
+        expect(result, 200, null);
+        var stored = audits();
+        assertThat(stored).hasSize(1);
+        var event = stored.get(0);
+        assertThat(event.get("receipt_id")).isEqualTo(receipts().get(0).get("id"));
+        assertThat(event.get("status")).isEqualTo("PENDING");
+        assertThat(event.get("attempts")).isEqualTo(0);
+        assertThat(event.get("delivered_at")).isNull();
+        JsonNode payload = JSON.readTree(event.get("payload").toString());
+        assertThat(payload.path("eventId").asText()).isEqualTo(event.get("event_id").toString());
+        assertThat(payload.path("service").asText()).isEqualTo("d-space");
+        assertThat(payload.path("actorId").asLong()).isEqualTo(17L);
+        assertThat(payload.path("actorType").asText()).isEqualTo("USER");
+        assertThat(payload.path("action").asText()).isNotBlank();
+        assertThat(payload.path("resourceType").asText()).isNotBlank();
+        assertThat(payload.path("resourceId").asText()).isEqualTo(Long.toString(roomId));
+        assertThat(payload.path("before").path("active").booleanValue()).isTrue();
+        assertThat(payload.path("after").has("active")).isTrue();
+        assertThat(payload.path("after").path("active").booleanValue()).isFalse();
+        // AuditEvent 禁止顶层 reason；允许在 before/after 的扩展字段中记录原因。
+        assertThat(List.of(payload.path("before").path("reason").asText(),
+                payload.path("after").path("reason").asText())).contains("考试占用");
+        assertThat(payload.has("reason")).isFalse();
+        assertThat(payload.path("requestId").asText())
+                .isEqualTo(result.getResponse().getHeader("X-Request-Id"));
+        assertThat(UUID.fromString(payload.path("requestId").asText()).toString())
+                .isEqualTo(payload.path("requestId").asText());
+        assertThat(java.time.Instant.parse(payload.path("occurredAt").asText()))
+                .isBetween(earliest, clock.instant());
+    }
+
+    @Test
+    void req_d_011_replayLeavesPersistedReceiptAndAuditUnchanged() throws Exception {
+        JsonNode first = expect(send(roomId, admin, key, body(false, "考试占用")), 200, null);
+        var receipt = receipts();
+        var audit = audits();
+        assertThat(receipt).hasSize(1);
+        assertThat(audit).hasSize(1);
+        assertThat(expect(send(roomId, admin, key, body(false, "考试占用")), 200, null)).isEqualTo(first);
+        assertThat(receipts()).isEqualTo(receipt);
+        assertThat(audits()).isEqualTo(audit);
+    }
+
+    @Test
+    void req_d_011_jsonPropertyOrderDoesNotCreateASecondOperation() throws Exception {
+        JsonNode first = expect(send(roomId, admin, key,
+                "{\"active\":false,\"reason\":\"考试占用\"}"), 200, null);
+        var receipt = receipts();
+        var audit = audits();
+        assertThat(expect(send(roomId, admin, key,
+                "{ \"reason\":\"考试占用\", \"active\": false }"), 200, null)).isEqualTo(first);
+        assertThat(receipts()).hasSize(1).isEqualTo(receipt);
+        assertThat(audits()).hasSize(1).isEqualTo(audit);
+    }
+
+    @Test
+    void req_d_011_changedReasonConflictsWithoutAnotherAuditEvent() throws Exception {
+        expect(send(roomId, admin, key, body(false, "考试占用")), 200, null);
+        var receipt = receipts();
+        var audit = audits();
+        var before = room();
+        expect(send(roomId, admin, key, body(false, "会议占用")), 409,
+                "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY");
+        assertThat(room()).isEqualTo(before);
+        assertThat(receipts()).hasSize(1).isEqualTo(receipt);
+        assertThat(audits()).hasSize(1).isEqualTo(audit);
+    }
+
+    @Test
+    void req_d_011_sameActorCannotReuseKeyForAnotherRoom() throws Exception {
+        long otherRoom = jdbc.queryForObject("INSERT INTO room(name,location,department_id,capacity,"
+                + "active,created_at,updated_at) VALUES ('另一测试教室','测试楼',12,60,true,"
+                + TS + "," + TS + ") RETURNING id", Long.class);
+        var otherBefore = jdbc.queryForMap("SELECT * FROM room WHERE id=?", otherRoom);
+        expect(send(roomId, admin, key, body(false, "考试占用")), 200, null);
+        var receipt = receipts();
+        var audit = audits();
+        expect(send(otherRoom, admin, key, body(false, "考试占用")), 409,
+                "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY");
+        assertThat(jdbc.queryForMap("SELECT * FROM room WHERE id=?", otherRoom)).isEqualTo(otherBefore);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_availability_receipt WHERE room_id=?",
+                Integer.class, otherRoom)).isZero();
+        assertThat(receipts()).isEqualTo(receipt);
+        assertThat(audits()).isEqualTo(audit);
+    }
+
+    @Test
+    void req_d_011_idempotencyKeysAreIsolatedBetweenActors() throws Exception {
+        expect(send(roomId, admin, key, body(false, "考试占用")), 200, null);
+        String otherAdmin = token(19, List.of("SPACE_ADMIN"), List.of());
+        JsonNode second = expect(send(roomId, otherAdmin, key, body(true, "考试结束")), 200, null);
+        assertThat(second.path("active").asBoolean()).isTrue();
+        assertThat(room().get("active")).isEqualTo(true);
+        assertThat(receipts()).hasSize(2).extracting(r -> r.get("actor_id")).containsExactly(17L, 19L);
+        assertThat(audits()).hasSize(2);
+    }
+
+    @Test
+    void req_d_011_rejectedRequestsDoNotCreateReceiptsOrAuditEvents() throws Exception {
+        expect(send(roomId, null, key, body(false, "考试占用")), 401, "UNAUTHENTICATED");
+        assertThat(receipts()).isEmpty();
+        assertThat(audits()).isEmpty();
+        expect(send(roomId, reader, key, body(false, "考试占用")), 403, "FORBIDDEN_MISSING_PERMISSION");
+        assertThat(receipts()).isEmpty();
+        assertThat(audits()).isEmpty();
+        expect(send(roomId, admin, key, "{}"), 400, "INVALID_ARGUMENT");
+        assertThat(receipts()).isEmpty();
+        assertThat(audits()).isEmpty();
+    }
+
+    private List<Map<String, Object>> receipts() {
+        return jdbc.queryForList("SELECT * FROM room_availability_receipt WHERE room_id=? ORDER BY id", roomId);
+    }
+
+    private List<Map<String, Object>> audits() {
+        return jdbc.queryForList("SELECT o.* FROM room_availability_audit_outbox o "
+                + "JOIN room_availability_receipt r ON r.id=o.receipt_id WHERE r.room_id=? ORDER BY o.id", roomId);
+    }
+
     private JsonNode expect(MvcResult result, int status, String code) throws Exception {
         assertThat(result.getResponse().getStatus()).isEqualTo(status);
         JsonNode response = JSON.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
