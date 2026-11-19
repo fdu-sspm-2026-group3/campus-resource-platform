@@ -56,16 +56,18 @@ public class RoomAvailabilityAuditDispatcher {
         if (stopped || token.isBlank()) return;
         try {
             // Each transaction owns only an outbox row, never a room or receipt business lock.
-            for (int count = 0; count < 10 && !stopped; count++) {
-                if (!Boolean.TRUE.equals(transactions.execute(s -> deliverNext()))) break;
+            for (String table : new String[]{"room_availability_audit_outbox", "space_write_audit_outbox"}) {
+                for (int count = 0; count < 10 && !stopped; count++) {
+                    if (!Boolean.TRUE.equals(transactions.execute(s -> deliverNext(table)))) break;
+                }
             }
         } catch (DataAccessException | TransactionException e) {
             LOG.warn("审计队列暂不可用 traceId=unavailable exception={}", e.getClass().getSimpleName());
         }
     }
 
-    private boolean deliverNext() {
-        var rows = jdbc.query("SELECT id,event_id,payload::text FROM room_availability_audit_outbox "
+    private boolean deliverNext(String table) {
+        var rows = jdbc.query("SELECT id,event_id,payload::text FROM " + table + " "
                 + "WHERE status='PENDING' AND deleted_at IS NULL AND next_attempt_at<=? "
                 + "ORDER BY next_attempt_at,id LIMIT 1 FOR UPDATE SKIP LOCKED",
                 (r, n) -> new Pending(r.getLong(1), r.getObject(2, UUID.class), r.getString(3)),
@@ -75,11 +77,11 @@ public class RoomAvailabilityAuditDispatcher {
         boolean accepted = send(row);
         var now = clock.instant();
         if (accepted) {
-            jdbc.update("UPDATE room_availability_audit_outbox SET status='DELIVERED',delivered_at=?,"
+            jdbc.update("UPDATE " + table + " SET status='DELIVERED',delivered_at=?,"
                     + "updated_at=? WHERE id=?", Timestamp.from(now), Timestamp.from(now), row.id());
         } else {
             // Count failed delivery cycles, each containing at most two immediate retries.
-            jdbc.update("UPDATE room_availability_audit_outbox SET attempts=attempts+1,next_attempt_at=?,"
+            jdbc.update("UPDATE " + table + " SET attempts=attempts+1,next_attempt_at=?,"
                     + "updated_at=? WHERE id=?", Timestamp.from(now.plusSeconds(retrySeconds)),
                     Timestamp.from(now), row.id());
         }
