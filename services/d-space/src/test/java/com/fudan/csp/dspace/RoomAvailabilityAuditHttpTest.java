@@ -71,6 +71,9 @@ class RoomAvailabilityAuditHttpTest {
             try (var connection = java.sql.DriverManager.getConnection(PG.getJdbcUrl(), PG.getUsername(), PG.getPassword());
                     var statement = connection.prepareStatement("UPDATE room_availability_audit_outbox SET deleted_at=?")) {
                 statement.setTimestamp(1, Timestamp.from(CLOCK.instant())); statement.executeUpdate();
+                try (var generic = connection.prepareStatement("UPDATE space_write_audit_outbox SET deleted_at=?")) {
+                    generic.setTimestamp(1, Timestamp.from(CLOCK.instant())); generic.executeUpdate();
+                }
             } catch (java.sql.SQLException e) { throw new IllegalStateException("Cannot isolate audit cases", e); }
         }
     }
@@ -200,6 +203,38 @@ class RoomAvailabilityAuditHttpTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM room_availability_audit_outbox o "
                     + "JOIN room_availability_receipt r ON r.id=o.receipt_id WHERE r.room_id=?", Integer.class, roomId)).isEqualTo(1);
         } finally { start.countDown(); threads.shutdownNow(); }
+    }
+
+    @Test void req_d_007_createdRoomAuditAnd201ReplyRecoverAfterRestart() throws Exception {
+        app.close(); start(""); jdbc = app.getBean(JdbcTemplate.class);
+        var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(HTTP.signer.getKeyID()).build(),
+                new JWTClaimsSet.Builder().subject("17").claim("permissions", List.of("SPACE_ADMIN"))
+                        .expirationTime(Date.from(CLOCK.instant().plusSeconds(600))).build());
+        token.sign(new RSASSASigner(HTTP.signer));
+        int port = ((ServletWebServerApplicationContext) app).getWebServer().getPort();
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/d/space/v1/rooms"))
+                .timeout(Duration.ofSeconds(5)).header("Authorization", "Bearer " + token.serialize())
+                .header("Idempotency-Key", key).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"name\":\"审计创建\",\"location\":\"测试楼\",\"departmentId\":12,\"capacity\":60}")).build();
+        var first = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(first.statusCode()).isEqualTo(201);
+        long createdId = JSON.readTree(first.body()).path("roomId").longValue();
+        var event = jdbc.queryForMap("SELECT o.* FROM space_write_audit_outbox o JOIN space_write_receipt r "
+                + "ON r.id=o.receipt_id WHERE r.room_id=?", createdId);
+        assertThat(event.get("status")).isEqualTo("PENDING");
+        app.close(); HTTP.status.set(202); start(CREDENTIAL); jdbc = app.getBean(JdbcTemplate.class);
+        eventually(() -> assertThat(jdbc.queryForObject("SELECT status FROM space_write_audit_outbox WHERE id=?",
+                String.class, event.get("id"))).isEqualTo("DELIVERED"));
+        assertThat(HTTP.calls).hasSize(1);
+        assertThat(HTTP.calls.get(0).key()).isEqualTo(event.get("event_id").toString());
+        assertThat(HTTP.calls.get(0).body().path("resourceId").asText()).isEqualTo(Long.toString(createdId));
+        int restartedPort = ((ServletWebServerApplicationContext) app).getWebServer().getPort();
+        var replayRequest = HttpRequest.newBuilder(request, (k, v) -> true)
+                .uri(URI.create("http://127.0.0.1:" + restartedPort + "/api/d/space/v1/rooms")).build();
+        var replay = CLIENT.send(replayRequest, HttpResponse.BodyHandlers.ofString());
+        assertThat(replay.statusCode()).isEqualTo(201);
+        assertThat(JSON.readTree(replay.body())).isEqualTo(JSON.readTree(first.body()));
+        assertThat(HTTP.calls).hasSize(1);
     }
 
     private void start(String credential) {
