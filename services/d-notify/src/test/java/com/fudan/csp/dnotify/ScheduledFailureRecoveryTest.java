@@ -29,7 +29,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-@SpringBootTest(properties = "notify.dispatch-interval-ms=3600000")
+@SpringBootTest(properties = {
+        "notify.dispatch-interval-ms=3600000",
+        "notify.dispatch-initial-delay-ms=3600000"
+})
 @Import(ScheduledFailureRecoveryTest.Infrastructure.class)
 @Testcontainers
 class ScheduledFailureRecoveryTest {
