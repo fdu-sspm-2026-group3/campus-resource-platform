@@ -49,7 +49,8 @@ public class ScheduledDispatcher {
         this.retryPolicy = retryPolicy;
     }
 
-    @Scheduled(fixedDelayString = "${notify.dispatch-interval-ms:60000}")
+    @Scheduled(fixedDelayString = "${notify.dispatch-interval-ms:60000}",
+            initialDelayString = "${notify.dispatch-initial-delay-ms:0}")
     @Transactional
     public void dispatchDue() {
         Instant now = clock.instant();
