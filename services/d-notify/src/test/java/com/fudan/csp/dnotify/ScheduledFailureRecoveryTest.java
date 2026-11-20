@@ -9,6 +9,9 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,9 +52,23 @@ class ScheduledFailureRecoveryTest {
         final AtomicInteger deliveries = new AtomicInteger();
         boolean recovered;
         boolean throwsException;
+        boolean blocking;
+        CountDownLatch entered;
+        CountDownLatch secondEntered;
+        CountDownLatch release;
         @Override public Channel channel() { return Channel.EMAIL; }
         @Override public DeliveryResult send(DeliveryTarget target) {
-            deliveries.incrementAndGet();
+            int count = deliveries.incrementAndGet();
+            if (blocking) {
+                entered.countDown();
+                if (count > 1) secondEntered.countDown();
+                try {
+                    if (!release.await(10, TimeUnit.SECONDS)) return DeliveryResult.failure("fixture timeout");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return DeliveryResult.failure("fixture interrupted");
+                }
+            }
             if (throwsException) throw new IllegalStateException("fixture transport failure");
             return recovered ? DeliveryResult.ok() : DeliveryResult.failure("fixture unavailable");
         }
@@ -69,6 +86,10 @@ class ScheduledFailureRecoveryTest {
         channel.recovered = false;
         channel.throwsException = false;
         channel.deliveries.set(0);
+        channel.blocking = false;
+        channel.entered = new CountDownLatch(1);
+        channel.secondEntered = new CountDownLatch(1);
+        channel.release = new CountDownLatch(1);
     }
 
     @Test void req_d_017_scheduledFailureRetriesAfterRecoveryWithoutDuplicateDelivery() {
@@ -117,6 +138,42 @@ class ScheduledFailureRecoveryTest {
         assertThat(retryAt("throws")).isAfter(clock.instant());
         assertThat(state("other").get("status")).isEqualTo("SENT");
         assertThat(attempts("other")).isEqualTo(1);
+    }
+
+    @Test void req_d_015_concurrentDispatchersClaimDueMessageOnlyOnce() throws Exception {
+        assertSingleClaim("concurrent", false);
+    }
+
+    @Test void req_d_017_concurrentDispatchersClaimRetryOnlyOnce() throws Exception {
+        assertSingleClaim("concurrentRetry", true);
+    }
+
+    private void assertSingleClaim(String suffix, boolean retry) throws Exception {
+        insert(suffix, "EMAIL");
+        if (retry) {
+            jdbc.update("""
+                    UPDATE notify_message SET status='FAILED',attempt_count=1,next_retry_at=scheduled_at
+                    WHERE biz_key=?
+                    """, "p6:scheduled:" + suffix);
+        }
+        channel.blocking = true;
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            var first = workers.submit(dispatcher::dispatchDue);
+            assertThat(channel.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            var second = workers.submit(dispatcher::dispatchDue);
+            channel.secondEntered.await(2, TimeUnit.SECONDS);
+            channel.release.countDown();
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+            assertThat(channel.deliveries.get()).as("Concurrent workers must not redeliver").isEqualTo(1);
+            assertThat(attempts(suffix)).isEqualTo(retry ? 2 : 1);
+            assertThat(state(suffix).get("status")).isEqualTo("FAILED");
+            assertThat(retryAt(suffix)).isAfter(clock.instant());
+        } finally {
+            channel.release.countDown();
+            workers.shutdownNow();
+        }
     }
 
     private void insert(String suffix, String channelName) {
