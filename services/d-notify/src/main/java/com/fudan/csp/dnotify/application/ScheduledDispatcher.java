@@ -92,6 +92,8 @@ public class ScheduledDispatcher {
         NotificationChannel channel = router.resolve(message.getChannel());
         message.setUpdatedAt(now);
         message.setAttemptCount(message.getAttemptCount() + 1);
+        message.setStatus(MessageStatus.FAILED);
+        message.setSentAt(null);
 
         if (channel == null) {
             // 渠道仍然不可用：继续排队，直到次数耗尽
@@ -102,11 +104,7 @@ public class ScheduledDispatcher {
             return;
         }
 
-        List<String> addresses = message.getRecipients().stream()
-                .map(Recipient::address)
-                .toList();
-        NotificationChannel.DeliveryResult result = channel.send(
-                new DeliveryTarget(message.getSubjectRendered(), message.getBodyRendered(), addresses));
+        NotificationChannel.DeliveryResult result = send(channel, message);
 
         if (result.success()) {
             message.setStatus(MessageStatus.SENT);
@@ -130,32 +128,20 @@ public class ScheduledDispatcher {
     }
 
     private void deliver(NotifyMessageEntity message, Instant now) {
-        NotificationChannel channel = router.resolve(message.getChannel());
-        message.setUpdatedAt(now);
+        // First scheduled attempts need the same durable failure state as retries.
+        retry(message, now);
+    }
 
-        if (channel == null) {
-            message.setStatus(MessageStatus.FAILED);
-            message.setLastError("渠道不可用：" + message.getChannel());
-            log.warn("消息 {} 渠道不可用，置为 FAILED", message.getMessageId());
-            return;
-        }
-
-        List<String> addresses = message.getRecipients().stream()
-                .map(Recipient::address)
-                .toList();
-
-        NotificationChannel.DeliveryResult result = channel.send(
-                new DeliveryTarget(message.getSubjectRendered(), message.getBodyRendered(), addresses));
-
-        message.setAttemptCount(message.getAttemptCount() + 1);
-        if (result.success()) {
-            message.setStatus(MessageStatus.SENT);
-            message.setSentAt(now);
-            message.setLastError(null);
-        } else {
-            message.setStatus(MessageStatus.FAILED);
-            message.setLastError(result.error());
-            log.warn("消息 {} 投递失败：{}", message.getMessageId(), result.error());
+    private NotificationChannel.DeliveryResult send(NotificationChannel channel, NotifyMessageEntity message) {
+        try {
+            List<String> addresses = message.getRecipients().stream().map(Recipient::address).toList();
+            var result = channel.send(new DeliveryTarget(
+                    message.getSubjectRendered(), message.getBodyRendered(), addresses));
+            return result == null ? NotificationChannel.DeliveryResult.failure("渠道未返回投递结果") : result;
+        } catch (RuntimeException failure) {
+            // Transport exception text can contain addresses or credentials.
+            log.warn("消息 {} 渠道投递异常：{}", message.getMessageId(), failure.getClass().getSimpleName());
+            return NotificationChannel.DeliveryResult.failure("渠道投递异常：" + failure.getClass().getSimpleName());
         }
     }
 }
