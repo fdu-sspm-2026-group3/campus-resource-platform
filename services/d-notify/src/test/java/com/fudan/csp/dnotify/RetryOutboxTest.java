@@ -316,7 +316,8 @@ class RetryOutboxTest {
                 "bizKey", bizKey,
                 "templateCode", TEMPLATE_CODE,
                 "channel", channel,
-                "recipients", List.of(Map.of("userId", 1024, "email", "z@fudan.edu.cn")),
+                "recipients", List.of(Map.of("userId", 1024, "email", "z@fudan.edu.cn",
+                        "wechatOpenId", "fixture-openid")),
                 "variables", Map.of(
                         "roomName", "3 号楼 201",
                         "seatNo", "A-101-03",

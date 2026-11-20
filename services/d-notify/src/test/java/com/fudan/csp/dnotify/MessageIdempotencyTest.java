@@ -156,7 +156,7 @@ class MessageIdempotencyTest {
         var first = post(body);
         assertThat(first.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         String legacy = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest("P6_IDEMPOTENCY|EMAIL|17:null:null|a=one".getBytes(StandardCharsets.UTF_8)));
+                .digest("P6_IDEMPOTENCY|EMAIL|17:fixture@example.invalid:null|a=one".getBytes(StandardCharsets.UTF_8)));
         jdbc.update("UPDATE notify_message SET request_fingerprint=? WHERE biz_key=?",
                 legacy, body.get("bizKey"));
         var replay = post(body);
@@ -171,7 +171,7 @@ class MessageIdempotencyTest {
         body.put("bizKey", "p6:idempotency:" + suffix);
         body.put("templateCode", "P6_IDEMPOTENCY");
         body.put("channel", "EMAIL");
-        body.put("recipients", List.of(Map.of("userId", 17)));
+        body.put("recipients", List.of(Map.of("userId", 17, "email", "fixture@example.invalid")));
         body.put("variables", Map.of("a", "one"));
         return body;
     }
