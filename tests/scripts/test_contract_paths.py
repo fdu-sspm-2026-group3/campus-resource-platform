@@ -105,6 +105,67 @@ class ContractPathsTest(unittest.TestCase):
             },
         )
 
+    def test_req_x_013_quoted_paths_keep_actions_and_all_supported_methods(self):
+        self.assert_operations(
+            """paths:
+  /tickets/{id}:
+    get:
+  "/tickets/{id}:dispatch":
+    post:
+  '/tickets/{id}:cancel':
+    post:
+  "/tickets/{id}/timeline":
+    head:
+    options:
+""",
+            {
+                ("GET", "/tickets/{id}"),
+                ("POST", "/tickets/{id}:dispatch"),
+                ("POST", "/tickets/{id}:cancel"),
+                ("HEAD", "/tickets/{id}/timeline"),
+                ("OPTIONS", "/tickets/{id}/timeline"),
+            },
+        )
+
+    def test_req_x_013_m3_contract_has_exactly_eleven_operations(self):
+        self.assert_operations(
+            (ROOT / "contracts/m3-ticket.v1.yaml").read_text(),
+            {
+                ("POST", "/tickets"), ("GET", "/tickets"), ("GET", "/tickets/{id}"),
+                *{("POST", "/tickets/{id}:" + action) for action in
+                  ("dispatch", "start", "complete", "accept", "reject", "cancel")},
+                ("POST", "/tickets/{id}/rating"), ("GET", "/tickets/{id}/timeline"),
+            },
+        )
+
+    def test_req_x_013_quoted_action_keeps_its_own_404_metadata(self):
+        program = parser_program(
+            "tests/e2e/contract-smoke.sh", r"ops=\"\$\(awk '(.*?)'\s+\"\$\{contract\}\""
+        )
+        result = subprocess.run(
+            ["awk", program],
+            input="""paths:
+  /tickets/{id}:
+    get:
+      responses:
+        '404':
+          description: Missing
+  "/tickets/{id}:dispatch":
+    post:
+      responses:
+        '200':
+          description: OK
+  '/tickets/{id}:cancel':
+    post:
+      responses:
+        '404':
+          description: Missing
+""", text=True, capture_output=True, check=True,
+        )
+        self.assertEqual(set(result.stdout.splitlines()), {
+            "GET /tickets/{id} 1", "POST /tickets/{id}:dispatch 0", "POST /tickets/{id}:cancel 1",
+        })
+
     def test_req_x_013_smoke_parser_keeps_404_metadata_per_operation(self):
         program = parser_program(
             "tests/e2e/contract-smoke.sh", r"ops=\"\$\(awk '(.*?)'\s+\"\$\{contract\}\""
