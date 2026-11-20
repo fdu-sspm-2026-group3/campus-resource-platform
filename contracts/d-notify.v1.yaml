@@ -34,7 +34,11 @@ info:
     - 所有接口需 JWT，使用缓存的 JWKS 公钥本地验签（不逐请求调用 d-identity）。
     - 模板管理写操作（POST/PUT /templates）需 `NOTIFY_ADMIN` 权限。
     - 消息发送接口供服务间调用（M1/M2/M3），由 `X-Caller-Service` 标识调用方。
-    - `X-Request-Id` 缺失时由服务端生成并回传。
+    - `X-Request-Id` 为 UUID；缺失、空白或不符合 UUID 格式时由服务端生成并回传。
+      错误体 `traceId` 与响应追踪头一致，成功与失败均回传 `X-Service-Version`。
+    - 非法 JSON、字段类型或枚举、分页越界、缺失收件人 userId、无效邮箱，
+      以及指定 EMAIL/WECHAT 却缺少对应地址时返回 `400 INVALID_ARGUMENT`，
+      不受理、不落库、不投递。参数错误信息不暴露 Java 类型、堆栈或原始请求体。
     - 错误响应 `code` 引用下方 `ErrorCode` 枚举。
 
     ## 幂等（R-12 / REQ-D-012）
@@ -586,7 +590,7 @@ components:
       name: X-Request-Id
       in: header
       required: false
-      description: 追踪 ID；省略时由服务端生成并在响应中回传
+      description: UUID 追踪 ID；省略、空白或格式无效时生成新 UUID，在响应及错误 traceId 回传
       schema: { type: string, format: uuid }
     CallerService:
       name: X-Caller-Service
@@ -780,9 +784,8 @@ components:
           minimum: 0
           description: 已尝试投递次数
         nextRetryAt:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
           description: |
             下一次重试的时刻（GAP-021 / REQ-D-017）。
             - `FAILED` 且非空：仍在重试队列中，到点会自动重投
