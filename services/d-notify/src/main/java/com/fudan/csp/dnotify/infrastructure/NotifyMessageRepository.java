@@ -7,10 +7,12 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.fudan.csp.dnotify.domain.MessageStatus;
+import jakarta.persistence.LockModeType;
 
 /**
  * 通知消息仓储。
@@ -18,6 +20,11 @@ import com.fudan.csp.dnotify.domain.MessageStatus;
 public interface NotifyMessageRepository extends JpaRepository<NotifyMessageEntity, Long> {
 
     Optional<NotifyMessageEntity> findByMessageId(String messageId);
+
+    /** Cancellation must decide using the state committed by any active dispatcher. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from NotifyMessageEntity m where m.messageId = :messageId")
+    Optional<NotifyMessageEntity> findForUpdateByMessageId(@Param("messageId") String messageId);
 
     Optional<NotifyMessageEntity> findByBizKey(String bizKey);
 

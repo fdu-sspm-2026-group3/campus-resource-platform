@@ -191,7 +191,7 @@ public class MessageService {
      */
     @Transactional
     public MessageView cancel(String messageId) {
-        NotifyMessageEntity entity = messages.findByMessageId(messageId)
+        NotifyMessageEntity entity = messages.findForUpdateByMessageId(messageId)
                 .orElseThrow(() -> NotifyException.messageNotFound(messageId));
 
         if (entity.getStatus() != MessageStatus.SCHEDULED) {
