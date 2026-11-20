@@ -16,20 +16,24 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.awaitility.Awaitility.await;
 
-@SpringBootTest(properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "notify.dispatch-interval-ms=3600000",
         "notify.dispatch-initial-delay-ms=3600000"
 })
@@ -42,6 +46,7 @@ class ScheduledFailureRecoveryTest {
     @Autowired ScheduledDispatcher dispatcher;
     @Autowired TestClock clock;
     @Autowired RecoveringChannel channel;
+    @Autowired TestRestTemplate rest;
 
     static class TestClock extends Clock {
         private Instant time = Instant.parse("2026-11-20T09:00:00Z");
@@ -149,6 +154,39 @@ class ScheduledFailureRecoveryTest {
 
     @Test void req_d_017_concurrentDispatchersClaimRetryOnlyOnce() throws Exception {
         assertSingleClaim("concurrentRetry", true);
+    }
+
+    @Test void req_d_015_cancellationDuringDeliveryCannotOverwriteSentState() throws Exception {
+        insert("cancelRace", "EMAIL");
+        channel.blocking = true;
+        channel.recovered = true;
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            var dispatch = workers.submit(dispatcher::dispatchDue);
+            assertThat(channel.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            var cancel = workers.submit(() -> rest.exchange(
+                    "/api/d/notify/v1/messages/ntf_p6_cancelRace", HttpMethod.DELETE, null, Map.class));
+            // Observe the actual PostgreSQL lock wait before permitting delivery to commit.
+            await().atMost(5, TimeUnit.SECONDS).until(() -> jdbc.queryForObject("""
+                    SELECT count(*) FROM pg_stat_activity
+                    WHERE pid <> pg_backend_pid() AND wait_event_type='Lock'
+                      AND query LIKE '%notify_message%'
+                    """, Integer.class) > 0);
+            channel.release.countDown();
+            dispatch.get(10, TimeUnit.SECONDS);
+            var response = cancel.get(10, TimeUnit.SECONDS);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+            assertThat(state("cancelRace").get("status")).isEqualTo("SENT");
+            assertThat(jdbc.queryForObject("SELECT sent_at FROM notify_message WHERE biz_key=?",
+                    java.sql.Timestamp.class, "p6:scheduled:cancelRace").toInstant()).isEqualTo(clock.instant());
+            assertThat(attempts("cancelRace")).isEqualTo(1);
+            assertThat(channel.deliveries.get()).isEqualTo(1);
+            dispatcher.dispatchDue();
+            assertThat(channel.deliveries.get()).isEqualTo(1);
+        } finally {
+            channel.release.countDown();
+            workers.shutdownNow();
+        }
     }
 
     private void assertSingleClaim(String suffix, boolean retry) throws Exception {
