@@ -158,7 +158,7 @@ public class MessageService {
 
         List<String> addresses = cmd.recipients().stream().map(r -> r.address()).toList();
         NotificationChannel.DeliveryResult result =
-                channel.send(new DeliveryTarget(subject, body, addresses));
+                ChannelDelivery.send(channel, new DeliveryTarget(subject, body, addresses), entity.getMessageId());
 
         if (!result.success()) {
             // 投递失败同样进入重试队列，不静默丢弃

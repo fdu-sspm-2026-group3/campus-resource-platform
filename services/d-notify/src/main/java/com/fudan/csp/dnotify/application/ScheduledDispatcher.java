@@ -105,7 +105,9 @@ public class ScheduledDispatcher {
             return;
         }
 
-        NotificationChannel.DeliveryResult result = send(channel, message);
+        List<String> addresses = message.getRecipients().stream().map(Recipient::address).toList();
+        NotificationChannel.DeliveryResult result = ChannelDelivery.send(channel, new DeliveryTarget(
+                message.getSubjectRendered(), message.getBodyRendered(), addresses), message.getMessageId());
 
         if (result.success()) {
             message.setStatus(MessageStatus.SENT);
@@ -133,16 +135,4 @@ public class ScheduledDispatcher {
         retry(message, now);
     }
 
-    private NotificationChannel.DeliveryResult send(NotificationChannel channel, NotifyMessageEntity message) {
-        try {
-            List<String> addresses = message.getRecipients().stream().map(Recipient::address).toList();
-            var result = channel.send(new DeliveryTarget(
-                    message.getSubjectRendered(), message.getBodyRendered(), addresses));
-            return result == null ? NotificationChannel.DeliveryResult.failure("渠道未返回投递结果") : result;
-        } catch (RuntimeException failure) {
-            // Transport exception text can contain addresses or credentials.
-            log.warn("消息 {} 渠道投递异常：{}", message.getMessageId(), failure.getClass().getSimpleName());
-            return NotificationChannel.DeliveryResult.failure("渠道投递异常：" + failure.getClass().getSimpleName());
-        }
-    }
 }
