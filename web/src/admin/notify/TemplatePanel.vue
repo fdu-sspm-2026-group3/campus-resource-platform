@@ -19,6 +19,7 @@ interface TemplateForm {
   subject: string
   body: string
   variables: string
+  enabled: boolean
 }
 
 const templates = ref<Template[]>([])
@@ -29,6 +30,7 @@ const form = ref<TemplateForm>(blankForm())
 
 const error = ref('')
 const notice = ref('')
+const saving = ref(false)
 
 /**
  * 幂等键：一次用户意图只生成一个（AGENTS.md R-12 / docs/02 §1.3）。
@@ -41,7 +43,7 @@ const createKey = ref(crypto.randomUUID())
 const editKey = ref(crypto.randomUUID())
 
 function blankForm(): TemplateForm {
-  return { code: '', name: '', subject: '', body: '', variables: '' }
+  return { code: '', name: '', subject: '', body: '', variables: '', enabled: true }
 }
 
 async function load() {
@@ -56,16 +58,22 @@ async function load() {
   }
 }
 
-function startCreate() {
+function resetCreate() {
   formMode.value = 'create'
   editing.value = null
   form.value = blankForm()
   createKey.value = crypto.randomUUID()
+}
+
+function startCreate() {
+  if (saving.value) return
+  resetCreate()
   error.value = ''
   notice.value = ''
 }
 
 function startEdit(template: Template) {
+  if (saving.value) return
   formMode.value = 'edit'
   editing.value = template
   editKey.value = crypto.randomUUID()
@@ -75,12 +83,15 @@ function startEdit(template: Template) {
     subject: template.subject,
     body: template.body,
     variables: template.variables.join(', '),
+    enabled: template.enabled,
   }
   error.value = ''
   notice.value = ''
 }
 
 async function submit() {
+  if (saving.value) return
+  saving.value = true
   error.value = ''
   notice.value = ''
   try {
@@ -97,8 +108,8 @@ async function submit() {
         },
         { idempotencyKey: createKey.value },
       )
+      resetCreate()
       notice.value = `模板 ${created.code} 已创建`
-      startCreate()
     } else {
       // code 是身份，不放进请求体：服务端以路径参数为准
       const updated = await http.put<Template>(
@@ -108,15 +119,21 @@ async function submit() {
           subject: form.value.subject,
           body: form.value.body,
           variables,
+          enabled: form.value.enabled,
         },
         { idempotencyKey: editKey.value },
       )
-      notice.value = `模板 ${updated.code} 已更新，后续发送立即生效`
-      editing.value = null
+      editing.value = updated
+      form.value.enabled = updated.enabled
+      editKey.value = crypto.randomUUID()
+      notice.value = `模板 ${updated.code} 已更新（${updated.enabled ? '启用' : '停用'}），后续新消息立即生效；已受理的定时消息不受影响`
     }
     await load()
+    if (error.value) error.value = `保存已成功，列表刷新失败，请稍后刷新：${error.value}`
   } catch (e) {
     error.value = describe(e)
+  } finally {
+    saving.value = false
   }
 }
 
@@ -130,7 +147,7 @@ defineExpose({ reload: load })
     <div class="templates__list">
       <div class="templates__bar">
         <span class="muted">共 {{ templates.length }} 个模板</span>
-        <button class="csp-btn" @click="startCreate">新建模板</button>
+        <button class="csp-btn" :disabled="saving" @click="startCreate">新建模板</button>
       </div>
 
       <p v-if="error" class="banner banner--error">{{ error }}</p>
@@ -155,7 +172,7 @@ defineExpose({ reload: load })
               {{ t.variables.join(', ') || '—' }}
             </td>
             <td>{{ t.enabled ? '是' : '否' }}</td>
-            <td class="actions"><button class="link" @click="startEdit(t)">编辑</button></td>
+            <td class="actions"><button class="link" :disabled="saving" @click="startEdit(t)">编辑</button></td>
           </tr>
         </tbody>
       </table>
@@ -163,6 +180,7 @@ defineExpose({ reload: load })
 
     <form class="editor" @submit.prevent="submit">
       <h3 class="editor__title">{{ formMode === 'create' ? '新建模板' : `编辑 ${form.code}` }}</h3>
+      <fieldset class="editor__fields" :disabled="saving">
 
       <label class="field">
         <span>模板码</span>
@@ -197,9 +215,14 @@ defineExpose({ reload: load })
       </label>
 
       <div class="editor__actions">
-        <button class="csp-btn" type="submit">{{ formMode === 'create' ? '创建' : '保存' }}</button>
+        <button class="csp-btn" type="submit">{{ saving ? '保存中…' : formMode === 'create' ? '创建' : '保存' }}</button>
         <button v-if="formMode === 'edit'" class="csp-btn" type="button" @click="startCreate">取消</button>
       </div>
+      <label v-if="formMode === 'edit'" class="hint">
+        <input v-model="form.enabled" type="checkbox" />
+        启用模板（停用后拒绝新消息，已受理的定时消息继续投递）
+      </label>
+      </fieldset>
 
       <p class="hint">
         变量用 <code>${变量名}</code> 占位。改动保存后立即影响后续发送——发送链路每次从数据库读模板，不缓存。
@@ -314,6 +337,13 @@ defineExpose({ reload: load })
   margin: 0 0 0.75rem;
   font-size: 14px;
   font-weight: 500;
+}
+
+.editor__fields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
 }
 
 .field {
