@@ -22,6 +22,8 @@ import com.fudan.csp.dnotify.application.CreateResult;
 import com.fudan.csp.dnotify.application.MessageService;
 import com.fudan.csp.dnotify.application.MessageView;
 import com.fudan.csp.dnotify.domain.ErrorCode;
+import com.fudan.csp.dnotify.domain.Channel;
+import com.fudan.csp.dnotify.domain.MessageStatus;
 import com.fudan.csp.dnotify.domain.NotifyException;
 
 import jakarta.validation.Valid;
@@ -60,6 +62,12 @@ public class MessageController {
             throw new NotifyException(ErrorCode.INVALID_ARGUMENT, 400,
                     "Idempotency-Key 必须等于 bizKey");
         }
+        if (request.channel() == Channel.EMAIL
+                && request.recipients().stream().anyMatch(r -> r.email() == null || r.email().isBlank())
+                || request.channel() == Channel.WECHAT
+                && request.recipients().stream().anyMatch(r -> r.wechatOpenId() == null || r.wechatOpenId().isBlank())) {
+            throw new NotifyException(ErrorCode.INVALID_ARGUMENT, 400, "指定渠道需要每位收件人的对应地址");
+        }
         CreateResult result = service.create(request.toCommand());
         HttpStatus status = result.idempotentHit() ? HttpStatus.OK : HttpStatus.ACCEPTED;
         return ResponseEntity.status(status).body(MessageResponse.from(result.view()));
@@ -85,13 +93,17 @@ public class MessageController {
     @GetMapping("/messages")
     public MessagePageResponse list(
             @RequestParam(required = false) String bizKey,
-            @RequestParam(required = false) String status,
-            @RequestParam(required = false) String channel,
+            @RequestParam(required = false) MessageStatus status,
+            @RequestParam(required = false) Channel channel,
             @RequestParam(required = false) Long recipientUserId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
-        Page<MessageView> result = service.search(bizKey, status, channel, recipientUserId, page, size);
+        if (page < 0 || size < 1 || size > 100 || bizKey != null && bizKey.length() > 200) {
+            throw new NotifyException(ErrorCode.INVALID_ARGUMENT, 400, "分页或业务键参数超出允许范围");
+        }
+        Page<MessageView> result = service.search(bizKey, status == null ? null : status.name(),
+                channel == null ? null : channel.name(), recipientUserId, page, size);
         List<MessageResponse> items = result.getContent().stream()
                 .map(MessageResponse::from)
                 .toList();
