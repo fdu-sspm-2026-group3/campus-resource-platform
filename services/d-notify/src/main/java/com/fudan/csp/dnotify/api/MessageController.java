@@ -21,6 +21,8 @@ import com.fudan.csp.dnotify.api.dto.MessageResponse;
 import com.fudan.csp.dnotify.application.CreateResult;
 import com.fudan.csp.dnotify.application.MessageService;
 import com.fudan.csp.dnotify.application.MessageView;
+import com.fudan.csp.dnotify.domain.ErrorCode;
+import com.fudan.csp.dnotify.domain.NotifyException;
 
 import jakarta.validation.Valid;
 
@@ -54,6 +56,10 @@ public class MessageController {
             @RequestHeader(value = "X-Caller-Service", required = false) String callerService,
             @Valid @RequestBody CreateMessageRequest request) {
 
+        if (!idempotencyKey.equals(request.bizKey())) {
+            throw new NotifyException(ErrorCode.INVALID_ARGUMENT, 400,
+                    "Idempotency-Key 必须等于 bizKey");
+        }
         CreateResult result = service.create(request.toCommand());
         HttpStatus status = result.idempotentHit() ? HttpStatus.OK : HttpStatus.ACCEPTED;
         return ResponseEntity.status(status).body(MessageResponse.from(result.view()));
