@@ -29,7 +29,7 @@ fi
 # ------------------------------------------------------------------------------
 # 1. 抽取全部需求编号
 # ------------------------------------------------------------------------------
-ALL_REQS="$(grep -oE 'REQ-[A-Z]+-[0-9]{3}' "${REQ_DOC}" | sort -u)"
+ALL_REQS="$(grep -oE 'REQ-[A-Z][A-Z0-9]*-[0-9]{3}' "${REQ_DOC}" | sort -u)"
 TOTAL_REQS="$(printf '%s\n' "${ALL_REQS}" | grep -c . || true)"
 
 if [ "${TOTAL_REQS}" -eq 0 ]; then
@@ -48,16 +48,10 @@ done
 # ------------------------------------------------------------------------------
 # 2. 测试覆盖
 # ------------------------------------------------------------------------------
-TEST_MARKS="$(find services -path '*/src/test/*' -name '*.java' -not -path '*/target/*' -exec grep -ohE 'req_[a-z0-9]+_[0-9]{3}_[A-Za-z0-9_]+' {} + 2>/dev/null \
-  | sed -E 's/^req_([a-z0-9]+)_([0-9]{3})_.*$/REQ-\1-\2/' \
-  | tr '[:lower:]' '[:upper:]' \
-  | sed -E 's/^REQ-(M|D|X|P|A)([0-9])/REQ-\1\2/' \
-  | sort -u || true)"
-
-# 上面 sed 把 m1 → M1、d 前缀需要特殊处理，这里统一用更稳的映射
-TEST_MARKS="$(find services -path '*/src/test/*' -name '*.java' -not -path '*/target/*' -exec grep -ohE 'req_(m[123]|didentity|dspace|dnotify|x|p|a)_[0-9]{3}_[A-Za-z0-9_]+' {} + 2>/dev/null \
+TEST_MARKS="$(find services -path '*/src/test/*' -name '*.java' -not -path '*/target/*' -exec grep -ohE 'req_(m[123]|d|didentity|dspace|dnotify|x|p|a)_[0-9]{3}_[A-Za-z0-9_]+' {} + 2>/dev/null \
   | sed -E \
       -e 's/^req_m([123])_([0-9]{3})_.*/REQ-M\1-\2/' \
+      -e 's/^req_d_([0-9]{3})_.*/REQ-D-\1/' \
       -e 's/^req_didentity_([0-9]{3})_.*/REQ-D-\1/' \
       -e 's/^req_dspace_([0-9]{3})_.*/REQ-D-\1/' \
       -e 's/^req_dnotify_([0-9]{3})_.*/REQ-D-\1/' \
@@ -66,6 +60,8 @@ TEST_MARKS="$(find services -path '*/src/test/*' -name '*.java' -not -path '*/ta
       -e 's/^req_a_([0-9]{3})_.*/REQ-A-\1/' \
   | sort -u || true)"
 
+# Unknown or stale test IDs cannot inflate coverage of the current baseline.
+TEST_MARKS="$(comm -12 <(printf '%s\n' "${ALL_REQS}") <(printf '%s\n' "${TEST_MARKS}"))"
 COVERED="$(printf '%s\n' "${TEST_MARKS}" | grep -c . || true)"
 info "测试中标记的需求：${COVERED} 条"
 
@@ -90,7 +86,8 @@ fi
 # 3. 提交引用
 # ------------------------------------------------------------------------------
 COMMIT_REFS="$(git log --format=%B -n 500 2>/dev/null \
-  | grep -oE 'REQ-[A-Z]+-[0-9]{3}' | sort -u || true)"
+  | grep -oE 'REQ-[A-Z][A-Z0-9]*-[0-9]{3}' | sort -u || true)"
+COMMIT_REFS="$(comm -12 <(printf '%s\n' "${ALL_REQS}") <(printf '%s\n' "${COMMIT_REFS}"))"
 COMMIT_N="$(printf '%s\n' "${COMMIT_REFS}" | grep -c . || true)"
 
 if [ "${COMMIT_N}" -eq 0 ]; then
@@ -112,7 +109,7 @@ section "需求状态分布"
 # 改为按**状态关键词**计数：对每条需求的状态单元格做子串匹配。
 # 不用 sed/awk 截断括号，因为它们在 Git Bash 下按字节处理，
 # 会把 `已完成` 切成残缺字节。关键词匹配是字节安全的。
-STATUS_CELLS="$(grep -E '^\| *REQ-[A-Z]+-[0-9]{3} *\|' "${REQ_DOC}" 2>/dev/null \
+STATUS_CELLS="$(grep -E '^\| *REQ-[A-Z][A-Z0-9]*-[0-9]{3} *\|' "${REQ_DOC}" 2>/dev/null \
   | awk -F'|' '{s = $(NF-1); gsub(/^[ \t]+|[ \t]+$/, "", s); print s}' || true)"
 STATUSES=""
 STATUS_TOTAL=0
