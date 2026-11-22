@@ -18,6 +18,7 @@
 """
 
 import os
+import re
 import sys
 import matplotlib
 
@@ -449,7 +450,7 @@ def fig_flow_m2():
 def fig_flow_m3():
     fig, ax = canvas(13.0, 9.0)
     title(ax, "业务流程 · M3 物业报修工单",
-          "6 个状态 6 个动作；契约 11 个操作全部有入口（11/11），写回失败走 outbox 补偿")
+          "6 个状态 6 个动作；契约 12 个操作全部有入口（12/12），写回与通知共用 outbox 通道")
 
     states = [
         ("REPORTED", "学生上报故障\n位置 / 类别 / 描述 / 图片", G3),
@@ -483,9 +484,10 @@ def fig_flow_m3():
         fc="#eef6ec", ec=GOOD, lw=1.6, fs=8.6)
 
     box(ax, 55, 6.5, 41, 15.0,
-        "当前状态：11 / 11 个契约操作已实现\n\n"
-        "已具备：状态机 + 5 个迁移 + 4 张表 + 109 个测试\n"
-        "缺失：真实 M1 联调（服务身份）、补偿运维可见、通知与超时升级",
+        "当前状态：12 / 12 个契约操作已实现\n\n"
+        "已具备：状态机 + 6 个迁移 + 4 张表 + 121 个测试\n"
+        "缺失：真实 M1 联调（服务身份）、TICKET_MANAGE 未登记、\n"
+        "　　　维修人员与验收结果通知缺模板码",
         fc="#f7f6f2", ec=RULE, fs=8.6, tc=INK2)
 
     caption(ax, "6 个状态、6 个动作：DISPATCH / CANCEL / START / COMPLETE / ACCEPT / REJECT；"
@@ -501,15 +503,15 @@ def fig_progress():
     title(ax, "开发进度 · 契约操作 vs 已实现",
           "只统计「HTTP 端点真实存在」的操作；口径同 docs/14 §7（M1 与 M3 已重核，其余为 2026-11-06 快照）")
 
-    # 头条数字单独放，不放进条形图 —— 63 与 41 不同量级，共用轴会毁掉比例
-    ax.text(2, 84.0, "41", fontsize=34, color=INK, fontweight="bold", va="top")
-    ax.text(13.5, 80.6, "/ 63  个契约操作已实现", fontsize=12, color=INK2, va="center")
-    ax.text(13.5, 76.2, "占 65%　·　仅 m2-room 仍为 0（只有建表）",
+    # 头条数字单独放，不放进条形图 —— 64 与 42 不同量级，共用轴会毁掉比例
+    ax.text(2, 84.0, "42", fontsize=34, color=INK, fontweight="bold", va="top")
+    ax.text(13.5, 80.6, "/ 64  个契约操作已实现", fontsize=12, color=INK2, va="center")
+    ax.text(13.5, 76.2, "占 66%　·　仅 m2-room 仍为 0（只有建表）",
             fontsize=9.6, color=MUTED, va="center")
 
     svcs = [("m1-seat", 16, 16, G1), ("d-space", 11, 5, G1),
             ("d-identity", 9, 5, G2), ("d-notify", 9, 4, G3),
-            ("m2-room", 7, 0, G2), ("m3-ticket", 11, 11, G3)]
+            ("m2-room", 7, 0, G2), ("m3-ticket", 12, 12, G3)]
     svcs = sorted(svcs, key=lambda s: (-s[2] / s[1], s[0]))
 
     left, right = 22.0, 84.0
@@ -546,25 +548,59 @@ def fig_progress():
             "彩色段 = 已实现（颜色代表所属小组）　　灰色段 = 契约已登记、尚未实现",
             va="center", fontsize=9, color=INK2)
 
-    caption(ax, "m3-ticket 109 个用例为本轮实测；其余服务用例数保留 2026-11-06 快照，"
-                "合计约 294 个（d-identity 42 / d-space 23 / d-notify 9 / m1-seat 110 / m2-room 1 / m3-ticket 109）。", y=1.6)
+    caption(ax, "m3-ticket 121 个用例为本轮实测；其余服务用例数保留 2026-11-06 快照，"
+                "合计约 306 个（d-identity 42 / d-space 23 / d-notify 9 / m1-seat 110 / m2-room 1 / m3-ticket 121）。", y=1.6)
     save(fig, "07-开发进度-契约与实现.png")
 
 
 # ==============================================================================
 # 图 8 —— 需求状态分布
+#
+# 数字必须现算：图注写的是"按状态列首次出现的关键词独占归类"，那就要有唯一实现，
+# 否则同一份文档会出现两个数（图上一个、check-traceability 一个），
+# 评审时第一个问题就是"哪个准"。
 # ==============================================================================
+REQ_ID = re.compile(r"REQ-[A-Z]+[0-9]*-\d{3}")
+STATUS_KEYS = ["已完成", "待验证", "进行中", "未开始", "未启动"]
+
+
+def req_status_buckets():
+    """读 docs/00 的需求表，按状态列首个命中关键词独占归类，返回 {关键词或"其他": 条数}。"""
+    path = os.path.join(os.path.dirname(OUT), "docs", "00-需求基线与验收清单.md")
+    counts = {key: 0 for key in STATUS_KEYS}
+    counts["其他"] = 0
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip().startswith("|"):
+                continue
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if not cells or not REQ_ID.fullmatch(cells[0]):
+                continue
+            status = cells[-1]
+            best, pos = "其他", len(status) + 1
+            for key in STATUS_KEYS:
+                i = status.find(key)
+                if i != -1 and i < pos:
+                    best, pos = key, i
+            counts[best] += 1
+    return counts
+
+
 def fig_req_status():
-    fig, ax = canvas(12.4, 6.4)
-    title(ax, "需求状态分布（95 条明细）",
+    counts = req_status_buckets()
+    total_rows = sum(counts.values())
+
+    # 画布比图 6/7 略高：底部图注是 3 行，压到 6.4in 会盖住最后一条图例
+    fig, ax = canvas(12.4, 7.2)
+    title(ax, f"需求状态分布（{total_rows} 条明细）",
           "只按仓库内可核查的事实判定：迁移脚本、Controller 路径、req_* 测试、CI 输出")
 
-    data = [("已完成（有自动化证据）", 29, GOOD),
-            ("待验证（后端完成、缺整栈演示）", 4, WARN),
-            ("进行中", 18, G1),
-            ("未开始", 23, "#c9c8c2"),
-            ("未启动（附加项 P2，已挂起）", 7, "#a9a8a2"),
-            ("其他（状态列未使用上述关键词）", 14, SERIOUS)]
+    data = [("已完成（有自动化证据）", counts["已完成"], GOOD),
+            ("待验证（后端完成、缺整栈演示）", counts["待验证"], WARN),
+            ("进行中", counts["进行中"], G1),
+            ("未开始", counts["未开始"], "#c9c8c2"),
+            ("未启动（附加项 P2，已挂起）", counts["未启动"], "#a9a8a2"),
+            ("其他（状态列未使用上述关键词）", counts["其他"], SERIOUS)]
     total = sum(d[1] for d in data)
 
     x, y, h = 3.0, 54.0, 14.0
@@ -579,12 +615,13 @@ def fig_req_status():
                 color=INK if col == WARN else "white", fontweight="bold", zorder=4)
         x += w
 
-    ax.text(3.0, 46.0, "共 95 条", fontsize=9.2, color=MUTED)
+    ax.text(3.0, 46.0, f"共 {total} 条", fontsize=9.2, color=MUTED)
     ax.add_line(Line2D([3, 97], [43.0, 43.0], color=RULE, lw=1.0))
 
-    ly = 38.0
+    # 行距 5.2（原 5.6）：给底部 3 行图注留出空隙，否则最后一条图例会与图注贴在一起
+    ly = 39.0
     for i, (label, v, col) in enumerate(data):
-        yy = ly - i * 5.6
+        yy = ly - i * 5.2
         ax.add_patch(Rectangle((3.0, yy), 2.6, 2.6, fc=col, ec="none"))
         ax.text(7.0, yy + 1.3, label, va="center", fontsize=9.4, color=INK)
         ax.text(76.0, yy + 1.3, f"{v} 条", va="center", ha="right", fontsize=9.4,
@@ -592,9 +629,10 @@ def fig_req_status():
         ax.text(84.0, yy + 1.3, f"{v * 100 / total:.0f}%", va="center", ha="right",
                 fontsize=9.4, color=INK2)
 
-    caption(ax, "归类规则：状态列是自由文本，按单元格里首次出现的关键词独占归类（已完成 / 待验证 / 进行中 / 未开始 / 未启动）。"
-                "「其他」14 条描述了完成情况但没用这些词，是 docs/00 状态写法不统一的直接后果。"
-                "与 make check-traceability 的计数略有差异：该脚本按关键词出现次数统计，同一格里出现两个词会被重复计入。", y=1.4)
+    caption(ax, "归类规则与图中数字同源：req_status_buckets() 读 docs/00 的状态列，按首个命中关键词独占归类\n"
+                "（已完成 / 待验证 / 进行中 / 未开始 / 未启动）；一个都没命中的记为「其他」，是状态写法不统一的后果。\n"
+                "make check-traceability 按关键词出现次数统计，同一格两个词会重复计入，因此它的加总不等于条数。",
+            y=1.0)
     save(fig, "08-需求状态分布.png")
 
 
