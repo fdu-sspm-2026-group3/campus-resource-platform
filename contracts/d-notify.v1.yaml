@@ -78,6 +78,11 @@ info:
     模板声明的变量必须全部提供，否则 `400 TEMPLATE_VARIABLE_MISSING`，
     `details.missing` 列出缺失项。**绝不允许发送半成品消息**。
 
+    工单补充模板见 `x-notification-templates`。收件人由 M3 经 `recipients` 指定，
+    D-notify 只校验变量并渲染，不查询工单或推导业务结果。
+    既有 `TICKET_ACCEPTED` 继续要求 `ticketNo/rating`，用于评价后的通知；
+    验收通过或退回维修使用独立的 `TICKET_ACCEPTANCE_RESULT`，不要求先评价。
+
     错误码登记（R-13）：新增错误码必须写入下方 components.schemas.ErrorCode 的枚举，
     并同步更新 docs/02-跨模块接口契约.md §1.5。
   contact:
@@ -101,6 +106,20 @@ tags:
     description: 通知模板管理
   - name: Channels
     description: 可用渠道查询
+
+x-notification-templates:
+  TICKET_ASSIGNED:
+    caller: m3-ticket
+    recipientRole: assigned-repairer
+    requiredVariables: [ticketNo, room, category]
+    description: 派单给被派维修人员；room 为调用方提供的教室展示文字
+  TICKET_ACCEPTANCE_RESULT:
+    caller: m3-ticket
+    recipientRole: reporter
+    requiredVariables: [ticketNo, result, reason]
+    description: |
+      验收或退回结果发给上报人；result、reason 均为调用方提供的非空展示文字。
+      无补充原因时由调用方提供“无”，D-notify 不解释 result 为状态枚举。
 
 # ==============================================================================
 # 接口定义
