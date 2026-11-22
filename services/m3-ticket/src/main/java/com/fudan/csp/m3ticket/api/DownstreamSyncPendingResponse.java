@@ -1,7 +1,6 @@
 package com.fudan.csp.m3ticket.api;
 
 import com.fudan.csp.m3ticket.domain.ErrorCode;
-import com.fudan.csp.m3ticket.domain.ticket.TicketStatus;
 import com.fudan.csp.m3ticket.domain.ticket.TransitionOutcome;
 import java.util.Map;
 
@@ -28,14 +27,5 @@ public record DownstreamSyncPendingResponse(String code, String message, String 
                         "status", outcome.status().name(),
                         "pendingAction", outcome.downstream().action().name(),
                         "outboxId", outcome.outboxId()));
-    }
-
-    /** 仅用于测试与日志断言响应里的状态值。 */
-    static DownstreamSyncPendingResponse of(long ticketId, TicketStatus status, String action,
-            long outboxId, String traceId) {
-        return new DownstreamSyncPendingResponse(ErrorCode.DOWNSTREAM_SYNC_PENDING.name(),
-                "工单状态已更新，座位写回请求已进入补偿队列", traceId,
-                Map.of("ticketId", ticketId, "status", status.name(), "pendingAction", action,
-                        "outboxId", outboxId));
     }
 }

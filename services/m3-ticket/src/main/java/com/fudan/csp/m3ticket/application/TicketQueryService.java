@@ -9,7 +9,6 @@ import com.fudan.csp.m3ticket.infrastructure.TicketQueryRepository.SummaryRow;
 import com.fudan.csp.m3ticket.infrastructure.TicketQueryRepository.TimelineRow;
 import java.time.Instant;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -98,12 +97,5 @@ public class TicketQueryService {
 
     /** 时间线。 */
     public record TimelineView(long ticketId, String ticketNo, String status, List<TimelineRow> records) {
-    }
-
-    /** 便于日志与诊断：把时间线压成一行可读文本。 */
-    public static String describe(List<TimelineRow> records) {
-        return records.stream()
-                .map(record -> record.action() + ":" + record.toStatus())
-                .collect(Collectors.joining(" → "));
     }
 }

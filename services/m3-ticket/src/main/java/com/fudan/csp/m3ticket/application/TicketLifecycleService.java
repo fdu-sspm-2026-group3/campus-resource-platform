@@ -4,12 +4,10 @@ import com.fudan.csp.m3ticket.domain.ticket.DownstreamAction;
 import com.fudan.csp.m3ticket.domain.ticket.DownstreamUnavailableException;
 import com.fudan.csp.m3ticket.domain.ticket.RoomBlockPort;
 import com.fudan.csp.m3ticket.domain.ticket.TicketAction;
-import com.fudan.csp.m3ticket.domain.ticket.TicketStatus;
 import com.fudan.csp.m3ticket.domain.ticket.TransitionCommand;
 import com.fudan.csp.m3ticket.domain.ticket.TransitionOutcome;
 import com.fudan.csp.m3ticket.domain.ticket.TransitionOutcome.DownstreamEffect;
 import java.util.List;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -117,34 +115,15 @@ public class TicketLifecycleService {
                 result.stillBlockedSeats());
     }
 
-    private static String reasonFor(DownstreamAction action, TicketTransitionWriter.Applied applied) {
-        return action == DownstreamAction.BLOCK_ROOM
-                ? "工单 " + applied.ticketNo() + " 维修中，整室下架"
-                : "工单 " + applied.ticketNo() + " 结束维修，恢复座位";
-    }
-
-    /** 写回失败时 202 响应体的 details，与契约 {@code DownstreamSyncPendingResponse} 对齐。 */
-    public static Map<String, Object> pendingDetails(TransitionOutcome outcome) {
-        return Map.of(
-                "ticketId", outcome.ticketId(),
-                "status", outcome.status().name(),
-                "pendingAction", outcome.downstream().action().name(),
-                "outboxId", outcome.outboxId());
-    }
-
     /** 由迁移前的工单数据决定这一步要不要调 M1；返回 {@code null} 表示不调。 */
     @FunctionalInterface
     private interface SideEffectRule {
         DownstreamAction decide(TicketTransitionWriter.Applied applied);
     }
 
-    /** 供接口层判断"这个动作要求什么关系"，仅用于文档式断言。 */
-    public static boolean requiresAssignee(TicketAction action) {
-        return action == TicketAction.START || action == TicketAction.COMPLETE;
-    }
-
-    /** 终态集合，供查询层判断是否还要展示操作按钮。 */
-    public static boolean isTerminal(TicketStatus status) {
-        return status.isTerminal();
+    private static String reasonFor(DownstreamAction action, TicketTransitionWriter.Applied applied) {
+        return action == DownstreamAction.BLOCK_ROOM
+                ? "工单 " + applied.ticketNo() + " 维修中，整室下架"
+                : "工单 " + applied.ticketNo() + " 结束维修，恢复座位";
     }
 }
