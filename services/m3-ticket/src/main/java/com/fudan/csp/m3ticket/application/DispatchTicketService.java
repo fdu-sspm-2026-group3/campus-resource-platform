@@ -30,9 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 而首次执行之后工单早已不是当时的初始状态（例如先派单、再改派，
  * 然后客户端重发那个派单请求）。若先判状态，正常重试会被误判成 409 表外流转。</p>
  *
- * <p>派单成功后向被派维修人员发通知（REQ-X-010 / 契约 description）尚未接入：
- * 通知要进 outbox 并在失败时降级（R-33），属通知外发块。当前实现<b>不</b>通知，
- * 也不假装通知成功。</p>
+ * <p>派单成功后向相关方发通知（REQ-X-010）：通知只入 outbox，由后台在事务外发出，
+ * 失败按退避重试。收件人与模板语义见 {@link TicketNotificationService#dispatched} ——
+ * 现有模板是给上报人的，被派维修人员的通知仍缺模板码（docs/05 GAP-056）。</p>
  */
 @Service
 public class DispatchTicketService {
@@ -42,12 +42,14 @@ public class DispatchTicketService {
 
     private final TicketWorkflowRepository repository;
     private final RequestFingerprint fingerprints;
+    private final TicketNotificationService notifications;
     private final Clock clock;
 
     public DispatchTicketService(TicketWorkflowRepository repository, RequestFingerprint fingerprints,
-            Clock clock) {
+            TicketNotificationService notifications, Clock clock) {
         this.repository = repository;
         this.fingerprints = fingerprints;
+        this.notifications = notifications;
         this.clock = clock;
     }
 
@@ -79,6 +81,8 @@ public class DispatchTicketService {
         }
 
         apply(ticket, command, current, planned, now);
+        // 通知只入队（同一事务），由后台在事务外发出：通知失败不能让派单失败（R-33）
+        notifications.dispatched(ticket);
         return new TicketStateChange(ticket.id(), ticket.ticketNo(), planned.targetStatus(), now, false);
     }
 

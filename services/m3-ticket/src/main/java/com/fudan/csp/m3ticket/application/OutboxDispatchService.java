@@ -1,7 +1,10 @@
 package com.fudan.csp.m3ticket.application;
 
-import com.fudan.csp.m3ticket.domain.ticket.DownstreamAction;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fudan.csp.m3ticket.domain.ticket.DownstreamUnavailableException;
+import com.fudan.csp.m3ticket.domain.ticket.NotifyPort;
+import com.fudan.csp.m3ticket.domain.ticket.OutboxAction;
 import com.fudan.csp.m3ticket.domain.ticket.RoomBlockPort;
 import com.fudan.csp.m3ticket.infrastructure.M3OutboxRepository;
 import com.fudan.csp.m3ticket.infrastructure.M3OutboxRepository.OutboxRow;
@@ -12,13 +15,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
- * outbox 补偿任务（REQ-X-007，docs/02 §9.3）。
+ * 外发补偿任务：M1 写回 + d-notify 通知（REQ-X-007，docs/02 §9.3）。
  *
  * <p>退避表照 docs/02 定：5s → 15s → 45s → 5min → 15min → 1h，最多 8 次；
  * 用完仍失败则置 {@code DEAD}，必须人工介入并登记到 docs/05。
@@ -28,9 +32,13 @@ import org.springframework.stereotype.Service;
  * <ul>
  *   <li>每轮只在<b>一个</b>事务里认领（{@code claimDue} 用认领窗口把行藏起来），
  *       真正的 HTTP 调用在事务外做 —— 否则一行失败会拖住整批</li>
- *   <li>重试同一个幂等键：M1 侧按 {@code source + sourceRef} 判重，
- *       重复调用只回首次结果，不会重复下架</li>
+ *   <li>重试同一个幂等键：M1 按 {@code source + sourceRef} 判重、d-notify 按 {@code bizKey} 判重，
+ *       重复调用只回首次结果，不会重复下架、也不会重复发通知</li>
  * </ul>
+ *
+ * <p>两类动作共用这条通道（{@code V6} 扩了 {@code action} 域），因此这里多了一个按动作分流的
+ * 分支：写回动作用 {@link RoomBlockPort}，通知动作用 {@link NotifyPort}。
+ * 分流只影响"调谁"，退避与 {@code DEAD} 语义完全一致。</p>
  */
 @Service
 public class OutboxDispatchService {
@@ -52,16 +60,21 @@ public class OutboxDispatchService {
 
     private final M3OutboxRepository outbox;
     private final RoomBlockPort roomBlocks;
+    private final NotifyPort notifications;
     private final TicketQueryRepository tickets;
     private final TicketWorkflowRepository workflow;
+    private final ObjectMapper json;
     private final Clock clock;
 
     public OutboxDispatchService(M3OutboxRepository outbox, RoomBlockPort roomBlocks,
-            TicketQueryRepository tickets, TicketWorkflowRepository workflow, Clock clock) {
+            NotifyPort notifications, TicketQueryRepository tickets,
+            TicketWorkflowRepository workflow, ObjectMapper json, Clock clock) {
         this.outbox = outbox;
         this.roomBlocks = roomBlocks;
+        this.notifications = notifications;
         this.tickets = tickets;
         this.workflow = workflow;
+        this.json = json;
         this.clock = clock;
     }
 
@@ -90,8 +103,10 @@ public class OutboxDispatchService {
             try {
                 retryOnce(row);
                 outbox.markSent(row.id(), now);
-                workflow.setRoomBlockActive(row.ticketId(),
-                        row.downstreamAction() == DownstreamAction.BLOCK_ROOM, now);
+                if (row.action().isRoomAction()) {
+                    workflow.setRoomBlockActive(row.ticketId(),
+                            row.action() == OutboxAction.BLOCK_ROOM, now);
+                }
                 sent++;
             } catch (DownstreamUnavailableException | IllegalStateException e) {
                 scheduleNext(row, e, now);
@@ -103,15 +118,36 @@ public class OutboxDispatchService {
         return sent;
     }
 
+    /** 按动作分流：写回 → M1，通知 → d-notify。 */
     private void retryOnce(OutboxRow row) {
+        if (!row.action().isRoomAction()) {
+            notifications.send(row.action().idempotencyKeyFor(row.ticketId()),
+                    row.action().templateCode(),
+                    row.recipientId() == null ? 0L : row.recipientId(),
+                    payload(row));
+            return;
+        }
         DetailRow ticket = tickets.findDetail(row.ticketId())
                 .orElseThrow(() -> new IllegalStateException("补偿目标工单已不存在：" + row.ticketId()));
-        if (row.downstreamAction() == DownstreamAction.BLOCK_ROOM) {
+        if (row.action() == OutboxAction.BLOCK_ROOM) {
             roomBlocks.block(ticket.ticketId(), ticket.roomId(), "补偿：工单 " + ticket.ticketNo() + " 维修中",
                     ticket.reporterId());
             return;
         }
         roomBlocks.release(ticket.ticketId(), "补偿：工单 " + ticket.ticketNo() + " 恢复座位");
+    }
+
+    /** 通知变量在入队时已快照；这里只负责把 JSON 还原成模板变量。 */
+    private Map<String, String> payload(OutboxRow row) {
+        if (row.payloadJson() == null || row.payloadJson().isBlank()) {
+            return Map.of();
+        }
+        try {
+            return json.readValue(row.payloadJson(), new TypeReference<Map<String, String>>() { });
+        } catch (Exception e) {
+            // 快照是自己写的，读不回来说明数据被人工改坏：按不可重试处理，进 DEAD 等人看
+            throw new IllegalStateException("无法解析通知变量快照：outbox " + row.id(), e);
+        }
     }
 
     private void scheduleNext(OutboxRow row, RuntimeException failure, Instant now) {

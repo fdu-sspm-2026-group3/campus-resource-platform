@@ -35,14 +35,17 @@ public class RateTicketService {
     private final TicketWorkflowRepository tickets;
     private final TicketRatingRepository ratings;
     private final TicketQueryRepository queries;
+    private final TicketNotificationService notifications;
     private final RequestFingerprint fingerprints;
     private final Clock clock;
 
     public RateTicketService(TicketWorkflowRepository tickets, TicketRatingRepository ratings,
-            TicketQueryRepository queries, RequestFingerprint fingerprints, Clock clock) {
+            TicketQueryRepository queries, TicketNotificationService notifications,
+            RequestFingerprint fingerprints, Clock clock) {
         this.tickets = tickets;
         this.ratings = ratings;
         this.queries = queries;
+        this.notifications = notifications;
         this.fingerprints = fingerprints;
         this.clock = clock;
     }
@@ -81,6 +84,7 @@ public class RateTicketService {
             // 并发：另一把键抢先写入了同一张工单的评价
             throw new TicketAlreadyRatedException(ticketId);
         }
+        notifications.rated(ticketId, ticket.ticketNo(), score, operatorId);
         return new RatingOutcome(ticketId, score, comment, now, false);
     }
 
