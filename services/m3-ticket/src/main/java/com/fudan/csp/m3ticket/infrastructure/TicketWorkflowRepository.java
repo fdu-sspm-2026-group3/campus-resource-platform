@@ -45,9 +45,14 @@ public class TicketWorkflowRepository {
                 rs.getString("ticket_no"),
                 rs.getString("status"),
                 rs.getObject("assignee_id", Long.class),
+                rs.getLong("reporter_id"),
+                rs.getLong("room_id"),
+                rs.getBoolean("room_block_active"),
+                rs.getString("repair_note"),
                 toInstant(rs.getObject("dispatched_at", OffsetDateTime.class)));
         List<TicketRow> rows = named.query(
-                "SELECT id, ticket_no, status, assignee_id, dispatched_at FROM tickets"
+                "SELECT id, ticket_no, status, assignee_id, reporter_id, room_id, room_block_active,"
+                        + " repair_note, dispatched_at FROM tickets"
                         + " WHERE id = :id AND deleted_at IS NULL FOR UPDATE",
                 new MapSqlParameterSource("id", ticketId), mapper);
         return rows.stream().findFirst();
@@ -77,6 +82,36 @@ public class TicketWorkflowRepository {
     }
 
     /**
+     * 推进状态并写对应的时间戳列。
+     *
+     * <p>时间戳用 {@code CASE} 一次写完，而不是由调用方决定更新哪几列：
+     * 少写一列就破坏 V1 的状态/时间戳一致性约束（{@code ck_tickets_accepted_at} 等），
+     * 而那种失败会以 500 的形式出现，很难定位。</p>
+     *
+     * <p>{@code room_block_active} <b>不在这里改</b>：它记录的是 M1 侧的真实状态，
+     * 只能在写回成功之后置位。状态先变、写回后失败时该列必须保持原值，
+     * 否则取消 / 验收就再也判断不出"还有一笔阻断需要释放"。</p>
+     *
+     * @return 受影响行数；0 表示状态已不是 {@code expectedStatus}
+     */
+    public int advance(long ticketId, String expectedStatus, String targetStatus, Instant occurredAt,
+            String repairNote) {
+        return named.update("UPDATE tickets SET status = :target, updated_at = :now,"
+                        + " started_at   = CASE WHEN :target = 'IN_REPAIR'  THEN COALESCE(started_at, :now)"
+                        + "                     ELSE started_at END,"
+                        + " completed_at = CASE WHEN :target = 'COMPLETED'  THEN :now ELSE completed_at END,"
+                        + " accepted_at  = CASE WHEN :target = 'ACCEPTED'   THEN :now ELSE accepted_at END,"
+                        + " cancelled_at = CASE WHEN :target = 'CANCELLED'  THEN :now ELSE cancelled_at END,"
+                        + " repair_note  = COALESCE(:repairNote, repair_note)"
+                        + " WHERE id = :id AND status = :expected AND deleted_at IS NULL",
+                new MapSqlParameterSource("id", ticketId)
+                        .addValue("target", targetStatus)
+                        .addValue("expected", expectedStatus)
+                        .addValue("repairNote", repairNote)
+                        .addValue("now", at(occurredAt)));
+    }
+
+    /**
      * {@code REPORTED → DISPATCHED}：同时写入处理人与首次派单时间。
      *
      * @return 受影响行数；0 表示状态已不是 {@code expectedStatus}
@@ -103,6 +138,14 @@ public class TicketWorkflowRepository {
                 new MapSqlParameterSource("id", ticketId)
                         .addValue("assigneeId", assigneeId)
                         .addValue("occurredAt", at(occurredAt)));
+    }
+
+    /** 写回成功后同步本地"是否存在生效中阻断"的标记（REQ-X-001/002）。 */
+    public void setRoomBlockActive(long ticketId, boolean active, Instant updatedAt) {
+        named.update("UPDATE tickets SET room_block_active = :active, updated_at = :now WHERE id = :id",
+                new MapSqlParameterSource("id", ticketId)
+                        .addValue("active", active)
+                        .addValue("now", at(updatedAt)));
     }
 
     /**
@@ -146,8 +189,22 @@ public class TicketWorkflowRepository {
         return value == null ? null : value.toInstant();
     }
 
-    /** 工单在迁移前的快照，仅包含派单需要判定的列。 */
-    public record TicketRow(long id, String ticketNo, String status, Long assigneeId, Instant dispatchedAt) {
+    /**
+     * 工单在迁移前的快照。
+     *
+     * <p>关系校验（是不是被派的人 / 是不是上报人）与写回判据（roomBlockActive）
+     * 都要在同一把行锁下读取，分开查会出现"读时是 A、写时已是 B"。</p>
+     */
+    public record TicketRow(
+            long id,
+            String ticketNo,
+            String status,
+            Long assigneeId,
+            long reporterId,
+            long roomId,
+            boolean roomBlockActive,
+            String repairNote,
+            Instant dispatchedAt) {
     }
 
     /** 已落库的迁移，作为幂等回执。 */
