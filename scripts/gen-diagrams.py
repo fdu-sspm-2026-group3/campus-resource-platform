@@ -449,7 +449,7 @@ def fig_flow_m2():
 def fig_flow_m3():
     fig, ax = canvas(13.0, 9.0)
     title(ax, "业务流程 · M3 物业报修工单",
-          "6 个状态 6 个动作；上报与派单已打通（2/11），其余 9 个操作待补")
+          "6 个状态 6 个动作；契约 11 个操作全部有入口（11/11），写回失败走 outbox 补偿")
 
     states = [
         ("REPORTED", "学生上报故障\n位置 / 类别 / 描述 / 图片", G3),
@@ -475,7 +475,7 @@ def fig_flow_m3():
 
     # 与 M1 交互
     box(ax, 55, 26, 41, 19,
-        "与 M1 的写回（接收端已实现）\n\n"
+        "与 M1 的写回（两侧代码均已实现）\n\n"
         "IN_REPAIR　→　POST /room-blocks:block\n"
         "　　　　　　　时间范围 null = 无限期下架\n\n"
         "ACCEPTED　→　POST /room-blocks:release\n"
@@ -483,9 +483,9 @@ def fig_flow_m3():
         fc="#eef6ec", ec=GOOD, lw=1.6, fs=8.6)
 
     box(ax, 55, 6.5, 41, 15.0,
-        "当前状态：2 / 11 个契约操作已实现\n\n"
-        "已具备：状态机 + 迁移校验 + 3 张表 + 78 个测试\n"
-        "缺失：开工/完工/验收/取消/驳回/查询/评价",
+        "当前状态：11 / 11 个契约操作已实现\n\n"
+        "已具备：状态机 + 5 个迁移 + 4 张表 + 109 个测试\n"
+        "缺失：真实 M1 联调（服务身份）、补偿运维可见、通知与超时升级",
         fc="#f7f6f2", ec=RULE, fs=8.6, tc=INK2)
 
     caption(ax, "6 个状态、6 个动作：DISPATCH / CANCEL / START / COMPLETE / ACCEPT / REJECT；"
@@ -499,17 +499,17 @@ def fig_flow_m3():
 def fig_progress():
     fig, ax = canvas(12.8, 7.6)
     title(ax, "开发进度 · 契约操作 vs 已实现",
-          "只统计「HTTP 端点真实存在」的操作，按服务分类（main@b4c8bd3）")
+          "只统计「HTTP 端点真实存在」的操作；口径同 docs/14 §7（M1 与 M3 已重核，其余为 2026-11-06 快照）")
 
-    # 头条数字单独放，不放进条形图 —— 63 与 16 不同量级，共用轴会毁掉比例
-    ax.text(2, 84.0, "22", fontsize=34, color=INK, fontweight="bold", va="top")
+    # 头条数字单独放，不放进条形图 —— 63 与 41 不同量级，共用轴会毁掉比例
+    ax.text(2, 84.0, "41", fontsize=34, color=INK, fontweight="bold", va="top")
     ax.text(13.5, 80.6, "/ 63  个契约操作已实现", fontsize=12, color=INK2, va="center")
-    ax.text(13.5, 76.2, "占 35%　·　其中 m2-room 与 m3-ticket 尚未开始",
+    ax.text(13.5, 76.2, "占 65%　·　仅 m2-room 仍为 0（只有建表）",
             fontsize=9.6, color=MUTED, va="center")
 
-    svcs = [("m1-seat", 16, 8, G1), ("d-space", 11, 5, G1),
+    svcs = [("m1-seat", 16, 16, G1), ("d-space", 11, 5, G1),
             ("d-identity", 9, 5, G2), ("d-notify", 9, 4, G3),
-            ("m2-room", 7, 0, G2), ("m3-ticket", 11, 0, G3)]
+            ("m2-room", 7, 0, G2), ("m3-ticket", 11, 11, G3)]
     svcs = sorted(svcs, key=lambda s: (-s[2] / s[1], s[0]))
 
     left, right = 22.0, 84.0
@@ -546,8 +546,8 @@ def fig_progress():
             "彩色段 = 已实现（颜色代表所属小组）　　灰色段 = 契约已登记、尚未实现",
             va="center", fontsize=9, color=INK2)
 
-    caption(ax, "测试总量 226 个（d-identity 42 / d-space 23 / d-notify 9 / m1-seat 110 / m2-room 1 / m3-ticket 41），"
-                "其中带需求编号的 req_* 方法 188 个。", y=1.6)
+    caption(ax, "m3-ticket 109 个用例为本轮实测；其余服务用例数保留 2026-11-06 快照，"
+                "合计约 294 个（d-identity 42 / d-space 23 / d-notify 9 / m1-seat 110 / m2-room 1 / m3-ticket 109）。", y=1.6)
     save(fig, "07-开发进度-契约与实现.png")
 
 
@@ -559,11 +559,11 @@ def fig_req_status():
     title(ax, "需求状态分布（95 条明细）",
           "只按仓库内可核查的事实判定：迁移脚本、Controller 路径、req_* 测试、CI 输出")
 
-    data = [("已完成（有自动化证据）", 18, GOOD),
+    data = [("已完成（有自动化证据）", 25, GOOD),
             ("待验证（后端完成、缺整栈演示）", 3, WARN),
-            ("进行中", 21, G1),
-            ("部分完成 / 自定义描述", 7, SERIOUS),
-            ("未开始", 46, "#c9c8c2")]
+            ("进行中", 20, G1),
+            ("部分完成 / 自定义描述", 8, SERIOUS),
+            ("未开始", 39, "#c9c8c2")]
     total = sum(d[1] for d in data)
 
     x, y, h = 3.0, 54.0, 14.0
