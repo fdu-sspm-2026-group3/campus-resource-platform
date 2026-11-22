@@ -97,7 +97,8 @@ class TicketFixture implements AutoCloseable {
     }
 
     static void clear(JdbcTemplate jdbc) {
-        for (String table : List.of("ticket_ratings", "ticket_transitions", "tickets")) {
+        // 顺序按外键依赖：outbox 引用 tickets，必须先删；评分与日志同理
+        for (String table : List.of("m3_outbox", "ticket_ratings", "ticket_transitions", "tickets")) {
             Boolean exists = jdbc.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table);
             if (Boolean.TRUE.equals(exists)) {
                 jdbc.update("DELETE FROM " + table);
