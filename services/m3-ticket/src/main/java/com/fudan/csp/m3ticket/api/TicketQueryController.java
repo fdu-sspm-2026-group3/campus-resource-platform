@@ -1,5 +1,6 @@
 package com.fudan.csp.m3ticket.api;
 
+import com.fudan.csp.m3ticket.application.OutboxQueryService;
 import com.fudan.csp.m3ticket.application.TicketQueryService;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -23,9 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TicketQueryController {
 
     private final TicketQueryService queries;
+    private final OutboxQueryService outboxQueries;
 
-    public TicketQueryController(TicketQueryService queries) {
+    public TicketQueryController(TicketQueryService queries, OutboxQueryService outboxQueries) {
         this.queries = queries;
+        this.outboxQueries = outboxQueries;
     }
 
     /**
@@ -72,5 +75,24 @@ public class TicketQueryController {
 
         return TicketTimelineResponse.from(queries.timeline(ticketId, ApiGuards.currentUserId(jwt),
                 ApiGuards.isAdmin(jwt)));
+    }
+
+    /**
+     * 待补偿的外发记录（REQ-X-007 / GAP-053）。
+     *
+     * <p>路径是 {@code /outbox} 而不是 {@code /tickets/outbox}：它是另一类资源
+     * （外发记录，不是工单），挂在 {@code /tickets} 下会与 {@code /tickets/{id}}
+     * 形成"看起来能当 id 用的字面段"，契约与路由都要额外解释。</p>
+     *
+     * <p>权限由服务层判（{@code TICKET_MANAGE}），控制器只负责取参数与转时区。</p>
+     */
+    @GetMapping("/outbox")
+    public OutboxPageResponse outbox(
+            @RequestParam(value = "status", required = false) List<String> status,
+            @RequestParam(value = "limit", defaultValue = "50") int limit,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        return OutboxPageResponse.from(
+                outboxQueries.list(ApiGuards.isAdmin(jwt), status, limit));
     }
 }
