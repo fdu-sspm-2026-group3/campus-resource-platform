@@ -47,12 +47,14 @@ public class TicketWorkflowRepository {
                 rs.getObject("assignee_id", Long.class),
                 rs.getLong("reporter_id"),
                 rs.getLong("room_id"),
+                rs.getObject("seat_id", Long.class),
+                rs.getString("category"),
                 rs.getBoolean("room_block_active"),
                 rs.getString("repair_note"),
                 toInstant(rs.getObject("dispatched_at", OffsetDateTime.class)));
         List<TicketRow> rows = named.query(
-                "SELECT id, ticket_no, status, assignee_id, reporter_id, room_id, room_block_active,"
-                        + " repair_note, dispatched_at FROM tickets"
+                "SELECT id, ticket_no, status, assignee_id, reporter_id, room_id, seat_id, category,"
+                        + " room_block_active, repair_note, dispatched_at FROM tickets"
                         + " WHERE id = :id AND deleted_at IS NULL FOR UPDATE",
                 new MapSqlParameterSource("id", ticketId), mapper);
         return rows.stream().findFirst();
@@ -194,6 +196,9 @@ public class TicketWorkflowRepository {
      *
      * <p>关系校验（是不是被派的人 / 是不是上报人）与写回判据（roomBlockActive）
      * 都要在同一把行锁下读取，分开查会出现"读时是 A、写时已是 B"。</p>
+     *
+     * <p>{@code seatId} / {@code category} 只给通知文案用（"教室 7 座位 12，空调"），
+     * 不参与任何判定 —— 但一起读出来可以省掉一次查询，且保证文案与判定看到的是同一行。</p>
      */
     public record TicketRow(
             long id,
@@ -202,6 +207,8 @@ public class TicketWorkflowRepository {
             Long assigneeId,
             long reporterId,
             long roomId,
+            Long seatId,
+            String category,
             boolean roomBlockActive,
             String repairNote,
             Instant dispatchedAt) {
