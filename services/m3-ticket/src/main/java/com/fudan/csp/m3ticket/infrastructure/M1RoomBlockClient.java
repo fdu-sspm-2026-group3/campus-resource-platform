@@ -34,6 +34,10 @@ import org.springframework.web.client.RestClientResponseException;
  *
  * <p>重试只对网络异常与 5xx 做（最多 2 次，R-14）：M1 的两个操作都是幂等的，
  * 4xx 是请求本身不对，重试只会放大错误。</p>
+ *
+ * <p>地址只来自 {@code m3.downstream.m1.base-url}（compose 里是 {@code m1-seat:8080}），
+ * 构造器不再带宿主机端口的兜底默认值：跨服务调用必须走服务名，写了 {@code localhost:18xxx}
+ * 的默认值就会在容器里指向自己，而 {@code check-cross-db.sh} 也会把它报成跨服务直连。</p>
  */
 @Component
 public class M1RoomBlockClient implements RoomBlockPort {
@@ -48,7 +52,7 @@ public class M1RoomBlockClient implements RoomBlockPort {
     private final String serviceToken;
 
     public M1RoomBlockClient(
-            @Value("${m3.downstream.m1.base-url:http://localhost:18081/api/m1/v1}") String baseUrl,
+            @Value("${m3.downstream.m1.base-url}") String baseUrl,
             @Value("${m3.downstream.m1.service-token:}") String serviceToken,
             @Value("${m3.downstream.m1.connect-timeout:1s}") Duration connectTimeout,
             @Value("${m3.downstream.m1.read-timeout:3s}") Duration readTimeout) {
