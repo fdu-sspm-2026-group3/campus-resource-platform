@@ -1,0 +1,231 @@
+<script setup lang="ts">
+/**
+ * 工单详情面板（G3-33 的一部分）
+ *
+ * Owner: G3（P5）
+ * 后端：`GET /tickets/{id}`、`GET /tickets/{id}/timeline`、`POST /tickets/{id}:dispatch`
+ *
+ * 从列表页拆出来单独成组件，两个理由：
+ *   1. 详情与派单是"针对一张单"的操作，列表是"针对一个集合"的浏览，
+ *      写在一个文件里会让列表页在 500 行以后无法审查（R-23 / C-02）；
+ *   2. 详情面板的加载版本控制与列表的互不干扰，合在一起时很容易
+ *      用错那一份 `version`，表现为"点 A 显示 B 的详情"。
+ *
+ * 不做开工/完工/验收：那是维修人员与上报人的动作，管理员代点会让
+ * "谁验收的"这条审计失去意义（REQ-M3-009 要求时间线能还原操作人）。
+ */
+import { computed, ref, watch } from 'vue'
+import { ApiError } from '@/shared/api/http'
+import {
+  categoryLabels,
+  describe,
+  dispatchTicket,
+  formatTime,
+  getTicket,
+  getTimeline,
+  requestKey,
+  statusLabels,
+  type TicketDetail,
+  type TicketTimeline,
+} from './ticketAdminApi'
+
+const props = defineProps<{ ticketId: number }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'changed'): void }>()
+
+const detail = ref<TicketDetail | null>(null)
+const timeline = ref<TicketTimeline | null>(null)
+const loading = ref(false)
+const error = ref('')
+
+/** 版本号：快速连点两张单时，丢掉先返回的慢响应。 */
+let version = 0
+
+async function load() {
+  const current = ++version
+  loading.value = true
+  error.value = ''
+  try {
+    const [row, records] = await Promise.all([getTicket(props.ticketId), getTimeline(props.ticketId)])
+    if (current !== version) {
+      return
+    }
+    detail.value = row
+    timeline.value = records
+    assignee.value = row.assigneeId ?? ''
+    note.value = ''
+    dispatchKey = ''
+    dispatchError.value = ''
+    dispatchDone.value = ''
+  } catch (e) {
+    if (current !== version) {
+      return
+    }
+    detail.value = null
+    timeline.value = null
+    error.value = describe(e)
+  } finally {
+    if (current === version) {
+      loading.value = false
+    }
+  }
+}
+
+watch(() => props.ticketId, load, { immediate: true })
+
+// ---------------------------------------------------------------- 派单 / 改派
+
+const assignee = ref<number | ''>('')
+const note = ref('')
+const dispatching = ref(false)
+const dispatchError = ref('')
+const dispatchDone = ref('')
+
+/**
+ * 幂等键：一个用户意图一个键（docs/02 §1.3）。
+ *
+ * 改了处理人或备注即视为新的意图，丢弃旧键；双击或网络重试仍用同一个键，
+ * 服务端只会记一次派单（契约 `POST /tickets/{id}:dispatch`）。
+ */
+let dispatchKey = ''
+watch([assignee, note], () => {
+  dispatchKey = ''
+}, { flush: 'sync' })
+
+const canDispatch = computed(() => {
+  const status = detail.value?.status
+  return status === 'REPORTED' || status === 'DISPATCHED'
+})
+
+const isReassign = computed(() => detail.value?.status === 'DISPATCHED')
+
+const canClose = computed(() => detail.value?.status === 'ACCEPTED' || detail.value?.status === 'CANCELLED')
+
+async function submit() {
+  const row = detail.value
+  const assigneeId = Number(assignee.value)
+  if (!row || dispatching.value) {
+    return
+  }
+  if (!Number.isInteger(assigneeId) || assigneeId <= 0) {
+    dispatchError.value = '请填写维修人员用户 ID（正整数）'
+    return
+  }
+  dispatching.value = true
+  dispatchError.value = ''
+  dispatchDone.value = ''
+  if (!dispatchKey) {
+    dispatchKey = requestKey()
+  }
+  try {
+    await dispatchTicket(
+      row.ticketId,
+      { assigneeId, note: note.value.trim() || undefined, reassign: isReassign.value },
+      dispatchKey,
+    )
+    dispatchDone.value = isReassign.value ? '已改派' : '已派单'
+    dispatchKey = ''
+    await load()
+    emit('changed')
+  } catch (e) {
+    dispatchError.value = describe(e)
+    if (!(e instanceof ApiError && e.status === 401)) {
+      // 业务失败后丢弃旧键：改了内容再提交属于新的意图
+      dispatchKey = ''
+    }
+  } finally {
+    dispatching.value = false
+  }
+}
+</script>
+
+<template>
+  <section class="ta__panel">
+    <div class="ta__panel-head">
+      <h2>工单详情</h2>
+      <button class="ta__button" type="button" @click="emit('close')">关闭</button>
+    </div>
+
+    <p v-if="error" class="ta__error">{{ error }}</p>
+    <p v-else-if="loading" class="ta__hint">加载中…</p>
+
+    <template v-else-if="detail">
+      <dl class="ta__grid">
+        <div><dt>工单号</dt><dd class="ta__mono">{{ detail.ticketNo }}</dd></div>
+        <div><dt>状态</dt><dd>{{ statusLabels[detail.status] }}</dd></div>
+        <div><dt>类别</dt><dd>{{ categoryLabels[detail.category] }}</dd></div>
+        <div>
+          <dt>位置</dt>
+          <dd>
+            教室 {{ detail.roomId }}<template v-if="detail.seatId"> / 座位 {{ detail.seatId }}</template>
+          </dd>
+        </div>
+        <div><dt>上报人</dt><dd class="ta__mono">{{ detail.reporterId }}</dd></div>
+        <div><dt>联系方式</dt><dd class="ta__mono">{{ detail.contactPhoneMasked }}</dd></div>
+        <div><dt>处理人</dt><dd class="ta__mono">{{ detail.assigneeId ?? '未派单' }}</dd></div>
+        <div>
+          <dt>座位阻断</dt>
+          <dd>{{ detail.roomBlockActive ? '生效中（维修下架）' : '无' }}</dd>
+        </div>
+        <div><dt>上报时间</dt><dd class="ta__mono">{{ formatTime(detail.createdAt) }}</dd></div>
+        <div><dt>派单时间</dt><dd class="ta__mono">{{ formatTime(detail.dispatchedAt) }}</dd></div>
+        <div><dt>开工时间</dt><dd class="ta__mono">{{ formatTime(detail.startedAt) }}</dd></div>
+        <div><dt>完工时间</dt><dd class="ta__mono">{{ formatTime(detail.completedAt) }}</dd></div>
+      </dl>
+
+      <p class="ta__desc">{{ detail.description }}</p>
+      <p v-if="detail.repairNote" class="ta__note">维修说明：{{ detail.repairNote }}</p>
+
+      <div class="ta__dispatch">
+        <h3>{{ isReassign ? '改派' : '派单' }}</h3>
+        <p v-if="!canDispatch" class="ta__hint">
+          <template v-if="canClose">工单已结束，无需派单。</template>
+          <template v-else>
+            只有「已上报」「已派单」可以派单或改派，当前状态：{{ statusLabels[detail.status] }}
+          </template>
+        </p>
+        <template v-else>
+          <div class="ta__form">
+            <label>
+              维修人员用户 ID
+              <input v-model="assignee" type="number" min="1" inputmode="numeric" />
+            </label>
+            <label class="ta__form-wide">
+              备注（可选，≤500 字）
+              <input v-model="note" type="text" maxlength="500" />
+            </label>
+            <button
+              class="ta__button ta__button--primary"
+              type="button"
+              :disabled="dispatching"
+              @click="submit"
+            >
+              {{ dispatching ? '提交中…' : isReassign ? '确认改派' : '确认派单' }}
+            </button>
+          </div>
+          <p v-if="dispatchError" class="ta__error">{{ dispatchError }}</p>
+          <p v-if="dispatchDone" class="ta__ok">{{ dispatchDone }}</p>
+        </template>
+      </div>
+
+      <div class="ta__timeline">
+        <h3>流转时间线</h3>
+        <ol>
+          <li v-for="(record, index) in timeline?.records ?? []" :key="index">
+            <span class="ta__mono">{{ formatTime(record.occurredAt) }}</span>
+            <span class="ta__badge" :class="{ 'ta__badge--system': record.source === 'SYSTEM' }">
+              {{ record.source === 'SYSTEM' ? '系统' : '人工' }}
+            </span>
+            <span>{{ record.action }}</span>
+            <span class="ta__hint">
+              {{ record.fromStatus ? statusLabels[record.fromStatus] : '—' }}
+              →
+              {{ statusLabels[record.toStatus] }}
+            </span>
+            <span v-if="record.note" class="ta__hint">（{{ record.note }}）</span>
+          </li>
+          <li v-if="!(timeline?.records ?? []).length" class="ta__hint">暂无记录</li>
+        </ol>
+      </div>
+    </template>
+  </section>
+</template>
