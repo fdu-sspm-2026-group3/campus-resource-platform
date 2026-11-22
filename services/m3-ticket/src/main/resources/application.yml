@@ -85,8 +85,26 @@ m3:
       service-token: ${M3_SERVICE_TOKEN:}
       connect-timeout: 1s
       read-timeout: 3s
+    # 通知外发（REQ-X-010）。与 M1 同理：service-token 为空时客户端直接判失败，
+    # 通知落 outbox 等身份就绪后重试，而不是拿必然 401 的请求去打 d-notify。
+    dnotify:
+      base-url: ${D_NOTIFY_BASE_URL:http://d-notify:8080/api/d/notify/v1}
+      service-token: ${D_NOTIFY_M3_TOKEN:}
+      connect-timeout: 1s
+      read-timeout: 3s
   outbox:
     # 补偿扫描间隔；首次延迟留出应用就绪时间
     # 注意 @Scheduled 的两个 String 属性只接受毫秒数（不是 30s 这类 Duration 字符串）
     poll-interval-ms: 30000
     initial-delay-ms: 30000
+  # 超时升级（REQ-M3-004）。两个阈值分开配：接单通常几分钟到半小时，
+  # 维修本身可能要几小时，用同一个阈值会要么扰民要么形同虚设。
+  escalation:
+    poll-interval-ms: 60000
+    initial-delay-ms: 120000
+    dispatch-timeout: ${M3_ESCALATION_DISPATCH_TIMEOUT:30m}
+    repair-timeout: ${M3_ESCALATION_REPAIR_TIMEOUT:4h}
+    # 「升级至上级」在系统里没有组织层级可查，只能配置一个上级账号。
+    # 为 0 时升级照常记录（时间线里能看到 ESCALATE），但通知直接置 DEAD 并在
+    # 待补偿列表里写明原因 —— 配置缺失不能靠重试自愈。
+    supervisor-user-id: ${M3_SUPERVISOR_USER_ID:0}

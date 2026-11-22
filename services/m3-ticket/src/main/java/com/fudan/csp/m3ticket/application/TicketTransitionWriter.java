@@ -5,6 +5,7 @@ import com.fudan.csp.m3ticket.domain.ticket.IdempotencyConflictException;
 import com.fudan.csp.m3ticket.domain.ticket.IllegalStateTransitionException;
 import com.fudan.csp.m3ticket.domain.ticket.NotAssigneeException;
 import com.fudan.csp.m3ticket.domain.ticket.NotReporterException;
+import com.fudan.csp.m3ticket.domain.ticket.OutboxAction;
 import com.fudan.csp.m3ticket.domain.ticket.RepairNoteRequiredException;
 import com.fudan.csp.m3ticket.domain.ticket.TicketAction;
 import com.fudan.csp.m3ticket.domain.ticket.TicketNotFoundException;
@@ -102,7 +103,9 @@ public class TicketTransitionWriter {
     /** 写回失败：落一条补偿记录，返回 outbox ID 供响应使用。 */
     @Transactional
     public long enqueue(DownstreamAction action, long ticketId, String error) {
-        return outbox.enqueue(ticketId, action, error, clock.instant());
+        // 两个枚举的写回常量同名同义，显式 valueOf 而不是在 OutboxAction 里再抄一份映射
+        return outbox.enqueue(ticketId, OutboxAction.valueOf(action.name()), null, null, error,
+                clock.instant());
     }
 
     /**
