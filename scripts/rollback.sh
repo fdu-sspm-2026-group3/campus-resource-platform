@@ -118,6 +118,23 @@ docker_path() {
   if have cygpath; then cygpath -w "$1" 2>/dev/null || printf '%s' "$1"; else printf '%s' "$1"; fi
 }
 
+# ---- 云端覆盖（与 Makefile 的 CLOUD=1 同一含义）-------------------------------
+#
+# 云主机上必须叠加资源限制，否则重建出来的容器没有 mem_limit，JVM 会按整机
+# 内存取 75% 堆 —— 回滚后服务起来又互相挤爆，比不回滚更糟。
+# 但目标 tag 可能早于云端覆盖文件引入，此时只能告警继续：宁可少一层限制，
+# 也比因为缺文件而拒绝回滚（把服务留在坏版本上）要好。
+CLOUD_ARGS=""
+if [ "${CLOUD:-0}" = "1" ]; then
+  CLOUD_YML="${WORKTREE}/${COMPOSE_DIR}/docker-compose.cloud.yml"
+  if [ -f "${CLOUD_YML}" ]; then
+    CLOUD_ARGS="-f $(docker_path "${CLOUD_YML}")"
+  else
+    warn "目标版本没有 docker-compose.cloud.yml，本次重建不带内存限制"
+    detail "若在云主机上执行，请留意 ${TARGET} 是否早于该文件引入"
+  fi
+fi
+
 # ---- 记录回滚前的版本 --------------------------------------------------------
 before_info="$(bash scripts/service-info.sh prod 2>/dev/null \
   | awk '$1 ~ /^(m1-seat|m2-room|m3-ticket|d-identity|d-space|d-notify)$/ {print $1"  "$3"  "$5}')"
@@ -152,6 +169,7 @@ info "构建上下文：.rollback-worktree/（${TARGET_SHORT}）"
 # 少了这个前提，构建失败会被 tail 吞成 0，脚本就会「成功」地部署一份没建成的镜像。
 if docker compose --env-file "${ENV_FILE}" -p csp-prod \
      -f "$(docker_path "${BASE_YML}")" -f "$(docker_path "${PROD_YML}")" \
+     ${CLOUD_ARGS} \
      up -d --build 2>&1 | tail -25; then
   pass "容器已按 ${TARGET} 重建"
 else

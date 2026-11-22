@@ -1,0 +1,62 @@
+# ==============================================================================
+#  云端覆盖 —— 只在与 test / prod 叠加时使用（华为云 ECS 等真实服务器）
+#
+#  用法：
+#    make ENV=test up CLOUD=1          # 或 make deploy-test CLOUD=1
+#    make deploy-prod APPROVED=yes CLOUD=1
+#    CLOUD=1 make rollback VERSION=v0.0.1-pipeline-rehearsal
+#
+#  ★ 为什么需要这一层：
+#    镜像里写的是 JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"，但基础编排
+#    没有任何 mem_limit。没有 limit 时 JVM 以**整机内存**为基数计算 75% ——
+#    六个服务都以为自己独占整机，16G 开发机上不会出事，4G/8G 的云主机上
+#    第一个服务就能吃掉大半内存，后面的被 OOM killer 杀掉。
+#    所以云上必须给出显式上限，让 MaxRAMPercentage 有一个真实的基数。
+#
+#  ★ 本地开发不要带这一层（默认 CLOUD=0）：开发机内存大，收紧限制只会
+#    让首次启动变慢，且会掩盖"本机能跑"的事实。
+#
+#  ★ 内存预算（6 服务 × 512M + PG 640M + web 128M ≈ 3.9G 上限）：
+#    对应 2C8G 起步 / 4C8G 稳妥。若把服务降到 384M，6 个 JVM 各约 288M 堆，
+#    Spring Boot 能起但 GC 会变频繁，不推荐低于 448M。
+# ==============================================================================
+
+x-cloud-runtime: &cloud-runtime
+  mem_limit: 512m
+  logging:
+    driver: json-file
+    options:
+      # 云主机系统盘通常 40G，八个容器不轮转一个月就能把盘写满。
+      max-size: "10m"
+      max-file: "3"
+
+services:
+
+  postgres:
+    <<: *cloud-runtime
+    # PG 的 shared_buffers 与迁移期临时文件都要内存，给得比业务服务多一点
+    mem_limit: 640m
+    # 默认 /dev/shm 只有 64M，大排序与并行迁移会报 shared memory 不足
+    shm_size: 256m
+
+  d-identity:
+    <<: *cloud-runtime
+
+  d-space:
+    <<: *cloud-runtime
+
+  d-notify:
+    <<: *cloud-runtime
+
+  m1-seat:
+    <<: *cloud-runtime
+
+  m2-room:
+    <<: *cloud-runtime
+
+  m3-ticket:
+    <<: *cloud-runtime
+
+  web:
+    <<: *cloud-runtime
+    mem_limit: 128m
