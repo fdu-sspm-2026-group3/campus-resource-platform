@@ -24,6 +24,7 @@ export interface Message {
   scheduledAt?: string
   sentAt?: string
   attemptCount: number
+  nextRetryAt?: string | null
   lastError?: string
   createdAt: string
   updatedAt: string
@@ -70,7 +71,7 @@ export function describe(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-export function formatTime(value?: string): string {
+export function formatTime(value?: string | null): string {
   if (!value) return '—'
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return value

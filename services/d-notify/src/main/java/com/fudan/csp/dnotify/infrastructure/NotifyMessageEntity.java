@@ -71,7 +71,7 @@ public class NotifyMessageEntity {
     @Column(name = "body_rendered", columnDefinition = "text")
     private String bodyRendered;
 
-    @Column(name = "request_fingerprint", nullable = false, length = 64)
+    @Column(name = "request_fingerprint", nullable = false, length = 128)
     private String requestFingerprint;
 
     @Column(name = "scheduled_at")

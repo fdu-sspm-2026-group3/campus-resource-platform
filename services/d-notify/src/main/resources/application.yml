@@ -63,6 +63,8 @@ springdoc:
     path: /swagger-ui.html
 
 logging:
+  pattern:
+    level: '%5p [traceId=%X{traceId}]'
   level:
     root: INFO
     com.fudan.csp: DEBUG

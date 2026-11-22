@@ -154,8 +154,11 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
       if (m != "" && p != "") printf "%s %s %d\n", toupper(m), p, has404
       m = ""; has404 = 0
     }
-    /^  \/.*:[[:space:]]*$/ { flush(); p = $1; sub(/:$/, "", p); next }
-    /^    (get|post|put|patch|delete):[[:space:]]*$/ { flush(); m = $1; sub(/:$/, "", m); next }
+    /^  ["\047]?\/.*:[[:space:]]*$/ {
+      flush(); p = $0; sub(/^  /, "", p); sub(/:[[:space:]]*$/, "", p)
+      gsub(/^["\047]|["\047]$/, "", p); next
+    }
+    /^    (get|post|put|patch|delete|head|options):[[:space:]]*$/ { flush(); m = $1; sub(/:$/, "", m); next }
     /^        .404.:[[:space:]]*$/ { if (m != "") has404 = 1; next }
     END { flush() }
   ' "${contract}" | sort -u)"

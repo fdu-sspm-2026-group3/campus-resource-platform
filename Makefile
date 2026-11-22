@@ -157,9 +157,12 @@ ct: ## 契约测试（实现是否符合 contracts/*.yaml）
 test-contract-parser: ## 契约路径解析器回归测试（REQ-X-013 / REQ-P-013）
 	@$(PYTHON) tests/scripts/test_contract_paths.py
 
-.PHONY: test-fake-test-scanner
+.PHONY: test-fake-test-scanner test-traceability
 test-fake-test-scanner: ## 伪测试扫描器回归（REQ-P-026）
 	@$(PYTHON) tests/scripts/test_fake_tests.py
+
+test-traceability: ## 需求追踪脚本回归（REQ-P-025）
+	@$(PYTHON) tests/scripts/test_traceability.py
 
 pit: ## 变异测试（阈值：存活率 ≤ 20%）
 	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
@@ -189,7 +192,7 @@ check-cross-db: ## 跨库访问扫描（AGENTS.md R-05）
 check-fake-tests: test-fake-test-scanner ## 伪测试扫描（AGENTS.md R-16/R-17，规则 PT-01 ~ PT-09）
 	@bash scripts/check-fake-tests.sh
 
-check-traceability: ## 需求追踪矩阵（REQ-P-025）
+check-traceability: test-traceability ## 需求追踪矩阵（REQ-P-025）
 	@bash scripts/check-traceability.sh
 
 verify: ## 提交前必须通过 = it(含单元) + ct + check + check-commits

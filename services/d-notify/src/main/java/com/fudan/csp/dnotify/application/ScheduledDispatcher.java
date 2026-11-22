@@ -49,7 +49,8 @@ public class ScheduledDispatcher {
         this.retryPolicy = retryPolicy;
     }
 
-    @Scheduled(fixedDelayString = "${notify.dispatch-interval-ms:60000}")
+    @Scheduled(fixedDelayString = "${notify.dispatch-interval-ms:60000}",
+            initialDelayString = "${notify.dispatch-initial-delay-ms:0}")
     @Transactional
     public void dispatchDue() {
         Instant now = clock.instant();
@@ -92,6 +93,8 @@ public class ScheduledDispatcher {
         NotificationChannel channel = router.resolve(message.getChannel());
         message.setUpdatedAt(now);
         message.setAttemptCount(message.getAttemptCount() + 1);
+        message.setStatus(MessageStatus.FAILED);
+        message.setSentAt(null);
 
         if (channel == null) {
             // 渠道仍然不可用：继续排队，直到次数耗尽
@@ -102,11 +105,9 @@ public class ScheduledDispatcher {
             return;
         }
 
-        List<String> addresses = message.getRecipients().stream()
-                .map(Recipient::address)
-                .toList();
-        NotificationChannel.DeliveryResult result = channel.send(
-                new DeliveryTarget(message.getSubjectRendered(), message.getBodyRendered(), addresses));
+        List<String> addresses = message.getRecipients().stream().map(Recipient::address).toList();
+        NotificationChannel.DeliveryResult result = ChannelDelivery.send(channel, new DeliveryTarget(
+                message.getSubjectRendered(), message.getBodyRendered(), addresses), message.getMessageId());
 
         if (result.success()) {
             message.setStatus(MessageStatus.SENT);
@@ -130,32 +131,8 @@ public class ScheduledDispatcher {
     }
 
     private void deliver(NotifyMessageEntity message, Instant now) {
-        NotificationChannel channel = router.resolve(message.getChannel());
-        message.setUpdatedAt(now);
-
-        if (channel == null) {
-            message.setStatus(MessageStatus.FAILED);
-            message.setLastError("渠道不可用：" + message.getChannel());
-            log.warn("消息 {} 渠道不可用，置为 FAILED", message.getMessageId());
-            return;
-        }
-
-        List<String> addresses = message.getRecipients().stream()
-                .map(Recipient::address)
-                .toList();
-
-        NotificationChannel.DeliveryResult result = channel.send(
-                new DeliveryTarget(message.getSubjectRendered(), message.getBodyRendered(), addresses));
-
-        message.setAttemptCount(message.getAttemptCount() + 1);
-        if (result.success()) {
-            message.setStatus(MessageStatus.SENT);
-            message.setSentAt(now);
-            message.setLastError(null);
-        } else {
-            message.setStatus(MessageStatus.FAILED);
-            message.setLastError(result.error());
-            log.warn("消息 {} 投递失败：{}", message.getMessageId(), result.error());
-        }
+        // First scheduled attempts need the same durable failure state as retries.
+        retry(message, now);
     }
+
 }

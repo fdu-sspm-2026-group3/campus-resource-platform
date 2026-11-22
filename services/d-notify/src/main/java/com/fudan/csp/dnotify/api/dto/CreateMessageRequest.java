@@ -9,6 +9,7 @@ import com.fudan.csp.dnotify.application.CreateMessageCommand;
 import com.fudan.csp.dnotify.domain.Channel;
 import com.fudan.csp.dnotify.domain.Recipient;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -33,7 +34,7 @@ public record CreateMessageRequest(
 
         @NotEmpty
         @Size(max = 100)
-        List<Recipient> recipients,
+        List<@NotNull @Valid Recipient> recipients,
 
         @NotNull
         Map<String, String> variables,

@@ -12,7 +12,7 @@
  * 不指向具体座位），教室必选（契约 required: [roomId, category, description, contactPhone]）。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { http } from '@/shared/api/http'
+import { ApiError, http } from '@/shared/api/http'
 import {
   categoryLabels,
   describe,
@@ -29,6 +29,10 @@ const rooms = ref<RoomOption[]>([])
 const seats = ref<SeatOption[]>([])
 const loadingRooms = ref(false)
 const loadingSeats = ref(false)
+const roomsError = ref('')
+const seatsError = ref('')
+let roomsVersion = 0
+let seatsVersion = 0
 
 /**
  * 登录态。
@@ -71,8 +75,26 @@ async function login() {
 function logout() {
   localStorage.removeItem(tokenKey)
   signedIn.value = false
+  roomsVersion++
+  seatsVersion++
+  loadingRooms.value = false
+  loadingSeats.value = false
   rooms.value = []
+  seats.value = []
+  roomId.value = ''
   created.value = null
+}
+
+function recoverLogin(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.status !== 401) return false
+  localStorage.removeItem(tokenKey)
+  signedIn.value = false
+  roomsVersion++
+  seatsVersion++
+  loadingRooms.value = false
+  loadingSeats.value = false
+  loginError.value = describe(e)
+  return true
 }
 
 const roomId = ref<number | ''>('')
@@ -92,11 +114,9 @@ const created = ref<TicketCreatedResponse | null>(null)
  * 而"双击/网络重试"仍是同一个键、服务端只会建一张工单。
  */
 let intentKey = ''
-const keyEpoch = ref(0)
 watch([roomId, seatId, category, description, contactPhone], () => {
   intentKey = ''
-  keyEpoch.value++
-})
+}, { flush: 'sync' })
 
 const phoneValid = computed(() => /^1[3-9]\d{9}$/.test(contactPhone.value))
 const descriptionValid = computed(
@@ -108,40 +128,63 @@ const canSubmit = computed(
     category.value !== '' &&
     descriptionValid.value &&
     phoneValid.value &&
+    signedIn.value &&
+    !loadingRooms.value &&
+    !loadingSeats.value &&
+    !roomsError.value &&
     !submitting.value,
 )
 
 const categories = Object.entries(categoryLabels) as [FaultCategory, string][]
 
 async function loadRooms() {
+  const version = ++roomsVersion
   loadingRooms.value = true
+  roomsError.value = ''
   try {
-    rooms.value = await http.get<RoomOption[]>('/api/d/space/v1/rooms?active=true')
+    const result = await http.get<RoomOption[]>('/api/d/space/v1/rooms?active=true')
+    if (version !== roomsVersion || !signedIn.value) return
+    rooms.value = result
+    if (roomId.value !== '') await loadSeats()
   } catch (e) {
-    error.value = `教室列表加载失败：${describe(e)}`
+    if (version !== roomsVersion) return
+    if (!recoverLogin(e)) roomsError.value = `教室列表加载失败：${describe(e)}`
   } finally {
-    loadingRooms.value = false
+    if (version === roomsVersion) loadingRooms.value = false
   }
 }
 
-async function loadSeats() {
+async function loadSeats(preserveSelection = true) {
+  const version = ++seatsVersion
+  const selectedRoom = roomId.value
+  const selectedSeat = preserveSelection ? seatId.value : ''
   seats.value = []
-  seatId.value = ''
-  if (roomId.value === '') return
+  seatsError.value = ''
+  loadingSeats.value = false
+  if (selectedRoom === '' || !signedIn.value) return
   loadingSeats.value = true
   try {
-    seats.value = await http.get<SeatOption[]>(
-      `/api/d/space/v1/rooms/${roomId.value}/seats?active=true`,
+    const result = await http.get<SeatOption[]>(
+      `/api/d/space/v1/rooms/${selectedRoom}/seats?active=true`,
     )
-  } catch {
-    // 座位列表只是可选辅助，取不到不妨碍上报整间教室的故障
-    seats.value = []
+    if (version !== seatsVersion || selectedRoom !== roomId.value || !signedIn.value) return
+    seats.value = result
+    seatId.value = result.some(seat => seat.seatId === selectedSeat) ? selectedSeat : ''
+  } catch (e) {
+    if (version !== seatsVersion || selectedRoom !== roomId.value) return
+    if (!recoverLogin(e)) {
+      seatId.value = ''
+      seatsError.value = `座位列表加载失败：${describe(e)}。可重试，或选择不指定座位。`
+    }
   } finally {
-    loadingSeats.value = false
+    if (version === seatsVersion) loadingSeats.value = false
   }
 }
 
-watch(roomId, loadSeats)
+watch(roomId, () => {
+  seatId.value = ''
+  void loadSeats(false)
+}, { flush: 'sync' })
 
 async function submit() {
   if (!canSubmit.value) return
@@ -163,7 +206,7 @@ async function submit() {
     // 成功后才丢弃键：失败时保留，用户重试仍是同一意图，不会建出第二张工单
     intentKey = ''
   } catch (e) {
-    error.value = describe(e)
+    if (!recoverLogin(e)) error.value = describe(e)
   } finally {
     submitting.value = false
   }
@@ -190,7 +233,7 @@ onMounted(() => {
         <p class="repair__kicker">校园设施</p>
         <h1>上报故障</h1>
       </div>
-      <button v-if="signedIn" type="button" class="repair__logout" @click="logout">退出登录</button>
+      <button v-if="signedIn" type="button" class="repair__logout" :disabled="submitting" @click="logout">退出登录</button>
     </header>
 
     <form v-if="!signedIn" class="repair__card" @submit.prevent="login">
@@ -233,6 +276,7 @@ onMounted(() => {
     </div>
 
     <form v-else class="repair__card" @submit.prevent="submit">
+      <fieldset :disabled="submitting" style="border: 0; padding: 0; margin: 0; min-width: 0">
       <label class="repair__field">
         <span>教室 <b aria-hidden="true">*</b></span>
         <select v-model="roomId" name="roomId" :disabled="loadingRooms" required>
@@ -242,18 +286,30 @@ onMounted(() => {
           </option>
         </select>
       </label>
+      <div v-if="roomsError">
+        <p class="repair__error" role="alert">{{ roomsError }}</p>
+        <button type="button" class="repair__logout" :disabled="loadingRooms" @click="loadRooms">
+          重试教室列表
+        </button>
+      </div>
 
       <label class="repair__field">
         <span>座位（可选）</span>
-        <select v-model="seatId" name="seatId" :disabled="!seats.length">
+        <select v-model="seatId" name="seatId" :disabled="loadingSeats || !seats.length">
           <option value="">
-            {{ seats.length ? '整间教室的公共设施' : '不指定座位' }}
+            {{ loadingSeats ? '加载中…' : seats.length ? '整间教室的公共设施' : '不指定座位' }}
           </option>
           <option v-for="seat in seats" :key="seat.seatId" :value="seat.seatId">
             {{ seat.seatNo }}
           </option>
         </select>
       </label>
+      <div v-if="seatsError">
+        <p class="repair__error" role="alert">{{ seatsError }}</p>
+        <button type="button" class="repair__logout" :disabled="loadingSeats" @click="loadSeats()">
+          重试座位列表
+        </button>
+      </div>
 
       <label class="repair__field">
         <span>故障类别 <b aria-hidden="true">*</b></span>
@@ -306,6 +362,7 @@ onMounted(() => {
       <p class="repair__hint">
         重复提交不会产生多张工单；同一问题只需提交一次。
       </p>
+      </fieldset>
     </form>
   </section>
 </template>

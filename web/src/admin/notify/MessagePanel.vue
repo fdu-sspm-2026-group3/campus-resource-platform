@@ -178,6 +178,11 @@ defineExpose({ reload: load })
         <dt>计划发送</dt><dd>{{ formatTime(detail.scheduledAt) }}</dd>
         <dt>实际发送</dt><dd>{{ formatTime(detail.sentAt) }}</dd>
         <dt>尝试次数</dt><dd>{{ detail.attemptCount }}</dd>
+        <template v-if="detail.status === 'FAILED'">
+          <dt>恢复状态</dt>
+          <dd>{{ detail.nextRetryAt ? '等待自动重试' : '无自动重试计划，需人工介入' }}</dd>
+          <dt>下次重试</dt><dd>{{ formatTime(detail.nextRetryAt) }}</dd>
+        </template>
         <template v-if="detail.lastError">
           <dt>失败原因</dt><dd class="danger">{{ detail.lastError }}</dd>
         </template>

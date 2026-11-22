@@ -148,6 +148,8 @@ class RetryOutboxTest {
     void seedTemplate() {
         clock.advanceTo(Instant.now());
         jdbc.update("DELETE FROM notify_message WHERE biz_key LIKE 'm1:retry:%'");
+        // 本类的 WECHAT 夹具要实际进入 send 失败分支；生产种子默认关闭该渠道。
+        jdbc.update("UPDATE notify_channel_config SET enabled=TRUE WHERE code='WECHAT'");
         jdbc.update("""
             INSERT INTO notify_template (code, name, subject, body, variables)
             VALUES (?, ?, ?, ?, CAST(? AS jsonb))
@@ -314,7 +316,8 @@ class RetryOutboxTest {
                 "bizKey", bizKey,
                 "templateCode", TEMPLATE_CODE,
                 "channel", channel,
-                "recipients", List.of(Map.of("userId", 1024, "email", "z@fudan.edu.cn")),
+                "recipients", List.of(Map.of("userId", 1024, "email", "z@fudan.edu.cn",
+                        "wechatOpenId", "fixture-openid")),
                 "variables", Map.of(
                         "roomName", "3 号楼 201",
                         "seatNo", "A-101-03",
