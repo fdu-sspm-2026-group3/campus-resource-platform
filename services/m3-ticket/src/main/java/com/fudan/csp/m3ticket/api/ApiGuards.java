@@ -2,6 +2,7 @@ package com.fudan.csp.m3ticket.api;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fudan.csp.m3ticket.application.TicketQueryService;
 import com.fudan.csp.m3ticket.domain.InvalidArgumentException;
 import java.util.Map;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -50,6 +51,25 @@ final class ApiGuards {
         } catch (RuntimeException e) {
             throw new InvalidArgumentException("令牌主体不是合法的用户 ID");
         }
+    }
+
+    /**
+     * 是否管理员视角：只认令牌里已签发的权限码。
+     *
+     * <p>不看请求参数，也不看"他能不能改这张单"——否则任何人加个
+     * {@code ?assigneeId=} 就能翻别人的工单（契约 {@code listTickets} 明文要求服务端强制）。
+     * 该码（{@code TICKET_MANAGE}）尚未在 d-identity 登记，因此当前<b>没有</b>管理员：
+     * 所有人都只看得到与自己相关的工单。这是刻意的 fail-closed。</p>
+     */
+    static boolean isAdmin(Jwt jwt) {
+        if (jwt == null) {
+            return false;
+        }
+        Object permissions = jwt.getClaim("permissions");
+        if (permissions instanceof java.util.Collection<?> values) {
+            return values.stream().anyMatch(value -> TicketQueryService.ADMIN_PERMISSION.equals(value));
+        }
+        return false;
     }
 
     /** 序列化请求体供幂等指纹使用；失败说明请求体能通过反序列化却写不回去，属内部错误。 */
