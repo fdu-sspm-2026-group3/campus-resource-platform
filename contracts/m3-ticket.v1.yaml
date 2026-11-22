@@ -715,6 +715,84 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  # ===========================================================================
+  #  待补偿列表（REQ-X-007 / docs/05 GAP-053）
+  #
+  #  为什么这个端点在 M3 而不是"运维平台"：补偿记录只有产生它的服务知道怎么解释
+  #  （哪张工单、哪个动作、最后错误是什么）。让它以运维可见的只读视图暴露，
+  #  比让人直接连库查 m3_outbox 更安全，也不用把数据库账号发给运维。
+  #
+  #  只读：没有"重试一次"或"删除"这类动作。人工介入应当先判断根因
+  #  （服务身份没配？下游真的挂了？数据被改坏了？），一个按钮盖过去只会
+  #  把 DEAD 变成"看起来处理过了"。真要清理，走迁移或 DBA 流程并留审。
+  # ===========================================================================
+  /outbox:
+    get:
+      tags: [timeline]
+      operationId: listPendingOutbox
+      summary: 待补偿的外发记录（REQ-X-007）
+      description: |
+        返回 `m3_outbox` 中尚未成功外发的记录，供管理端"待补偿"视图使用。
+
+        - 默认只返回 `PENDING`（待重试）与 `DEAD`（重试用尽、需人工介入）；
+          显式传 `status=SENT` 才看已发送历史
+        - `DEAD` 排在最前：它已经不会自愈，需要人处理
+        - 每行带工单编号与最后一次失败原因，便于直接定位找人
+
+        `PENDING` 会自愈（后台按 5s→15s→45s→5min→15min→1h 退避重试），
+        `DEAD` **不会** —— 它是"这条外发已经放弃了"的唯一可见出口，不能被静默忽略。
+      x-required-permission: TICKET_MANAGE
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: 状态筛选，可重复；省略等价于 `PENDING` + `DEAD`
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/OutboxStatus'
+        - name: limit
+          in: query
+          required: false
+          description: 最多返回多少条（1~200，默认 50）
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 待补偿列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxPage'
+              example:
+                items:
+                  - outboxId: 31
+                    ticketId: 5521
+                    ticketNo: T20261020001
+                    action: BLOCK_ROOM
+                    status: DEAD
+                    attempts: 8
+                    nextRetryAt: "2026-10-20T10:12:00+08:00"
+                    lastError: M3 服务身份未配置（M3_SERVICE_TOKEN 为空，GAP-036）
+                    recipientId: null
+                    createdAt: "2026-10-20T09:40:00+08:00"
+                    sentAt: null
+                total: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   # ---------------------------------------------------------------------------
   # 鉴权（与其余五个服务一致）
@@ -1223,6 +1301,78 @@ components:
           type: integer
           format: int64
           description: 满足筛选条件的总数
+
+    OutboxStatus:
+      type: string
+      description: |
+        - `PENDING`：待重试（后台会自动重试，尚未放弃）
+        - `SENT`：已成功外发（历史记录，默认不返回）
+        - `DEAD`：重试次数用尽，需人工介入
+      enum: [PENDING, SENT, DEAD]
+
+    OutboxAction:
+      type: string
+      description: |
+        待外发的动作。前两项是写回 M1，其余是通知 d-notify；
+        两类共用同一条退避通道，区别只在补偿时调用哪个下游。
+      enum:
+        - BLOCK_ROOM
+        - RELEASE_ROOM
+        - NOTIFY_DISPATCHED
+        - NOTIFY_DISPATCH_TIMEOUT
+        - NOTIFY_REPAIR_TIMEOUT
+        - NOTIFY_ACCEPTED
+
+    OutboxEntry:
+      type: object
+      required: [outboxId, ticketId, ticketNo, action, status, attempts, createdAt]
+      properties:
+        outboxId:
+          type: integer
+          format: int64
+        ticketId:
+          type: integer
+          format: int64
+        ticketNo:
+          type: string
+          description: 对外工单编号，便于人工直接定位
+        action:
+          $ref: '#/components/schemas/OutboxAction'
+        status:
+          $ref: '#/components/schemas/OutboxStatus'
+        attempts:
+          type: integer
+          description: 已尝试次数（含首次）
+        nextRetryAt:
+          type: ["string", "null"]
+          format: date-time
+          description: 下次重试时间；`DEAD` 时停在最后一次失败时间
+        lastError:
+          type: ["string", "null"]
+          description: 最后一次失败原因；`DEAD` 必须非空，否则无法判断找谁
+        recipientId:
+          type: ["integer", "null"]
+          format: int64
+          description: 通知收件人；写回动作为 `null`
+        createdAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: ["string", "null"]
+          format: date-time
+
+    OutboxPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutboxEntry'
+        total:
+          type: integer
+          format: int64
+          description: 满足筛选条件的总数（与 items 长度可能不同，受 limit 限制）
 
     Rating:
       type: object
