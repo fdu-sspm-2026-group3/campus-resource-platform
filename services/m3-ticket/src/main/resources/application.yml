@@ -70,3 +70,23 @@ logging:
   level:
     root: INFO
     com.fudan.csp: DEBUG
+
+# ------------------------------------------------------------------------------
+#  跨模块写回（REQ-X-001/002，docs/02 §9.3）
+#
+#  M1 只接受服务身份的 JWT + X-Caller-Service: m3-ticket。服务身份尚未由
+#  d-identity 发行（docs/05 GAP-036），因此 service-token 默认为空：
+#  此时调用直接判失败 → 落 outbox → 返回 202，而不是拿必然 401 的请求去打 M1。
+# ------------------------------------------------------------------------------
+m3:
+  downstream:
+    m1:
+      base-url: ${M1_BASE_URL:http://m1-seat:8080/api/m1/v1}
+      service-token: ${M3_SERVICE_TOKEN:}
+      connect-timeout: 1s
+      read-timeout: 3s
+  outbox:
+    # 补偿扫描间隔；首次延迟留出应用就绪时间
+    # 注意 @Scheduled 的两个 String 属性只接受毫秒数（不是 30s 这类 Duration 字符串）
+    poll-interval-ms: 30000
+    initial-delay-ms: 30000
