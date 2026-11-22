@@ -559,11 +559,12 @@ def fig_req_status():
     title(ax, "需求状态分布（95 条明细）",
           "只按仓库内可核查的事实判定：迁移脚本、Controller 路径、req_* 测试、CI 输出")
 
-    data = [("已完成（有自动化证据）", 25, GOOD),
-            ("待验证（后端完成、缺整栈演示）", 3, WARN),
-            ("进行中", 20, G1),
-            ("部分完成 / 自定义描述", 8, SERIOUS),
-            ("未开始", 39, "#c9c8c2")]
+    data = [("已完成（有自动化证据）", 29, GOOD),
+            ("待验证（后端完成、缺整栈演示）", 4, WARN),
+            ("进行中", 18, G1),
+            ("未开始", 23, "#c9c8c2"),
+            ("未启动（附加项 P2，已挂起）", 7, "#a9a8a2"),
+            ("其他（状态列未使用上述关键词）", 14, SERIOUS)]
     total = sum(d[1] for d in data)
 
     x, y, h = 3.0, 54.0, 14.0
@@ -581,9 +582,9 @@ def fig_req_status():
     ax.text(3.0, 46.0, "共 95 条", fontsize=9.2, color=MUTED)
     ax.add_line(Line2D([3, 97], [43.0, 43.0], color=RULE, lw=1.0))
 
-    ly = 35.0
+    ly = 38.0
     for i, (label, v, col) in enumerate(data):
-        yy = ly - i * 6.2
+        yy = ly - i * 5.6
         ax.add_patch(Rectangle((3.0, yy), 2.6, 2.6, fc=col, ec="none"))
         ax.text(7.0, yy + 1.3, label, va="center", fontsize=9.4, color=INK)
         ax.text(76.0, yy + 1.3, f"{v} 条", va="center", ha="right", fontsize=9.4,
@@ -591,7 +592,9 @@ def fig_req_status():
         ax.text(84.0, yy + 1.3, f"{v * 100 / total:.0f}%", va="center", ha="right",
                 fontsize=9.4, color=INK2)
 
-    caption(ax, "「已完成」要求验收标准全部满足且有自动化证据；仅后端就绪、缺整栈演示的记为「待验证」。", y=1.4)
+    caption(ax, "归类规则：状态列是自由文本，按单元格里首次出现的关键词独占归类（已完成 / 待验证 / 进行中 / 未开始 / 未启动）。"
+                "「其他」14 条描述了完成情况但没用这些词，是 docs/00 状态写法不统一的直接后果。"
+                "与 make check-traceability 的计数略有差异：该脚本按关键词出现次数统计，同一格里出现两个词会被重复计入。", y=1.4)
     save(fig, "08-需求状态分布.png")
 
 
