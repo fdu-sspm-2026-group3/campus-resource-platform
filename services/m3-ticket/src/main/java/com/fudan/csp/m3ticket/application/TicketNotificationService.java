@@ -53,7 +53,7 @@ public class TicketNotificationService {
      * 只有上报人读得通。把被派维修人员当成收件人会让这条消息自相矛盾。</p>
      *
      * <p>REQ-M3-002 要求的"被派维修人员收到通知"因此<b>仍缺模板码</b>
-     * （d-notify 侧只登记了三个 M3 模板），已登记 docs/05 GAP-056。
+     * （d-notify 侧只登记了三个 M3 模板），已登记 docs/05 GAP-058。
      * 补模板要改 d-notify 的种子与契约，属跨模块改动，不能由 M3 单方面决定。</p>
      */
     @Transactional
@@ -94,7 +94,7 @@ public class TicketNotificationService {
      * <p>用 {@code TICKET_ACCEPTED} 模板而不是在验收通过时发：该模板正文含
      * "感谢您的评价（${rating} 星）"，只有评价之后才有值。
      * 验收通过 / 退回本身的通知缺模板码（契约只登记了三个 M3 模板），
-     * 属跨模块缺口，已登记 docs/05 GAP-056。</p>
+     * 属跨模块缺口，已登记 docs/05 GAP-058。</p>
      */
     @Transactional
     public void rated(long ticketId, String ticketNo, int score, long reporterId) {
