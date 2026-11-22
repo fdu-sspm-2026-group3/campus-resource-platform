@@ -60,7 +60,8 @@ doctor: ## 预检 Docker / Java / Node / 端口占用
 env-init: ## 生成三套环境的 .env 文件（从 .env.example）
 	@for e in dev test prod; do \
 	  if [ ! -f $(COMPOSE_DIR)/.env.$$e ]; then \
-	    sed "s/^POSTGRES_DB_SUFFIX=.*/POSTGRES_DB_SUFFIX=$$e/" \
+	    sed -e "s/^POSTGRES_DB_SUFFIX=.*/POSTGRES_DB_SUFFIX=$$e/" \
+	        -e "s/^SPRING_PROFILES_ACTIVE=.*/SPRING_PROFILES_ACTIVE=$$e/" \
 	      $(COMPOSE_DIR)/.env.example > $(COMPOSE_DIR)/.env.$$e; \
 	    echo "  created $(COMPOSE_DIR)/.env.$$e"; \
 	  else \
