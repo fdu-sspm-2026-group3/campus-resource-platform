@@ -24,6 +24,7 @@ import com.fudan.csp.dnotify.infrastructure.NotifyMessageRepository;
 import com.fudan.csp.dnotify.infrastructure.NotifyTemplateEntity;
 import com.fudan.csp.dnotify.infrastructure.NotifyTemplateRepository;
 import com.fudan.csp.dnotify.infrastructure.channel.ChannelRouter;
+import jakarta.persistence.EntityManager;
 
 /**
  * 通知创建与投递（REQ-D-012）。
@@ -43,6 +44,7 @@ public class MessageService {
     private final RetryPolicy retryPolicy;
     private final MessageCreationLock creationLock;
     private final RequestFingerprint fingerprints;
+    private final EntityManager entityManager;
 
     public MessageService(NotifyTemplateRepository templates,
                           NotifyMessageRepository messages,
@@ -51,7 +53,8 @@ public class MessageService {
                           Clock clock,
                           RetryPolicy retryPolicy,
                           MessageCreationLock creationLock,
-                          RequestFingerprint fingerprints) {
+                          RequestFingerprint fingerprints,
+                          EntityManager entityManager) {
         this.templates = templates;
         this.messages = messages;
         this.router = router;
@@ -60,6 +63,7 @@ public class MessageService {
         this.retryPolicy = retryPolicy;
         this.creationLock = creationLock;
         this.fingerprints = fingerprints;
+        this.entityManager = entityManager;
     }
 
     /**
@@ -131,8 +135,7 @@ public class MessageService {
             entity.setStatus(MessageStatus.SCHEDULED);
             entity.setScheduledAt(cmd.scheduledAt());
             entity.setAttemptCount(0);
-            messages.save(entity);
-            return new CreateResult(toView(entity), false);
+            return persistedResult(entity);
         }
 
         // ---- 渠道不可用：落库为 FAILED 并排队，而不是只抛 503（REQ-D-017 / GAP-021）--
@@ -168,8 +171,14 @@ public class MessageService {
             entity.setNextRetryAt(retryPolicy.nextAttempt(1, now));
         }
 
-        messages.save(entity);
-        return new CreateResult(toView(entity), false);
+        return persistedResult(entity);
+    }
+
+    private CreateResult persistedResult(NotifyMessageEntity entity) {
+        NotifyMessageEntity saved = messages.saveAndFlush(entity);
+        // PostgreSQL stores microseconds; return its values so first and replayed receipts agree.
+        entityManager.refresh(saved);
+        return new CreateResult(toView(saved), false);
     }
 
     // --------------------------------------------------------------------------
