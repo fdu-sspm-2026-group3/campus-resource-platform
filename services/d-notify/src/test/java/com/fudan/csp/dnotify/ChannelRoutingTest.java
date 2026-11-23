@@ -94,6 +94,55 @@ class ChannelRoutingTest {
         assertThat(post("after", "AUTO").getBody()).containsEntry("channel", "LOG");
         assertThat(email.deliveries.get()).isEqualTo(1);
     }
+    @Test void req_d_013_autoSkipsUnimplementedChannelEvenWithHighestPriority() {
+        jdbc.update("UPDATE notify_channel_config SET enabled=TRUE, priority=1 WHERE code='WECHAT'");
+        assertThat(channelInfo("WECHAT")).containsEntry("priority", 1).containsEntry("enabled", false);
+        var response = post("unimplemented", "AUTO");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(response.getBody()).containsEntry("channel", "LOG").containsEntry("status", "SENT");
+        assertThat(email.deliveries.get()).isZero();
+    }
+    @Test void req_d_013_autoFallsBackFromDisabledHighestPriorityChannel() {
+        jdbc.update("UPDATE notify_channel_config SET enabled=FALSE, priority=1 WHERE code='EMAIL'");
+        assertThat(channelInfo("EMAIL")).containsEntry("priority", 1).containsEntry("enabled", false);
+        var response = post("fallback-disabled", "AUTO");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(response.getBody()).containsEntry("channel", "LOG").containsEntry("status", "SENT");
+        assertThat(email.deliveries.get()).isZero();
+    }
+    @Test void req_d_013_equalPrioritiesChooseSameChannelForSuccessiveRequests() {
+        jdbc.update("UPDATE notify_channel_config SET priority=10 WHERE code='EMAIL'");
+        assertThat(channelInfo("EMAIL")).containsEntry("priority", 10);
+        assertThat(channelInfo("LOG")).containsEntry("priority", 10);
+        for (String suffix : List.of("tie-first", "tie-second")) {
+            var response = post(suffix, "AUTO");
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+            assertThat(response.getBody()).containsEntry("channel", "EMAIL").containsEntry("status", "SENT");
+        }
+        assertThat(email.deliveries.get()).isEqualTo(2);
+    }
+    @Test void req_d_013_implementedChannelWithoutConfigIsLastAvailableFallback() {
+        jdbc.update("DELETE FROM notify_channel_config WHERE code='EMAIL'");
+        try {
+            assertThat(channelInfo("EMAIL")).containsEntry("enabled", true);
+            assertThat((Integer) channelInfo("EMAIL").get("priority")).isGreaterThan(30);
+            var preferred = post("missing-row-preferred", "AUTO");
+            assertThat(preferred.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+            assertThat(preferred.getBody()).containsEntry("channel", "LOG");
+            assertThat(email.deliveries.get()).isZero();
+            jdbc.update("UPDATE notify_channel_config SET enabled=FALSE WHERE code='LOG'");
+            var fallback = post("missing-row-fallback", "AUTO");
+            assertThat(fallback.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+            assertThat(fallback.getBody()).containsEntry("channel", "EMAIL").containsEntry("status", "SENT");
+            assertThat(email.deliveries.get()).isEqualTo(1);
+        } finally {
+            // 恢复本测试夹具的配置行，避免影响随后用例的 UPDATE 初始化。
+            jdbc.update("""
+                    INSERT INTO notify_channel_config(code,enabled,priority,config)
+                    VALUES ('EMAIL',TRUE,20,'{}'::jsonb) ON CONFLICT (code) DO NOTHING
+                    """);
+        }
+    }
     private Map channelInfo(String name) {
         List<Map> channels = http.getForObject("/api/d/notify/v1/channels", List.class);
         return channels.stream().filter(c -> name.equals(c.get("channel"))).findFirst().orElseThrow();
