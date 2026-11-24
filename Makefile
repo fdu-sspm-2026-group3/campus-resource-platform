@@ -60,7 +60,8 @@ doctor: ## 预检 Docker / Java / Node / 端口占用
 env-init: ## 生成三套环境的 .env 文件（从 .env.example）
 	@for e in dev test prod; do \
 	  if [ ! -f $(COMPOSE_DIR)/.env.$$e ]; then \
-	    sed "s/^POSTGRES_DB_SUFFIX=.*/POSTGRES_DB_SUFFIX=$$e/" \
+	    sed -e "s/^POSTGRES_DB_SUFFIX=.*/POSTGRES_DB_SUFFIX=$$e/" \
+	      -e "s/^SPRING_PROFILES_ACTIVE=.*/SPRING_PROFILES_ACTIVE=$$e/" \
 	      $(COMPOSE_DIR)/.env.example > $(COMPOSE_DIR)/.env.$$e; \
 	    echo "  created $(COMPOSE_DIR)/.env.$$e"; \
 	  else \
@@ -261,3 +262,9 @@ test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状�
 
 check-web: ## 检查前端 TypeScript 类型
 	@cd web && npm run type-check
+
+.PHONY: test-compose-isolation
+test-compose-isolation: ## 只读验证三环境实际合成配置的profile及资源隔离
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_compose_isolation.py' -v
+
+check: test-compose-isolation

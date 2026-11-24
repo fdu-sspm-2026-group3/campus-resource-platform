@@ -28,22 +28,32 @@ services:
       - "38084:8080"
 
   d-space:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38085:8080"
 
   d-notify:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38086:8080"
 
   m1-seat:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38081:8080"
 
   m2-room:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38082:8080"
 
   m3-ticket:
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38083:8080"
 
