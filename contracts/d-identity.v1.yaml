@@ -19,6 +19,13 @@ x-task:
   scope: contracts/d-identity.v1.yaml
   sequence: contract(d-identity) → 人工验收；不自动执行下一块
   validation: A-NONE；make check-contract、make verify；运行时失败如实报告
+x-audit-policy:
+  decision: ADR-0009
+  submitPermission: AUDIT_SUBMIT
+  readPermission: AUDIT_READ
+  registeredServices: [m1-seat, m2-room, m3-ticket, d-space, d-notify]
+  durableReceipt: 持久事务提交后返回 202；不等同查询立即可见
+  idempotency: eventId 全局唯一，幂等键按已认证主体隔离；同内容重放 202，不同内容 409
 x-pending-decisions:
   - docs/02 登录示例含 refreshToken，但刷新、撤销和轮换流程未定义；该字段暂为可选，不新增刷新端点。
   - GAP-003 完整权限码待冻结；权限字段为可扩展字符串，不凭本契约示例冻结权限全集。
@@ -143,6 +150,10 @@ paths:
         202 表示已可靠接收待异步落库，不等于查询已可见；可靠接收失败返回 503。
         调用方异步上报并保留本地待发重试，失败不得阻断业务；连接 1s/读取 3s，最多重试 2 次后进入本地待发流程。
         before/after 仅上报必要变更，不含密码、令牌或完整个人数据。
+        调用者需当前有效 AUDIT_SUBMIT 权限，且为已注册服务账号。
+        验签后的 service 声明、身份库有效服务绑定、X-Caller-Service 与事件 service 必须一致；
+        普通用户或只伪造标头不能上报。服务账号由受权管理员发行，见 ADR-0009。
+        202 前已持久保存收件箱及回执，后台异步写入查询表；重启与处理失败不丢已接收事件。
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
@@ -163,7 +174,7 @@ paths:
       operationId: listAuditEvents
       summary: 按条件查询审计记录
       x-requirements: [REQ-D-004]
-      description: 仅限具备审计查询权限的调用方，不能凭普通登录身份读取全量审计。过滤条件取交集，时间为 [from,to)，from 必须早于 to；按 occurredAt 降序、eventId 升序分页。权限码待 GAP-003 冻结。
+      description: 仅限具备审计查询权限的调用方，不能凭普通登录身份读取全量审计。过滤条件取交集，时间为 [from,to)，from 必须早于 to；按 occurredAt 降序、eventId 升序分页。权限码为 AUDIT_READ；每次核对身份库当前权限，普通登录身份不能查询。
       parameters:
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: to, in: query, schema: { type: string, format: date-time } }
