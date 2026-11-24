@@ -19,6 +19,7 @@ ENV_FILE     ?= $(COMPOSE_DIR)/.env.$(ENV)
 COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES)
 
 include scripts/identity-tools.mk
+include scripts/production-tools.mk
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat
@@ -76,20 +77,32 @@ env-init: ## 生成三套环境的 .env 文件（从 .env.example）
 # ==============================================================================
 
 up: env-init ## 起全栈（6 服务 + PostgreSQL + 前端，共 8 个容器）ENV=dev
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py up
+else
 	$(COMPOSE) up -d --build
 	@$(MAKE) --no-print-directory ps
+endif
 
 up-min: env-init ## 只起指定服务（本组开发用）SVC=m1-seat,d-space
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py up-min
+else
 	$(COMPOSE) up -d postgres
 	@IFS=','; for s in $(SVC); do \
 	  echo "  starting $$s"; \
 	  $(COMPOSE) up -d --build $$s; \
 	done
 	@$(MAKE) --no-print-directory ps
+endif
 
 up-db: env-init ## 只起 PostgreSQL（纯本地调试：IDE 里跑单个服务时用）
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py up-db
+else
 	$(COMPOSE) up -d postgres
 	@$(MAKE) --no-print-directory ps
+endif
 
 up-agent: env-init ## 追加启动 DSH + agent 插件（附加项，go/no-go 通过后可用）
 	@if [ ! -d agent ]; then \
@@ -99,10 +112,18 @@ up-agent: env-init ## 追加启动 DSH + agent 插件（附加项，go/no-go 通
 	$(COMPOSE) --profile agent up -d --build
 
 down: ## 停全栈（保留数据卷）
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py down
+else
 	$(COMPOSE) down
+endif
 
 restart: ## 重启指定服务 SVC=m1-seat
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py restart
+else
 	$(COMPOSE) restart $(SVC)
+endif
 
 logs: ## 跟踪日志 SVC=m1-seat（留空看全部）
 	$(COMPOSE) logs -f --tail=200 $(SVC)
@@ -125,12 +146,16 @@ clean: ## 停全栈并删除数据卷（★ 仅 dev/test 可用，prod 被禁止
 # ==============================================================================
 
 migrate: ## 执行迁移（当前 ENV）
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py migrate
+else
 	@for s in $(SERVICES); do \
 	  echo "== migrate $$s"; \
 	  $(COMPOSE) exec -T $$s java -jar /app/app.jar --spring.main.web-application-type=none \
 	    --spring.flyway.enabled=true --spring.main.banner-mode=off 2>/dev/null \
 	    || echo "   (跳过：服务未运行，改为容器内 mvn flyway:migrate)"; \
 	done
+endif
 
 seed: ## 执行幂等种子（重复执行应无变化，REQ-P-023）
 	@echo "  种子数据由各服务的 R__seed_*.sql 承载，随 migrate 一并执行。"
@@ -241,9 +266,8 @@ deploy-prod: ## 部署到生产环境（需人工审批，见 docs/06）
 	fi
 	@$(MAKE) --no-print-directory ENV=prod up
 
-rollback: ## 回滚到指定版本 VERSION=v0.2.0（仅切镜像 tag，不回滚数据库）
-	@if [ -z "$(VERSION)" ]; then echo "  用法：make rollback VERSION=v0.2.0"; exit 1; fi
-	@bash scripts/rollback.sh $(VERSION)
+rollback: ## 回滚到已验证的主分支标签清单，保留数据库
+	@$(PYTHON) -B scripts/production.py rollback
 
 info: ## 打印各服务当前版本与提交号（REQ-P-015）
 	@bash scripts/service-info.sh $(ENV)

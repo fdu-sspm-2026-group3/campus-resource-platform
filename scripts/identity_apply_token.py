@@ -6,6 +6,7 @@ import shlex
 import subprocess
 import sys
 from identity_secret_files import Failure, TOKEN_NAMES, path_checked, read_environment
+from release_manifest import ReleaseError
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = {"m1-seat": ("D_IDENTITY_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN"), "d-space": ("D_SPACE_AUDIT_TOKEN",)}
@@ -27,6 +28,10 @@ def main():
             raise Failure("MISSING_SERVICE_TOKEN")
         if len({values[name] for name in NAMES[service]}) != 1:
             raise Failure("SERVICE_TOKEN_MISMATCH")
+        if environment == "prod":
+            from production import execute
+            execute("restart", [service], extra_env_files=[overlay])
+            return 0
         base_env = os.getenv("IDENTITY_COMPOSE_ENV_FILE")
         project = os.getenv("IDENTITY_COMPOSE_PROJECT")
         if project != "csp-" + environment or not base_env or not Path(base_env).is_file():
@@ -52,7 +57,7 @@ def main():
             raise Failure("APPLY_FAILED")
         print("APPLIED service=" + service)
         return 0
-    except Failure as failure:
+    except (Failure, ReleaseError) as failure:
         print(str(failure), file=sys.stderr)
         return 1
     except (OSError, ValueError):
