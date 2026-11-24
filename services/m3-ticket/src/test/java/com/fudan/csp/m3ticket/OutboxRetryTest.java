@@ -96,6 +96,19 @@ class OutboxRetryTest {
     }
 
     @Test
+    void req_x_007_retryPreservesInitialBlockRequest() throws Exception {
+        long id = seedTicket("DISPATCHED", false);
+        RoomBlockStub.failing = true;
+        start(id, "stable-block-request").andExpect(status().isAccepted());
+        RoomBlockStub.Writeback first = RoomBlockStub.REQUESTS.get(0);
+        assertThat(first.requestedBy()).isEqualTo(ASSIGNEE);
+
+        RoomBlockStub.failing = false;
+        assertThat(dispatcher.dispatchDue(NOW.plusSeconds(1))).isEqualTo(1);
+        assertThat(RoomBlockStub.REQUESTS).containsExactly(first, first);
+    }
+
+    @Test
     void req_x_007_releaseFailureIsCompensatedAfterRecovery() throws Exception {
         long id = seedTicket("COMPLETED", true);
         RoomBlockStub.failing = true;
@@ -108,6 +121,18 @@ class OutboxRetryTest {
                 String.class, id)).isEqualTo("RELEASE_ROOM");
         assertThat(jdbc.queryForObject("SELECT room_block_active FROM tickets WHERE id = ?",
                 Boolean.class, id)).as("恢复补偿成功后座位不再算下架").isEqualTo(false);
+    }
+
+    @Test
+    void req_x_007_retryPreservesInitialReleaseRequest() throws Exception {
+        long id = seedTicket("COMPLETED", true);
+        RoomBlockStub.failing = true;
+        accept(id, "stable-release-request").andExpect(status().isAccepted());
+        RoomBlockStub.Writeback first = RoomBlockStub.REQUESTS.get(0);
+
+        RoomBlockStub.failing = false;
+        assertThat(dispatcher.dispatchDue(NOW.plusSeconds(1))).isEqualTo(1);
+        assertThat(RoomBlockStub.REQUESTS).containsExactly(first, first);
     }
 
     @Test

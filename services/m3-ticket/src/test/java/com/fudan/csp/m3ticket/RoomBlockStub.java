@@ -32,15 +32,21 @@ public class RoomBlockStub implements RoomBlockPort {
     /** 记录调用顺序，形如 {@code block:12} / {@code release:12}。 */
     static final List<String> CALLS = Collections.synchronizedList(new ArrayList<>());
 
+    record Writeback(long ticketId, Long roomId, String reason, Long requestedBy) {}
+
+    static final List<Writeback> REQUESTS = Collections.synchronizedList(new ArrayList<>());
+
     static void reset() {
         failing = false;
         stillBlockedSeats = List.of();
         CALLS.clear();
+        REQUESTS.clear();
     }
 
     @Override
     public BlockResult block(long ticketId, long roomId, String reason, long requestedBy) {
         CALLS.add("block:" + ticketId);
+        REQUESTS.add(new Writeback(ticketId, roomId, reason, requestedBy));
         if (failing) {
             throw new DownstreamUnavailableException("M1 拒绝写回：401 Unauthorized（服务身份未配置）");
         }
@@ -50,6 +56,7 @@ public class RoomBlockStub implements RoomBlockPort {
     @Override
     public ReleaseResult release(long ticketId, String reason) {
         CALLS.add("release:" + ticketId);
+        REQUESTS.add(new Writeback(ticketId, null, reason, null));
         if (failing) {
             throw new DownstreamUnavailableException("M1 拒绝写回：503 Service Unavailable");
         }
