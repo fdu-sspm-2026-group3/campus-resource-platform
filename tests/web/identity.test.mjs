@@ -112,3 +112,37 @@ test('req_d_002_identity_outage_or_missing_session_never_allows_an_admin_page', 
   assert.equal(decision.path, '/login')
   assert.equal(decision.query.unavailable, '1')
 })
+
+test('req_d_002_legacy_student_logout_clears_the_shared_account_display', async () => {
+  const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const values = new Map()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key),
+  } })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() })
+  const { identitySession } = await server.ssrLoadModule('/src/shared/auth/session.ts')
+  try {
+    const student = await server.ssrLoadModule('/src/student/seat/seatApi.ts')
+    student.setStudentToken('synthetic-test-token')
+    identitySession.profile.value = profile(['SEAT_BOOK'])
+    student.setStudentToken(null)
+    assert.equal(student.signedIn.value, false)
+    assert.equal(identitySession.profile.value, null)
+  } finally {
+    identitySession.profile.value = null
+    if (storageDescriptor) Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
+    else delete globalThis.localStorage
+    if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor)
+    else delete globalThis.window
+  }
+})
+
+test('req_d_002_identity_outage_keeps_an_existing_student_session_but_not_admin_access', async () => {
+  const { createNavigationGuard } = await server.ssrLoadModule('/src/shared/auth/policy.ts')
+  const guard = createNavigationGuard(async () => { throw new Error('offline') }, () => profile(['SEAT_BOOK']))
+  assert.equal(await guard({ path: '/student/booking', fullPath: '/student/booking' }), true)
+  assert.equal((await guard({ path: '/admin/identity', fullPath: '/admin/identity' })).path, '/login')
+})
