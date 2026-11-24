@@ -1,0 +1,171 @@
+package com.fudan.csp.didentity;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fudan.csp.didentity.application.AuditDelivery;
+import java.time.Clock;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.*;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@SpringBootTest(properties = "d-identity.audit.scheduler-enabled=false")
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
+@Testcontainers
+class IdentityAuditHttpTest {
+    private static final String BASE="/api/d/identity/v1";
+    @Container @ServiceConnection
+    static final PostgreSQLContainer<?> PG=new PostgreSQLContainer<>("postgres:16-alpine");
+    @Autowired MockMvc mvc;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired ObjectMapper json;
+    @Autowired JwtEncoder encoder;
+    @Autowired Clock clock;
+    @Autowired ObjectProvider<AuditDelivery> delivery;
+    private long sender,admin;
+
+    @BeforeEach
+    void req_d_004_prepareCommittedServiceIdentity() {
+        jdbc.execute("TRUNCATE audit_event,audit_request_receipt,audit_inbox");
+        sender=jdbc.queryForObject("INSERT INTO app_user(username,password_hash,display_name) "
+                +"SELECT 'audit.test.service',password_hash,'审计测试服务' FROM app_user WHERE username='demo.admin' "
+                +"ON CONFLICT(username) DO UPDATE SET enabled=TRUE,deleted_at=NULL RETURNING id",Long.class);
+        admin=jdbc.queryForObject("SELECT id FROM app_user WHERE username='demo.admin'",Long.class);
+        jdbc.update("INSERT INTO service_identity(user_id,service_code) VALUES (?,'m1-seat') "
+                +"ON CONFLICT(user_id) DO UPDATE SET deleted_at=NULL",sender);
+        for(String code:new String[]{"AUDIT_SUBMIT","AUDIT_READ"}) {
+            jdbc.update("INSERT INTO rbac_permission(code,name) VALUES (?,?) ON CONFLICT(code) DO NOTHING",code,code);
+        }
+        long role=jdbc.queryForObject("INSERT INTO rbac_role(code,name) VALUES ('AUDIT_TEST','审计测试') "
+                +"ON CONFLICT(code) DO UPDATE SET deleted_at=NULL RETURNING id",Long.class);
+        jdbc.update("DELETE FROM role_permission WHERE role_id=?",role);
+        jdbc.update("INSERT INTO role_permission(role_id,permission_id) SELECT ?,id FROM rbac_permission "
+                +"WHERE code IN ('AUDIT_SUBMIT','AUDIT_READ')",role);
+        for(long user:new long[]{sender,admin}) {
+            jdbc.update("INSERT INTO user_role(user_id,role_id) VALUES (?,?) ON CONFLICT DO NOTHING",user,role);
+        }
+    }
+
+    @Test
+    void req_d_004_acceptedEventIsDurableAndRepeatedDeliveryIsExactlyOnce() throws Exception {
+        String token=token(sender,"m1-seat"),event=event("event-1","m1-seat");
+        submit(token,event,"key-1","m1-seat").andExpect(status().isAccepted());
+        submit(token,event,"key-1","m1-seat").andExpect(status().isAccepted());
+        submit(token,event,"key-2","m1-seat").andExpect(status().isAccepted());
+        assertThat(count("audit_inbox")).isEqualTo(1);
+        assertThat(count("audit_request_receipt")).isEqualTo(2);
+        assertThat(count("audit_event")).isZero(); // Worker disabled; 202 is durable acceptance, not immediate projection.
+        AuditDelivery worker=delivery.getIfAvailable();
+        assertThat(worker).as("真实持久队列投递实现").isNotNull();
+        assertThat(worker.drain()).isEqualTo(1);
+        assertThat(worker.drain()).isZero();
+        assertThat(count("audit_event")).isEqualTo(1);
+        mvc.perform(get(BASE+"/audit-events").header("Authorization","Bearer "+token(admin,null)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].eventId").value("event-1"));
+    }
+
+    @Test
+    void req_d_004_conflictingEventOrKeyRollsBackEveryNewSideEffect() throws Exception {
+        String token=token(sender,"m1-seat"),first=event("event-1","m1-seat");
+        submit(token,first,"key-1","m1-seat").andExpect(status().isAccepted());
+        submit(token,event("event-2","m1-seat"),"key-1","m1-seat").andExpect(status().isConflict());
+        submit(token,first.replace("TEST_ACTION","DIFFERENT_ACTION"),"key-2","m1-seat")
+                .andExpect(status().isConflict());
+        assertThat(count("audit_inbox")).isEqualTo(1);
+        assertThat(count("audit_request_receipt")).isEqualTo(1);
+    }
+
+    @Test
+    void req_d_004_signedServiceBindingAndHeaderMustAllAgree() throws Exception {
+        String event=event("event-1","m1-seat");
+        submit(token(admin,null),event,"key-1","m1-seat").andExpect(status().isForbidden());
+        submit(token(sender,"m2-room"),event,"key-1","m1-seat").andExpect(status().isForbidden());
+        submit(token(sender,"m1-seat"),event,"key-1","m2-room").andExpect(status().isForbidden());
+        submit(token(sender,"m1-seat"),event("event-1","m2-room"),"key-1","m1-seat")
+                .andExpect(status().isForbidden());
+        assertThat(count("audit_inbox")).isZero();
+    }
+
+    @Test
+    void req_d_004_revocationImmediatelyBlocksAnOldSignedToken() throws Exception {
+        String token=token(sender,"m1-seat");
+        submit(token,event("event-1","m1-seat"),"key-1","m1-seat").andExpect(status().isAccepted());
+        jdbc.update("UPDATE role_permission SET deleted_at=CURRENT_TIMESTAMP WHERE permission_id="
+                +"(SELECT id FROM rbac_permission WHERE code='AUDIT_SUBMIT') AND role_id="
+                +"(SELECT id FROM rbac_role WHERE code='AUDIT_TEST')");
+        submit(token,event("event-2","m1-seat"),"key-2","m1-seat").andExpect(status().isForbidden());
+        assertThat(count("audit_inbox")).isEqualTo(1);
+    }
+
+    @Test
+    void req_d_004_normalUserCannotReadAllAuditEvents() throws Exception {
+        long student=jdbc.queryForObject("SELECT id FROM app_user WHERE username='demo.student'",Long.class);
+        mvc.perform(get(BASE+"/audit-events").header("Authorization","Bearer "+token(student,null)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN_MISSING_PERMISSION"));
+    }
+
+    @Test
+    void req_d_004_invalidEventAndMissingKeyAreRejectedWithoutReceipt() throws Exception {
+        String token=token(sender,"m1-seat");
+        submit(token,"{}","key-1","m1-seat").andExpect(status().isBadRequest());
+        submit(token,event("event-1","m1-seat").replace("\"actorId\":1024","\"actorId\":null"),"key-1","m1-seat")
+                .andExpect(status().isBadRequest());
+        submit(token,event("event-1","m1-seat"),"","m1-seat").andExpect(status().isBadRequest());
+        assertThat(count("audit_inbox")).isZero();
+        assertThat(count("audit_request_receipt")).isZero();
+    }
+
+    @Test
+    void req_d_004_registeredServiceLoginIssuesSignedServiceClaim() throws Exception {
+        String response=mvc.perform(post(BASE+"/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .header("Idempotency-Key","audit-service-login")
+                .content(json.writeValueAsString(Map.of("username","audit.test.service",
+                        "password","Admin#2026","channel","WEB"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token=json.readTree(response).path("accessToken").asText();
+        submit(token,event("event-login","m1-seat"),"key-login","m1-seat").andExpect(status().isAccepted());
+    }
+
+    private long count(String table) { return jdbc.queryForObject("SELECT count(*) FROM "+table,Long.class); }
+
+    private String token(long user,String service) {
+        var claims=JwtClaimsSet.builder().subject(Long.toString(user))
+                .expiresAt(clock.instant().plusSeconds(300));
+        if(service!=null) claims.claim("service",service);
+        return encoder.encode(JwtEncoderParameters.from(
+                JwsHeader.with(SignatureAlgorithm.RS256).build(),claims.build())).getTokenValue();
+    }
+
+    private String event(String id,String service) {
+        return "{\"eventId\":\""+id+"\",\"service\":\""+service+"\",\"actorId\":1024,"
+                +"\"actorType\":\"USER\",\"action\":\"TEST_ACTION\",\"resourceType\":\"ROOM\","
+                +"\"resourceId\":\"2\",\"occurredAt\":\"2026-11-25T10:00:00+08:00\","
+                +"\"requestId\":\"b3f1c2a4-0000-4000-8000-000000000001\"}";
+    }
+
+    private ResultActions submit(String token,String body,String key,String service) throws Exception {
+        return mvc.perform(post(BASE+"/audit-events").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization","Bearer "+token).header("X-Caller-Service",service)
+                .header("Idempotency-Key",key).content(body));
+    }
+}
