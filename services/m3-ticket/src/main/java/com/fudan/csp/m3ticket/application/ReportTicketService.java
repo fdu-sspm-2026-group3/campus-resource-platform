@@ -1,6 +1,5 @@
 package com.fudan.csp.m3ticket.application;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fudan.csp.m3ticket.domain.ticket.FaultCategory;
 import com.fudan.csp.m3ticket.domain.ticket.IdempotencyConflictException;
 import com.fudan.csp.m3ticket.domain.ticket.ReportTicketCommand;
@@ -9,15 +8,9 @@ import com.fudan.csp.m3ticket.domain.ticket.TicketNoPolicy;
 import com.fudan.csp.m3ticket.domain.ticket.TicketStatus;
 import com.fudan.csp.m3ticket.infrastructure.TicketRepository;
 import com.fudan.csp.m3ticket.infrastructure.TicketRepository.StoredTicket;
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.TreeMap;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,18 +28,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReportTicketService {
 
     private final TicketRepository repository;
-    private final ObjectMapper json;
+    private final RequestFingerprint fingerprints;
     private final Clock clock;
 
-    public ReportTicketService(TicketRepository repository, ObjectMapper json, Clock clock) {
+    public ReportTicketService(TicketRepository repository, RequestFingerprint fingerprints, Clock clock) {
         this.repository = repository;
-        this.json = json;
+        this.fingerprints = fingerprints;
         this.clock = clock;
     }
 
     @Transactional
     public ReportedTicket report(ReportTicketCommand command, String idempotencyKey, String rawBody) {
-        String fingerprint = fingerprintOf(rawBody);
+        String fingerprint = fingerprints.of(rawBody);
 
         Optional<StoredTicket> existing = repository.findByIdempotencyKey(idempotencyKey);
         if (existing.isPresent()) {
@@ -79,36 +72,5 @@ public class ReportTicketService {
         return new ReportedTicket(row.id(), row.ticketNo(), TicketStatus.valueOf(row.status()),
                 row.roomId(), row.seatId(), FaultCategory.valueOf(row.category()),
                 row.createdAt(), true);
-    }
-
-    /**
-     * 请求体指纹：解析后按字段名递归排序再序列化，取 SHA-256。
-     *
-     * <p>直接哈希原始字节会把"同样的语义、不同的字段顺序"判成不同体，
-     * 让客户端换个序列化器就撞上 409。</p>
-     */
-    private String fingerprintOf(String rawBody) {
-        try {
-            Object parsed = json.readValue(rawBody, Object.class);
-            byte[] canonical = json.writeValueAsBytes(canonicalize(parsed));
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical));
-        } catch (Exception e) {
-            throw new IllegalStateException("无法计算请求体指纹", e);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Object canonicalize(Object value) {
-        if (value instanceof Map<?, ?> map) {
-            Map<String, Object> sorted = new TreeMap<>();
-            map.forEach((key, nested) -> sorted.put(String.valueOf(key), canonicalize(nested)));
-            return sorted;
-        }
-        if (value instanceof List<?> list) {
-            List<Object> ordered = new ArrayList<>(list.size());
-            list.forEach(item -> ordered.add(canonicalize(item)));
-            return ordered;
-        }
-        return value;
     }
 }

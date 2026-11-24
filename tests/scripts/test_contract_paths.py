@@ -127,7 +127,7 @@ class ContractPathsTest(unittest.TestCase):
             },
         )
 
-    def test_req_x_013_m3_contract_has_exactly_eleven_operations(self):
+    def test_req_x_013_m3_contract_has_exactly_twelve_operations(self):
         self.assert_operations(
             (ROOT / "contracts/m3-ticket.v1.yaml").read_text(),
             {
@@ -135,6 +135,7 @@ class ContractPathsTest(unittest.TestCase):
                 *{("POST", "/tickets/{id}:" + action) for action in
                   ("dispatch", "start", "complete", "accept", "reject", "cancel")},
                 ("POST", "/tickets/{id}/rating"), ("GET", "/tickets/{id}/timeline"),
+                ("GET", "/outbox"),
             },
         )
 

@@ -16,7 +16,15 @@ PROJECT      := csp-$(ENV)
 COMPOSE_DIR  := infra/compose
 COMPOSE_FILES := -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml
 ENV_FILE     := $(COMPOSE_DIR)/.env.$(ENV)
-COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES)
+
+# ---- 云端覆盖（CLOUD=1）---------------------------------------------------------
+#  云主机内存有限，且镜像里 -XX:MaxRAMPercentage=75 需要一个真实的基数：
+#  没有 mem_limit 时 JVM 按整机内存算 75%，六个服务会互相挤爆。
+#  本地开发默认 CLOUD=0，不收紧限制。
+CLOUD        ?= 0
+CLOUD_FILES  := $(if $(filter 1,$(CLOUD)),-f $(COMPOSE_DIR)/docker-compose.cloud.yml,)
+
+COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES) $(CLOUD_FILES)
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat
@@ -60,7 +68,8 @@ doctor: ## 预检 Docker / Java / Node / 端口占用
 env-init: ## 生成三套环境的 .env 文件（从 .env.example）
 	@for e in dev test prod; do \
 	  if [ ! -f $(COMPOSE_DIR)/.env.$$e ]; then \
-	    sed "s/^POSTGRES_DB_SUFFIX=.*/POSTGRES_DB_SUFFIX=$$e/" \
+	    sed -e "s/^POSTGRES_DB_SUFFIX=.*/POSTGRES_DB_SUFFIX=$$e/" \
+	        -e "s/^SPRING_PROFILES_ACTIVE=.*/SPRING_PROFILES_ACTIVE=$$e/" \
 	      $(COMPOSE_DIR)/.env.example > $(COMPOSE_DIR)/.env.$$e; \
 	    echo "  created $(COMPOSE_DIR)/.env.$$e"; \
 	  else \
@@ -73,7 +82,13 @@ env-init: ## 生成三套环境的 .env 文件（从 .env.example）
 # ==============================================================================
 
 up: env-init ## 起全栈（6 服务 + PostgreSQL + 前端，共 8 个容器）ENV=dev
-	$(COMPOSE) up -d --build $(UP_FLAGS)
+	@# 版本元信息：未显式提供时取当前 HEAD。compose 的 shell 环境优先于
+	@# --env-file，所以这里注入的会覆盖 .env.* 里写死的 unknown ——
+	@# 否则 /actuator/info 的提交列恒为 unknown，REQ-P-015 当场不成立。
+	@# CI 通过 step 的 env 传入 github.sha 时，下面的 :- 不会覆盖它。
+	@GIT_COMMIT_ID="$${GIT_COMMIT_ID:-$$(git rev-parse HEAD 2>/dev/null || echo unknown)}" \
+	 GIT_COMMIT_BRANCH="$${GIT_COMMIT_BRANCH:-$$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}" \
+	 $(COMPOSE) up -d --build $(UP_FLAGS)
 	@$(MAKE) --no-print-directory ps
 
 up-min: env-init ## 只起指定服务（本组开发用）SVC=m1-seat,d-space

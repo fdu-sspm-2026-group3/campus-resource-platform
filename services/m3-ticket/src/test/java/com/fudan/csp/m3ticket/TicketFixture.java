@@ -75,18 +75,31 @@ class TicketFixture implements AutoCloseable {
         return token(subject, 300);
     }
 
+    /** 带自定义权限码的令牌，用于管理端视角（{@code TICKET_MANAGE}）。 */
+    String token(String subject, List<String> permissions) throws Exception {
+        return token(subject, 300, permissions);
+    }
+
     /**
      * 签发 RS256 JWT。
      *
      * @param lifetimeSeconds 相对固定时钟的有效期秒数；负值用于构造过期令牌
      */
     String token(String subject, int lifetimeSeconds) throws Exception {
+        return token(subject, lifetimeSeconds, List.of("TICKET_REPORT"));
+    }
+
+    /**
+     * @param permissions {@code permissions} 声明；服务端只按它判管理员，
+     *                    因此管理端用例必须在令牌里真的带上 {@code TICKET_MANAGE}
+     */
+    String token(String subject, int lifetimeSeconds, List<String> permissions) throws Exception {
         long now = NOW.getEpochSecond();
         String header = b64(JSON.writeValueAsBytes(Map.of("alg", "RS256", "kid", "ticket-test")));
         String payload = b64(JSON.writeValueAsBytes(Map.of(
                 "sub", subject,
                 "departmentId", 12,
-                "permissions", List.of("TICKET_REPORT"),
+                "permissions", permissions,
                 "iat", now - 1,
                 "exp", now + lifetimeSeconds)));
         String signingInput = header + "." + payload;
@@ -97,7 +110,8 @@ class TicketFixture implements AutoCloseable {
     }
 
     static void clear(JdbcTemplate jdbc) {
-        for (String table : List.of("ticket_ratings", "ticket_transitions", "tickets")) {
+        // 顺序按外键依赖：outbox 引用 tickets，必须先删；评分与日志同理
+        for (String table : List.of("m3_outbox", "ticket_ratings", "ticket_transitions", "tickets")) {
             Boolean exists = jdbc.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table);
             if (Boolean.TRUE.equals(exists)) {
                 jdbc.update("DELETE FROM " + table);

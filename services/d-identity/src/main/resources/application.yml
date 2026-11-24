@@ -51,6 +51,16 @@ management:
     env:
       enabled: true
 
+# 运行提交可追溯（REQ-P-015）：/actuator/info 返回 git.commit.id。
+# 键在顶层 info.*，不在 management 下 —— management.info.env.enabled
+# 只决定「是否把 info.* 暴露出去」，属性本身必须写在顶层。
+# 值来自容器环境变量，由 infra/compose/docker-compose.base.yml 注入。
+info:
+  git:
+    commit:
+      id: ${GIT_COMMIT_ID:unknown}
+      branch: ${GIT_COMMIT_BRANCH:unknown}
+
 springdoc:
   api-docs:
     path: /v3/api-docs

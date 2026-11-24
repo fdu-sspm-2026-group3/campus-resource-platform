@@ -35,10 +35,8 @@ d-space  PUT     /rooms/{roomId}/availability    # GAP-024 开放规则更新未
 d-space  PUT     /seats/{seatId}                 # GAP-024 座位修改未实现
 d-space  POST    /seats/{seatId}                 # GAP-024 座位状态变更未实现
 
-# ---- M3 工单：已有 schema / 状态机 / 迁移，尚无 Controller（GAP-025）----------
-m3-ticket  GET   /tickets                        # GAP-025 工单列表未实现
-m3-ticket  POST  /tickets                        # GAP-025 工单创建未实现
-m3-ticket  GET   /tickets/{id}                   # GAP-025 工单详情未实现
-m3-ticket  POST  /tickets/{id}                   # GAP-025 工单流转未实现
-m3-ticket  GET   /tickets/{id}/timeline          # GAP-025 流转时间线未实现
-m3-ticket  POST  /tickets/{id}/rating            # GAP-025 工单评价未实现
+# ---- M3 工单：12 个契约操作已有入口，业务验收见 GAP-052/054/059 ---------
+# 2026-11-22 移除。移除后这 6 条不再按 PENDING 跳过，而由冒烟脚本按契约路径实际
+# 探测；同时更正原登记的两处路径错误——契约里没有 `POST /tickets/{id}` 这种「流转」
+# 端点，六个动作分别是 `:dispatch` / `:start` / `:complete` / `:accept` /
+# `:reject` / `:cancel`。
