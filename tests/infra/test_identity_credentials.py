@@ -181,6 +181,32 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertTrue(before == self.admin.read_bytes())
         self.assertEqual(count, len(self.state["requests"]))
 
+    def test_req_d_002_symlink_and_git_directory_are_rejected_before_network(self):
+        self.issue()
+        original = self.folder / "original.json"
+        self.credentials.rename(original)
+        self.credentials.symlink_to(original)
+        count = len(self.state["requests"])
+        result = self.run_client("renew")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("UNSAFE_SECRET_FILE", result.stderr)
+        inside = ROOT / "tmp" / ("client-secret-" + uuid.uuid4().hex + ".json")
+        result = self.run_client("issue", IDENTITY_CREDENTIALS_FILE=str(inside))
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("UNSAFE_SECRET_FILE", result.stderr)
+        self.assertFalse(inside.exists())
+        self.assertEqual(count, len(self.state["requests"]))
+
+    def test_req_d_002_shared_token_overlay_keeps_the_other_consumer(self):
+        self.issue()
+        self.env_file.write_text("D_SPACE_AUDIT_TOKEN=other.fixture.token\n")
+        self.env_file.chmod(0o600)
+        self.assertEqual(0, self.run_client("renew").returncode)
+        self.assertTrue("D_SPACE_AUDIT_TOKEN=other.fixture.token\n" in self.env_file.read_text())
+        self.assertEqual(0, self.run_client("revoke").returncode)
+        self.assertEqual("D_IDENTITY_AUDIT_TOKEN=\nD_SPACE_AUDIT_TOKEN=other.fixture.token\n",
+                         self.env_file.read_text())
+
     def test_req_d_002_remote_plain_http_is_rejected_without_transmitting_credentials(self):
         result = self.run_client("issue", IDENTITY_BASE_URL="http://example.com/api/d/identity/v1")
         self.assertNotEqual(0, result.returncode)
