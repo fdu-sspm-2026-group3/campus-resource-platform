@@ -242,6 +242,15 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertIn("SUBJECT_MISMATCH", result.stderr)
         self.assertFalse(imported.exists())
 
+    def test_req_d_002_make_selected_environment_overrides_a_stale_parent_environment(self):
+        self.issue()
+        before = len(self.state["requests"])
+        result = subprocess.run(["make", "identity-service-renew", "ENV=test"], cwd=ROOT,
+                                env=self.environment, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("ENVIRONMENT_MISMATCH", result.stderr)
+        self.assertEqual(before, len(self.state["requests"]))
+
     def test_req_d_002_remote_plain_http_is_rejected_without_transmitting_credentials(self):
         result = self.run_client("issue", IDENTITY_BASE_URL="http://example.com/api/d/identity/v1")
         self.assertNotEqual(0, result.returncode)
