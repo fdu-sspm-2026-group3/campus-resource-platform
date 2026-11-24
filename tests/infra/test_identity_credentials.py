@@ -45,6 +45,9 @@ class TransportStub(BaseHTTPRequestHandler):
         if path == "login":
             if data["username"] == "admin.fixture":
                 self.reply(200, {"accessToken": token(2, None, 3600), "expiresIn": 3600, "user": {"id": 2}})
+            elif state["service_failures"]:
+                state["service_failures"] -= 1
+                self.reply(503, {"code": "UPSTREAM_UNAVAILABLE"})
             elif state["deny_login"]:
                 self.reply(401, {"code": "BAD_CREDENTIALS"})
             else:
@@ -79,7 +82,7 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.tokens = self.folder / "m1.token.json"
         self.env_file = self.folder / "m1.token.env"
         self.state = {"requests": [], "revokes": [], "issue_failures": 0, "issue_successes": 0,
-                      "bad_subject": False, "deny_login": False, "ttl": 3600, "service_tokens": []}
+                      "bad_subject": False, "deny_login": False, "ttl": 3600, "service_tokens": [], "service_failures": 0}
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), TransportStub)
         self.server.state = self.state
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -254,6 +257,29 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertFalse(self.state["service_tokens"][0] == self.state["service_tokens"][1])
         token_data = json.loads(self.tokens.read_text())
         self.assertGreater(token_data["expiresAt"], time.time())
+
+    def test_req_d_002_watch_keeps_previous_files_during_outage_and_recovers(self):
+        self.issue()
+        self.state["ttl"] = 3
+        self.assertEqual(0, self.run_client("renew").returncode)
+        before = self.tokens.read_bytes(), self.env_file.read_bytes()
+        self.state["service_failures"] = 3
+        process = subprocess.Popen([sys.executable, "-B", str(CLIENT), "watch"], cwd=ROOT,
+                                   env=self.environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 4
+            while self.state["service_failures"] and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(0, self.state["service_failures"])
+            self.assertTrue(before == (self.tokens.read_bytes(), self.env_file.read_bytes()))
+            process.communicate(timeout=12)
+            self.assertEqual(0, process.returncode)
+            self.assertFalse(before[0] == self.tokens.read_bytes())
+            self.assertGreater(json.loads(self.tokens.read_text())["expiresAt"], time.time())
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.communicate(timeout=2)
 
     def test_req_d_004_revocation_removes_local_live_secrets_and_replays_its_key(self):
         self.issue()
