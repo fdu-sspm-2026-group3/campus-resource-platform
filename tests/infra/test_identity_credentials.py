@@ -207,6 +207,38 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertEqual("D_IDENTITY_AUDIT_TOKEN=\nD_SPACE_AUDIT_TOKEN=other.fixture.token\n",
                          self.env_file.read_text())
 
+    def test_req_d_002_imports_downloaded_service_credentials_after_real_login(self):
+        original = self.issue()
+        source = self.folder / "download.json"
+        source.write_text(json.dumps({key: original[key] for key in
+                                      ("id", "username", "password", "service", "permissions")}))
+        source.chmod(0o600)
+        before = source.read_bytes()
+        imported = self.folder / "imported.json"
+        result = self.run_client("import", IDENTITY_SOURCE_FILE=str(source),
+                                 IDENTITY_CREDENTIALS_FILE=str(imported))
+        self.assertEqual(0, result.returncode)
+        data = json.loads(imported.read_text())
+        self.assertEqual("active", data["stage"])
+        self.assertEqual("dev", data["environment"])
+        self.assertEqual(101, data["id"])
+        self.assertTrue(before == source.read_bytes())
+        self.assertEqual(0o600, imported.stat().st_mode & 0o777)
+
+    def test_req_d_002_import_rejects_wrong_subject_without_writing_credentials(self):
+        original = self.issue()
+        source = self.folder / "download.json"
+        source.write_text(json.dumps({key: original[key] for key in
+                                      ("id", "username", "password", "service", "permissions")}))
+        source.chmod(0o600)
+        imported = self.folder / "imported.json"
+        self.state["bad_subject"] = True
+        result = self.run_client("import", IDENTITY_SOURCE_FILE=str(source),
+                                 IDENTITY_CREDENTIALS_FILE=str(imported))
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("SUBJECT_MISMATCH", result.stderr)
+        self.assertFalse(imported.exists())
+
     def test_req_d_002_remote_plain_http_is_rejected_without_transmitting_credentials(self):
         result = self.run_client("issue", IDENTITY_BASE_URL="http://example.com/api/d/identity/v1")
         self.assertNotEqual(0, result.returncode)
