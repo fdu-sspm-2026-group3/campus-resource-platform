@@ -9,6 +9,7 @@ import com.fudan.csp.didentity.domain.IdentityException;
 import com.fudan.csp.didentity.infrastructure.ConfigRepository;
 import com.fudan.csp.didentity.infrastructure.ConfigRepository.ConfigRow;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class ConfigService {
+
+    private static final Pattern ROOM_DURATION_KEY =
+            Pattern.compile("^m2\\.room\\.[1-9][0-9]*\\.max-booking-minutes$");
 
     private final ConfigRepository repository;
     private final ObjectMapper json;
@@ -69,6 +73,14 @@ public class ConfigService {
                         "相同请求键不能用于不同的配置修改");
             }
             return toEntryFromJson(repository.parse(existing.get().responseJson()));
+        }
+
+        if (ROOM_DURATION_KEY.matcher(key).matches()) {
+            // 沿用既有键缺失的 404 语义；校验在任何配置、历史或回执写入之前完成。
+            repository.find(key).orElseThrow(() -> IdentityException.configNotFound(key));
+            if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 60) {
+                throw IdentityException.invalidArgument("教室预约时长上限必须为 60～2147483647 的整数分钟");
+            }
         }
 
         ConfigRow updated = repository.update(key, value.toString(), operatorId)
