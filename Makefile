@@ -14,8 +14,8 @@ SHELL := /bin/bash
 ENV          ?= dev
 PROJECT      := csp-$(ENV)
 COMPOSE_DIR  := infra/compose
-COMPOSE_FILES := -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml
-ENV_FILE     := $(COMPOSE_DIR)/.env.$(ENV)
+COMPOSE_FILES ?= -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml
+ENV_FILE     ?= $(COMPOSE_DIR)/.env.$(ENV)
 COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES)
 
 include scripts/identity-tools.mk
