@@ -27,10 +27,12 @@ public class ConfigService {
 
     private final ConfigRepository repository;
     private final ObjectMapper json;
+    private final AuditAccess access;
 
-    public ConfigService(ConfigRepository repository, ObjectMapper json) {
+    public ConfigService(ConfigRepository repository, ObjectMapper json, AuditAccess access) {
         this.repository = repository;
         this.json = json;
+        this.access = access;
     }
 
     @Transactional(readOnly = true)
@@ -56,6 +58,7 @@ public class ConfigService {
      */
     @Transactional
     public ConfigEntry update(String key, JsonNode value, long operatorId, String scope, String idempotencyKey) {
+        access.require(operatorId, "SYSTEM_CONFIG_WRITE");
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
             throw IdentityException.invalidArgument("缺少或非法的 Idempotency-Key");
         }

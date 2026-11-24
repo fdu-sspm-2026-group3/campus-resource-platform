@@ -51,8 +51,6 @@ public class IdentitySecurityConfig {
                                 "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/d/identity/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/d/identity/v1/.well-known/jwks.json").permitAll()
-                        .requestMatchers(HttpMethod.PUT, "/api/d/identity/v1/configs/*")
-                        .hasAuthority("SYSTEM_CONFIG_WRITE")
                         .requestMatchers("/api/d/identity/v1/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o

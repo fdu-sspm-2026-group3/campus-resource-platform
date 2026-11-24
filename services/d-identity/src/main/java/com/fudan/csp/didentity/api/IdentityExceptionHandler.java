@@ -25,7 +25,8 @@ public class IdentityExceptionHandler {
         return ResponseEntity.status(e.status()).body(ApiError.of(e.code(), e.getMessage(), request));
     }
 
-    @ExceptionHandler({ConstraintViolationException.class, MethodArgumentTypeMismatchException.class,
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            ConstraintViolationException.class, MethodArgumentTypeMismatchException.class,
             MissingRequestHeaderException.class, org.springframework.web.bind.MissingServletRequestParameterException.class})
     public ResponseEntity<ApiError> invalid(Exception e, HttpServletRequest request) {
         return ResponseEntity.badRequest()
