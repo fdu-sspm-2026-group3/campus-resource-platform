@@ -16,7 +16,7 @@ IDENTITY_ENV ?= $(ENV)
 
 .PHONY: test-identity-tools identity-service-issue identity-service-renew identity-service-revoke identity-service-watch
 test-identity-tools: ## 验证服务凭据客户端的HTTP传输和秘密文件边界
-	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_identity_credentials.py' -v
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_identity_*.py' -v
 
 identity-service-issue: ## 管理员发行服务账号，秘密参数来自受限文件
 	@$(PYTHON) -B scripts/identity_credentials.py issue
@@ -31,3 +31,13 @@ identity-service-watch: ## 前台按到期时间自动刷新服务凭据
 	@$(PYTHON) -B scripts/identity_credentials.py watch
 
 check: test-identity-tools
+
+export IDENTITY_SELECTED_ENV = $(ENV)
+export IDENTITY_COMPOSE_ENV_FILE = $(ENV_FILE)
+export IDENTITY_COMPOSE_PROJECT = $(PROJECT)
+export IDENTITY_COMPOSE_FILES = $(COMPOSE_FILES)
+export IDENTITY_PROD_APPROVED = $(APPROVED)
+
+.PHONY: identity-apply-token
+identity-apply-token: ## 用受限令牌覆盖文件重建单个既有消费容器并等待健康
+	@$(PYTHON) -B scripts/identity_apply_token.py
