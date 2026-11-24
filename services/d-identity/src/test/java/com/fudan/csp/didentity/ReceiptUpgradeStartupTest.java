@@ -78,18 +78,29 @@ class ReceiptUpgradeStartupTest {
         String raw = IdentityUserRepository.fingerprint("demo.admin", "Admin#2026", "WEB");
         jdbc.update("INSERT INTO login_receipt(scope,idempotency_key,request_hash,response) VALUES "
                 + "('auth/login','legacy-login',?,CAST(? AS jsonb))", raw, response);
-        String before = jdbc.queryForObject("SELECT response::text FROM login_receipt", String.class);
+        jdbc.update("INSERT INTO login_receipt(scope,idempotency_key,request_hash,response) "
+                + "SELECT 'legacy-extra','bulk-'||n,?,CAST(? AS jsonb) FROM generate_series(1,503) n", raw, response);
+        String before = jdbc.queryForObject("SELECT response::text FROM login_receipt WHERE idempotency_key='legacy-login'", String.class);
         String protectedHash;
         try (var first = start(false)) {
-            assertThat(jdbc.queryForObject("SELECT protection_version FROM login_receipt", Integer.class)).isEqualTo(1);
-            protectedHash = jdbc.queryForObject("SELECT request_hash FROM login_receipt", String.class);
+            assertThat(jdbc.queryForObject("SELECT protection_version FROM login_receipt WHERE idempotency_key='legacy-login'", Integer.class)).isEqualTo(1);
+            protectedHash = jdbc.queryForObject("SELECT request_hash FROM login_receipt WHERE idempotency_key='legacy-login'", String.class);
             assertThat(raw.equals(protectedHash)).isFalse();
-            assertThat(jdbc.queryForObject("SELECT response::text FROM login_receipt", String.class)).isEqualTo(before);
+            assertThat(jdbc.queryForObject("SELECT response::text FROM login_receipt WHERE idempotency_key='legacy-login'", String.class)).isEqualTo(before);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM receipt_secret_binding", Long.class)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM login_receipt WHERE protection_version=0", Long.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM login_receipt WHERE response=CAST(? AS jsonb)",
+                    Long.class, response)).isEqualTo(504);
+            assertThat(jdbc.queryForObject("SELECT count(DISTINCT request_hash) FROM login_receipt", Long.class)).isEqualTo(2);
+            try (var connection = jdbc.getDataSource().getConnection(); var statement = connection.createStatement()) {
+                // Send the whole PostgreSQL script, including its dollar-quoted DO block.
+                statement.execute(new org.springframework.core.io.ClassPathResource("db/migration/V5__receipt_digest_protection.sql")
+                        .getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+            }
             replay(first, response);
         }
         try (var restarted = start(false)) {
-            assertThat(jdbc.queryForObject("SELECT request_hash FROM login_receipt", String.class)).isEqualTo(protectedHash);
+            assertThat(jdbc.queryForObject("SELECT request_hash FROM login_receipt WHERE idempotency_key='legacy-login'", String.class)).isEqualTo(protectedHash);
             replay(restarted, response);
         }
     }
@@ -104,9 +115,14 @@ class ReceiptUpgradeStartupTest {
         if (mode.equals("missing")) Files.delete(mac);
         if (mode.equals("changed")) writeMac();
         if (mode.equals("unsafe")) Files.setPosixFilePermissions(mac, PosixFilePermissions.fromString("rw-r--r--"));
+        byte[] previous = Files.exists(mac) ? Files.readAllBytes(mac) : null;
+        String binding = jdbc.queryForObject("SELECT key_fingerprint FROM receipt_secret_binding", String.class);
         assertThatThrownBy(() -> { try (var rejected = start(mode.equals("ephemeral"))) {
-            throw new AssertionError("bound database unexpectedly accepted replacement secret");
+            // A successful start is a failed rejection assertion below.
         }}).isInstanceOf(RuntimeException.class).hasStackTraceContaining("回执");
+        assertThat(jdbc.queryForObject("SELECT key_fingerprint FROM receipt_secret_binding", String.class)).isEqualTo(binding);
+        if (previous == null) assertThat(Files.exists(mac)).isFalse();
+        else assertThat(java.util.Arrays.equals(previous, Files.readAllBytes(mac))).isTrue();
     }
 
     private void replay(ConfigurableApplicationContext context, String original) throws Exception {
