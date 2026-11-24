@@ -202,6 +202,11 @@ paths:
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /configs/{key}:
+    description: |
+      M2 按教室读取预约时长上限。键名为 m2.room.<roomId>.max-booking-minutes，
+      roomId 取自 D-space 的教室 ID。例如教室 7 对应 m2.room.7.max-booking-minutes。
+      每间启用预约的教室初始设为 60 分钟。种子仅补缺失的键，重复执行时保留管理员设置的值。
+      G2-15-C1 的提供方写入校验与消费方读取校验统一使用 60～2147483647 的整数分钟范围（含边界）。
     parameters:
       - { $ref: '#/components/parameters/RequestId' }
       - { $ref: '#/components/parameters/CallerService' }
@@ -210,8 +215,12 @@ paths:
       tags: [Config]
       operationId: getConfig
       summary: 读取配置值及版本
-      x-requirements: [REQ-D-005]
-      description: 仅返回调用方可读的配置。响应 ETag 为带双引号的十进制 version，如 "3"；消费服务通过推送或短 TTL 缓存刷新，不要求重新部署。本块不新增条件请求语义。
+      x-requirements: [REQ-D-005, REQ-M2-002]
+      description: |
+        仅返回调用方可读的配置。响应 ETag 为带双引号的十进制 version，如 "3"；消费服务通过推送或短 TTL 缓存刷新，不要求重新部署。本块不新增条件请求语义。
+        教室时长键存在时返回当前整数分钟值和版本，缺失时返回 404 CONFIG_KEY_NOT_FOUND。
+        M2 读取后按 60～2147483647 的整数分钟范围校验，为新申请保存采用的键、值和版本。
+        配置缺失、值非法或读取失败时，M2 拒绝受理并返回 503 UPSTREAM_UNAVAILABLE；60 仅为初始化值。
       responses:
         '200': { $ref: '#/components/responses/ConfigOk' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -225,9 +234,10 @@ paths:
       tags: [Config]
       operationId: updateConfig
       summary: 在线修改既有配置并保存变更历史
-      x-requirements: [REQ-D-005]
+      x-requirements: [REQ-D-005, REQ-M2-002]
       description: |
         需 SYSTEM_CONFIG_WRITE，操作人取自已验证身份。配置值按 key 对应规则校验，不接受伪造操作人、版本或更新时间。
+        修改既有教室时长键时，value 必须是 60～2147483647 的 JSON 整数（分钟，含边界）。非法值返回 400 INVALID_ARGUMENT，保留原值及版本。
         写入与不可丢失的变更留痕一并成功后返回 200；记录操作人、旧值、新值及变更时间，不仅记录最后一次修改者。
         version 单调递增；幂等重放返回首次结果，不重复递增或新增历史。幂等键按认证调用者、方法及完整路径隔离。
         不存在的 key 返回 404，不借本接口创建配置键。已约定键和值沿用 docs/02 §3.5，不在本块修改默认值。
@@ -360,6 +370,13 @@ components:
     ConfigEntry:
       type: object
       required: [key, value, version, updatedAt, updatedBy]
+      allOf:
+        - if:
+            properties:
+              key: { pattern: '^m2\.room\.[1-9][0-9]*\.max-booking-minutes$' }
+          then:
+            properties:
+              value: { type: integer, minimum: 60, maximum: 2147483647, description: 该教室单次预约的最长分钟数 }
       properties:
         key: { type: string, minLength: 1, maxLength: 128 }
         value: { $ref: '#/components/schemas/ConfigValue' }
