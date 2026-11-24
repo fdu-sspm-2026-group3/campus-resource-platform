@@ -1,6 +1,7 @@
 package com.fudan.csp.m3ticket;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -93,6 +94,35 @@ class OutboxRetryTest {
                 Boolean.class, id)).as("补偿成功后必须回填阻断标记").isEqualTo(true);
         assertThat(jdbc.queryForObject("SELECT sent_at FROM m3_outbox WHERE ticket_id = ?",
                 OffsetDateTime.class, id)).isNotNull();
+    }
+
+    @Test
+    void req_x_007_localWriteFailureKeepsSuccessfulRemoteCallRetryable() throws Exception {
+        long id = seedTicket("DISPATCHED", false);
+        RoomBlockStub.failing = true;
+        start(id, "retry-local-write").andExpect(status().isAccepted());
+        RoomBlockStub.failing = false;
+
+        // Simulate a real PostgreSQL rejection after the remote call has succeeded.
+        jdbc.execute("ALTER TABLE tickets ADD CONSTRAINT test_reject_block_flag CHECK (NOT room_block_active)");
+        Instant dispatchAt = NOW.plusSeconds(1);
+        try {
+            Throwable dispatchFailure = catchThrowable(() -> assertThat(dispatcher.dispatchDue(dispatchAt)).isZero());
+            Map<String, Object> row = jdbc.queryForMap(
+                    "SELECT status, sent_at FROM m3_outbox WHERE ticket_id = ?", id);
+            assertThat(row).containsEntry("status", "PENDING").containsEntry("sent_at", null);
+            assertThat(RoomBlockStub.CALLS).containsExactly("block:" + id, "block:" + id);
+            assertThat(dispatchFailure).isNull();
+        } finally {
+            jdbc.execute("ALTER TABLE tickets DROP CONSTRAINT test_reject_block_flag");
+        }
+
+        assertThat(dispatcher.dispatchDue(dispatchAt.plusSeconds(120))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_outbox WHERE ticket_id = ?",
+                String.class, id)).isEqualTo("SENT");
+        assertThat(jdbc.queryForObject("SELECT room_block_active FROM tickets WHERE id = ?",
+                Boolean.class, id)).isTrue();
+        assertThat(RoomBlockStub.REQUESTS).containsOnly(RoomBlockStub.REQUESTS.get(0)).hasSize(3);
     }
 
     @Test
