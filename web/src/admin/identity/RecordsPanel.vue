@@ -37,7 +37,7 @@ onMounted(() => load())
       <label>资源编号<input v-model="resourceId" :type="mode === 'changes' ? 'number' : 'text'" min="1" step="1" /></label>
     </fieldset><div class="actions"><button :disabled="loading">查询</button></div></form>
     <p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="loading" role="status">正在加载记录…</p>
-    <div class="table-scroll"><table><thead><tr><th>时间</th><th>来源 / 操作人</th><th>操作 / 对象</th><th>变更内容</th></tr></thead><tbody><tr v-for="row in rows" :key="isAudit(row) ? row.eventId : row.id">
+    <div class="table-scroll" tabindex="0" aria-label="数据表格，可横向滚动"><table><thead><tr><th>时间</th><th>来源 / 操作人</th><th>操作 / 对象</th><th>变更内容</th></tr></thead><tbody><tr v-for="row in rows" :key="isAudit(row) ? row.eventId : row.id">
       <td>{{ isAudit(row) ? row.occurredAt : row.createdAt }}</td>
       <td>{{ isAudit(row) ? row.service : '身份管理' }}<br /><span class="muted">{{ row.actorId ?? '系统' }}</span></td>
       <td>{{ row.action }}<br /><span class="muted">{{ isAudit(row) ? row.resourceType : row.resourceKind }} · {{ row.resourceId }}</span></td>

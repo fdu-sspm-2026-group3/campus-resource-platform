@@ -35,3 +35,8 @@
   .identity-tabs button { flex: 1 0 40%; }
   .identity h1 { font-size: 1.3rem; }
 }
+
+@media (max-width: 640px) {
+  .identity table { min-width: 640px; }
+  .identity .table-scroll::before { content: '表格可横向滚动查看完整内容'; display: block; position: sticky; left: 0; color: var(--csp-text-muted); font-size: .8rem; padding: .4rem 0; }
+}

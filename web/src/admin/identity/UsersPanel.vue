@@ -66,7 +66,7 @@ onMounted(() => load())
       <div class="actions"><button class="primary" :disabled="busy">{{ busy ? '保存中…' : '保存用户' }}</button><button type="button" :disabled="busy" @click="form = false; password = ''">取消</button></div>
     </form>
     <p v-if="loading" role="status">正在加载用户…</p>
-    <div class="table-scroll"><table><thead><tr><th>账号 / 姓名</th><th>院系</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>
+    <div class="table-scroll" tabindex="0" aria-label="数据表格，可横向滚动"><table><thead><tr><th>账号 / 姓名</th><th>院系</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>
       <tr v-for="row in rows" :key="row.id"><td>{{ row.username }}<br /><span class="muted">{{ row.displayName }}</span></td><td>{{ departments.find(unit => unit.id === row.departmentId)?.name || '未分配' }}</td><td>{{ row.roleIds.map(id => roles.find(role => role.id === id)?.name || id).join('、') || '无角色' }}</td><td>{{ row.enabled ? '启用' : '停用' }}</td><td><div class="actions"><button :disabled="busy" @click="open(row)">编辑</button><button v-if="removeId !== row.id" class="danger" :disabled="busy" @click="removeId = row.id">删除</button><template v-else><button class="danger" :disabled="busy" @click="remove(row)">确认删除</button><button @click="removeId = null">取消</button></template></div></td></tr>
       <tr v-if="!loading && !rows.length"><td colspan="5">暂无用户</td></tr></tbody></table></div>
     <Pager :page="page" :total="total" :busy="busy || loading" @change="load" />

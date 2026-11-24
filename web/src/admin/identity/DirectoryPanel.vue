@@ -57,7 +57,7 @@ onMounted(() => load())
       <div class="actions"><button class="primary" :disabled="busy || locked">{{ busy ? '保存中…' : '保存' }}</button><button type="button" :disabled="busy || locked" @click="form = false">取消</button></div>
     </form>
     <p v-if="loading" role="status">正在加载…</p>
-    <div class="table-scroll">
+    <div class="table-scroll" tabindex="0" aria-label="数据表格，可横向滚动">
       <table><thead><tr><th>编码</th><th>名称</th><th>描述</th><th>操作</th></tr></thead>
         <tbody><tr v-for="row in rows" :key="row.id"><td>{{ row.code }} <span v-if="row.builtIn" class="badge">内置</span><span v-if="row.serviceOwned" class="badge">服务专用</span></td><td>{{ row.name }}</td><td>{{ row.description || '—' }}</td><td><div class="actions">
           <button :disabled="busy || locked" @click="open(row)">编辑</button>

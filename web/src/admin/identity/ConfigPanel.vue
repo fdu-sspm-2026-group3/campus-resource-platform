@@ -33,6 +33,6 @@ onMounted(load)
       <p class="muted">教室最长预约时间使用整数分钟，范围为60至2147483647；本页只修改已存在的配置。</p>
       <div class="actions"><button class="primary" :disabled="busy">保存配置</button><button type="button" :disabled="busy" @click="selected = null">取消</button></div></form>
     <p v-if="loading">正在加载配置…</p>
-    <div class="table-scroll"><table><thead><tr><th>配置键</th><th>当前值</th><th>版本 / 更新时间</th><th>操作</th></tr></thead><tbody><tr v-for="row in rows" :key="row.key"><td>{{ row.key }}</td><td><pre>{{ JSON.stringify(row.value, null, 2) }}</pre></td><td>{{ row.version }}<br /><span class="muted">{{ row.updatedAt }}</span></td><td><button :disabled="busy" @click="edit(row)">修改</button></td></tr><tr v-if="!loading && !rows.length"><td colspan="4">没有匹配的配置</td></tr></tbody></table></div>
+    <div class="table-scroll" tabindex="0" aria-label="数据表格，可横向滚动"><table><thead><tr><th>配置键</th><th>当前值</th><th>版本 / 更新时间</th><th>操作</th></tr></thead><tbody><tr v-for="row in rows" :key="row.key"><td>{{ row.key }}</td><td><pre>{{ JSON.stringify(row.value, null, 2) }}</pre></td><td>{{ row.version }}<br /><span class="muted">{{ row.updatedAt }}</span></td><td><button :disabled="busy" @click="edit(row)">修改</button></td></tr><tr v-if="!loading && !rows.length"><td colspan="4">没有匹配的配置</td></tr></tbody></table></div>
   </section>
 </template>
