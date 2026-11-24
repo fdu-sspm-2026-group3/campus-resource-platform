@@ -2,6 +2,7 @@ package com.fudan.csp.m3ticket.application;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fudan.csp.m3ticket.domain.ticket.DownstreamAction;
 import com.fudan.csp.m3ticket.domain.ticket.DownstreamUnavailableException;
 import com.fudan.csp.m3ticket.domain.ticket.NotifyPort;
 import com.fudan.csp.m3ticket.domain.ticket.OutboxAction;
@@ -127,17 +128,29 @@ public class OutboxDispatchService {
                     payload(row));
             return;
         }
-        DetailRow ticket = tickets.findDetail(row.ticketId())
-                .orElseThrow(() -> new IllegalStateException("补偿目标工单已不存在：" + row.ticketId()));
+        DownstreamAction action = row.action().asDownstream();
+        RoomWriteback request = row.payloadJson() == null
+                ? legacyWriteback(row, action)
+                : RoomWriteback.fromPayload(action, payload(row));
         if (row.action() == OutboxAction.BLOCK_ROOM) {
-            roomBlocks.block(ticket.ticketId(), ticket.roomId(), "补偿：工单 " + ticket.ticketNo() + " 维修中",
-                    ticket.reporterId());
+            roomBlocks.block(row.ticketId(), request.roomId(), request.reason(), request.requestedBy());
             return;
         }
-        roomBlocks.release(ticket.ticketId(), "补偿：工单 " + ticket.ticketNo() + " 恢复座位");
+        roomBlocks.release(row.ticketId(), request.reason());
     }
 
-    /** 通知变量在入队时已快照；这里只负责把 JSON 还原成模板变量。 */
+    /** Pre-snapshot rows use the original START operator from the committed transition. */
+    private RoomWriteback legacyWriteback(OutboxRow row, DownstreamAction action) {
+        DetailRow ticket = tickets.findDetail(row.ticketId())
+                .orElseThrow(() -> new IllegalStateException("补偿目标工单已不存在：" + row.ticketId()));
+        Long operator = action == DownstreamAction.BLOCK_ROOM
+                ? workflow.findStartOperator(row.ticketId())
+                        .orElseThrow(() -> new IllegalStateException("历史下架记录缺少开工操作者，需要人工核对"))
+                : null;
+        return RoomWriteback.of(action, ticket.ticketNo(), ticket.roomId(), operator);
+    }
+
+    /** 还原入队时保存的通知变量或写回参数。 */
     private Map<String, String> payload(OutboxRow row) {
         if (row.payloadJson() == null || row.payloadJson().isBlank()) {
             return Map.of();
@@ -146,7 +159,7 @@ public class OutboxDispatchService {
             return json.readValue(row.payloadJson(), new TypeReference<Map<String, String>>() { });
         } catch (Exception e) {
             // 快照是自己写的，读不回来说明数据被人工改坏：按不可重试处理，进 DEAD 等人看
-            throw new IllegalStateException("无法解析通知变量快照：outbox " + row.id(), e);
+            throw new IllegalStateException("无法解析外发快照：outbox " + row.id(), e);
         }
     }
 

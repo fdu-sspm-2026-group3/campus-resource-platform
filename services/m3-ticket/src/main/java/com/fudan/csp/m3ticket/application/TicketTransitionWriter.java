@@ -19,6 +19,7 @@ import com.fudan.csp.m3ticket.infrastructure.TicketWorkflowRepository.TicketRow;
 import com.fudan.csp.m3ticket.infrastructure.TicketWorkflowRepository.TransitionEntry;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -102,9 +103,9 @@ public class TicketTransitionWriter {
 
     /** 写回失败：落一条补偿记录，返回 outbox ID 供响应使用。 */
     @Transactional
-    public long enqueue(DownstreamAction action, long ticketId, String error) {
+    public long enqueue(DownstreamAction action, long ticketId, Map<String, String> payload, String error) {
         // 两个枚举的写回常量同名同义，显式 valueOf 而不是在 OutboxAction 里再抄一份映射
-        return outbox.enqueue(ticketId, OutboxAction.valueOf(action.name()), null, null, error,
+        return outbox.enqueue(ticketId, OutboxAction.valueOf(action.name()), null, payload, error,
                 clock.instant());
     }
 

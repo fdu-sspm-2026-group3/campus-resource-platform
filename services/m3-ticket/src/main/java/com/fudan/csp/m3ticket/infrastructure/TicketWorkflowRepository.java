@@ -83,6 +83,12 @@ public class TicketWorkflowRepository {
         return rows.stream().findFirst();
     }
 
+    public Optional<Long> findStartOperator(long ticketId) {
+        return jdbc.query("SELECT operator_id FROM ticket_transitions"
+                        + " WHERE ticket_id = ? AND action = 'START' ORDER BY id LIMIT 1",
+                rs -> rs.next() ? Optional.ofNullable(rs.getObject(1, Long.class)) : Optional.empty(), ticketId);
+    }
+
     /**
      * 推进状态并写对应的时间戳列。
      *

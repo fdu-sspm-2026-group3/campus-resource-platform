@@ -88,29 +88,28 @@ public class TicketLifecycleService {
                     applied.occurredAt(), applied.alreadyProcessed(), null, null);
         }
 
-        String reason = reasonFor(action, applied);
+        RoomWriteback request = RoomWriteback.of(action, applied.ticketNo(), applied.roomId(), command.operatorId());
         try {
-            DownstreamEffect effect = callM1(action, applied, reason, command.operatorId());
+            DownstreamEffect effect = callM1(action, applied.ticketId(), request);
             writer.markRoomBlockActive(applied.ticketId(), action == DownstreamAction.BLOCK_ROOM);
             return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
                     applied.occurredAt(), false, effect, null);
         } catch (DownstreamUnavailableException e) {
             log.warn("M1 写回失败，已进入补偿队列：工单 {} 动作 {}", applied.ticketNo(), action, e);
-            long outboxId = writer.enqueue(action, applied.ticketId(), e.getMessage());
+            long outboxId = writer.enqueue(action, applied.ticketId(), request.toPayload(), e.getMessage());
             DownstreamEffect effect = new DownstreamEffect(action, false, null, null, List.of());
             return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
                     applied.occurredAt(), false, effect, outboxId);
         }
     }
 
-    private DownstreamEffect callM1(DownstreamAction action, TicketTransitionWriter.Applied applied,
-            String reason, long operatorId) {
+    private DownstreamEffect callM1(DownstreamAction action, long ticketId, RoomWriteback request) {
         if (action == DownstreamAction.BLOCK_ROOM) {
-            RoomBlockPort.BlockResult result = roomBlocks.block(applied.ticketId(), applied.roomId(),
-                    reason, operatorId);
+            RoomBlockPort.BlockResult result = roomBlocks.block(ticketId, request.roomId(),
+                    request.reason(), request.requestedBy());
             return new DownstreamEffect(action, true, result.affectedSeatCount(), null, List.of());
         }
-        RoomBlockPort.ReleaseResult result = roomBlocks.release(applied.ticketId(), reason);
+        RoomBlockPort.ReleaseResult result = roomBlocks.release(ticketId, request.reason());
         return new DownstreamEffect(action, true, null, result.restoredSeatCount(),
                 result.stillBlockedSeats());
     }
@@ -121,9 +120,4 @@ public class TicketLifecycleService {
         DownstreamAction decide(TicketTransitionWriter.Applied applied);
     }
 
-    private static String reasonFor(DownstreamAction action, TicketTransitionWriter.Applied applied) {
-        return action == DownstreamAction.BLOCK_ROOM
-                ? "工单 " + applied.ticketNo() + " 维修中，整室下架"
-                : "工单 " + applied.ticketNo() + " 结束维修，恢复座位";
-    }
 }

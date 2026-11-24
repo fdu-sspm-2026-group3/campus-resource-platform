@@ -51,7 +51,7 @@ public class M3OutboxRepository {
      * 而不是堆出一串重复行让人工逐个确认。</p>
      *
      * @param recipientId 通知收件人；写回动作为 {@code null}
-     * @param payload     通知模板变量；写回动作为 {@code null}
+     * @param payload     通知模板变量或 M1 写回参数快照
      * @return outbox 记录 ID，直接回给调用方（契约 {@code details.outboxId}）
      */
     public long enqueue(long ticketId, OutboxAction action, Long recipientId,
@@ -232,7 +232,7 @@ public class M3OutboxRepository {
      * 一条待重试的外发。
      *
      * @param recipientId 通知收件人，写回动作为 {@code null}
-     * @param payloadJson 通知模板变量原文（JSON），写回动作为 {@code null}
+     * @param payloadJson 通知模板变量或 M1 写回参数快照；历史写回记录可为空
      */
     public record OutboxRow(long id, long ticketId, OutboxAction action, int attempts,
             Long recipientId, String payloadJson) {
