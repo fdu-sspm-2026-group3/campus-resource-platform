@@ -27,7 +27,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # develop 流水线会更新共享 test 环境，不能中途取消部署。
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 
 permissions:
   contents: read
@@ -150,6 +151,9 @@ jobs:
       - name: 需求追踪矩阵（REQ-P-025）
         run: bash scripts/check-traceability.sh
 
+      - name: 部署验证回归（REQ-P-014 / REQ-P-015）
+        run: make test-deploy-version
+
   # ============================================================================
   # 提交规范检查 C-01 ~ C-09（仅 PR；需要完整历史以比对 base）
   # ============================================================================
@@ -224,18 +228,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 部署（csp-test，端口段 2xxxx）
+      - name: 部署并验证健康和运行提交（csp-test，端口段 2xxxx）
         env:
-          SPRING_PROFILES_ACTIVE: test
-          POSTGRES_DB_SUFFIX: test
-          GIT_COMMIT_ID: ${{ github.sha }}
           GIT_COMMIT_BRANCH: develop
-        run: |
-          make env-init
-          make deploy-test
-
-      - name: 部署后验证
-        run: make info ENV=test
+        run: make deploy-test
 
   # ============================================================================
   # 部署到生产环境（需人工审批 —— REQ-P-015；可回滚 —— REQ-P-016）

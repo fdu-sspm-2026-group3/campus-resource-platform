@@ -39,7 +39,7 @@ C_DIM   := \033[2m
         migrate seed test it ct test-contract-parser pit mutation-report \
         check check-commits check-commits-full check-contract check-cross-db check-fake-tests check-traceability \
         verify verify-strict build build-java build-web package run-svc \
-        deploy-test deploy-prod rollback info e2e e2e-down \
+        deploy-test deploy-prod check-deploy-version test-deploy-version rollback info e2e e2e-down \
         db-shell psql sql clean
 
 # ==============================================================================
@@ -73,7 +73,7 @@ env-init: ## 生成三套环境的 .env 文件（从 .env.example）
 # ==============================================================================
 
 up: env-init ## 起全栈（6 服务 + PostgreSQL + 前端，共 8 个容器）ENV=dev
-	$(COMPOSE) up -d --build
+	$(COMPOSE) up -d --build $(UP_FLAGS)
 	@$(MAKE) --no-print-directory ps
 
 up-min: env-init ## 只起指定服务（本组开发用）SVC=m1-seat,d-space
@@ -164,6 +164,9 @@ test-fake-test-scanner: ## 伪测试扫描器回归（REQ-P-026）
 test-traceability: ## 需求追踪脚本回归（REQ-P-025）
 	@$(PYTHON) tests/scripts/test_traceability.py
 
+test-deploy-version: ## 部署健康和版本检查回归（REQ-P-014 / REQ-P-015）
+	@$(PYTHON) tests/scripts/test_deploy_version.py -v
+
 pit: ## 变异测试（阈值：存活率 ≤ 20%）
 	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
 
@@ -174,7 +177,7 @@ mutation-report: ## 打开最近一次变异测试报告
 # 静态检查与门禁
 # ==============================================================================
 
-check: check-contract check-cross-db check-fake-tests check-traceability ## 全部静态检查
+check: check-contract check-cross-db check-fake-tests check-traceability test-deploy-version ## 全部静态检查
 	@echo "静态检查完成。"
 
 check-commits: ## 提交规范检查 C-01 ~ C-09（分支范围：只看本分支新增的提交）
@@ -227,8 +230,17 @@ run-svc: ## 在宿主机跑单个服务（快速迭代，不走容器）SVC=m1-s
 # 部署与发布
 # ==============================================================================
 
-deploy-test: ## 部署到测试环境（等价于 CI 中该阶段）
-	@$(MAKE) --no-print-directory ENV=test up
+deploy-test: ## 部署到测试环境，等待全栈健康并验证运行提交
+	@set -e; \
+	  commit="$$(git rev-parse HEAD)"; \
+	  branch="$${GIT_COMMIT_BRANCH:-$$(git rev-parse --abbrev-ref HEAD)}"; \
+	  SPRING_PROFILES_ACTIVE=test POSTGRES_DB_SUFFIX=test \
+	    GIT_COMMIT_ID="$$commit" GIT_COMMIT_BRANCH="$$branch" \
+	    $(MAKE) --no-print-directory ENV=test up UP_FLAGS='--wait --wait-timeout 240'; \
+	  $(MAKE) --no-print-directory ENV=test check-deploy-version
+
+check-deploy-version: ## 校验当前环境六服务报告本次检出的完整提交号
+	@$(PYTHON) scripts/check-deploy-version.py "$(ENV)" "$$(git rev-parse HEAD)"
 
 deploy-prod: ## 部署到生产环境（需人工审批，见 docs/06）
 	@if [ "$(APPROVED)" != "yes" ]; then \
