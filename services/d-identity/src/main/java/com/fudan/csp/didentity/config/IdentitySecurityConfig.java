@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import com.fudan.csp.didentity.infrastructure.IdentityPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
@@ -31,7 +31,7 @@ public class IdentitySecurityConfig {
     @Bean
     PasswordEncoder passwordEncoder() {
         // cost=10 与 R__seed_identity.sql 中的种子哈希一致
-        return new BCryptPasswordEncoder(10);
+        return new IdentityPasswordEncoder();
     }
 
     @Bean
