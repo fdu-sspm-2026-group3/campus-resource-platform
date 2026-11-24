@@ -12,7 +12,7 @@ identity-key-inspect: ## 离线校验身份密钥并仅输出公开kid
 export IDENTITY_BASE_URL IDENTITY_ENV IDENTITY_ADMIN_FILE IDENTITY_CREDENTIALS_FILE
 export IDENTITY_TOKEN_FILE IDENTITY_TOKEN_ENV_FILE IDENTITY_SERVICE IDENTITY_USERNAME IDENTITY_GRANTS
 export IDENTITY_WATCH_CYCLES IDENTITY_APPLY COMPOSE_FILES
-IDENTITY_ENV ?= $(ENV)
+override IDENTITY_ENV = $(ENV)
 
 .PHONY: test-identity-tools identity-service-issue identity-service-renew identity-service-revoke identity-service-watch
 test-identity-tools: ## 验证服务凭据客户端的HTTP传输和秘密文件边界
