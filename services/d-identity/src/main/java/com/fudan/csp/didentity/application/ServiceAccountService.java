@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ServiceAccountService {
     private static final Set<String> SERVICES=Set.of("m1-seat","m2-room","m3-ticket","d-space","d-notify");
-    private static final Set<String> GRANTS=Set.of("AUDIT_SUBMIT","IDENTITY_AUTHORIZE_ANY","SEAT_STATE_HISTORY_READ");
+    static final Set<String> GRANTS=Set.of("AUDIT_SUBMIT","IDENTITY_AUTHORIZE_ANY","SEAT_STATE_HISTORY_READ");
     private final JdbcTemplate jdbc;
     private final ConfigRepository receipts;
     private final ObjectMapper json;
