@@ -26,3 +26,7 @@ d-identity:
     key-file: ${D_IDENTITY_JWT_KEY_FILE:}
     key-create-enabled: false
     ephemeral-enabled: false
+  receipts:
+    key-file: ${D_IDENTITY_RECEIPT_KEY_FILE:}
+    key-create-enabled: false
+    ephemeral-enabled: false
