@@ -68,6 +68,10 @@ logging:
     com.fudan.csp: DEBUG
 
 csp:
+  space:
+    base-url: ${D_SPACE_BASE_URL:}
+    connect-timeout-ms: ${D_SPACE_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${D_SPACE_READ_TIMEOUT_MS:3000}
   identity:
     base-url: ${D_IDENTITY_BASE_URL:}
     connect-timeout-ms: ${D_IDENTITY_CONNECT_TIMEOUT_MS:1000}
