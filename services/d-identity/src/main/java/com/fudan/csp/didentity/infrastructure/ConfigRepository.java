@@ -29,9 +29,11 @@ public class ConfigRepository {
             """;
 
     private final JdbcTemplate jdbc;
+    private final ReceiptDigestProtection protection;
     private final ObjectMapper json;
 
-    public ConfigRepository(JdbcTemplate jdbc, ObjectMapper json) {
+    public ConfigRepository(JdbcTemplate jdbc, ObjectMapper json, ReceiptDigestProtection protection) {
+        this.protection = protection;
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -97,16 +99,16 @@ public class ConfigRepository {
     }
 
     public Optional<Receipt> receipt(String scope, String key, String requestHash) {
-        return jdbc.query("SELECT request_hash, response::text FROM login_receipt "
+        return jdbc.query("SELECT request_hash, response::text, protection_version FROM login_receipt "
                         + "WHERE scope = ? AND idempotency_key = ?",
-                (rs, n) -> new Receipt(rs.getString(1).equals(requestHash), rs.getString(2)),
+                (rs, n) -> new Receipt(protection.matches(scope, requestHash, rs.getString(1), rs.getInt(3)), rs.getString(2)),
                 scope, key).stream().findFirst();
     }
 
     public void saveReceipt(String scope, String key, String requestHash, String responseJson) {
-        jdbc.update("INSERT INTO login_receipt(scope, idempotency_key, request_hash, response) "
-                        + "VALUES (?,?,?,CAST(? AS jsonb)) ON CONFLICT (scope, idempotency_key) DO NOTHING",
-                scope, key, requestHash, responseJson);
+        jdbc.update("INSERT INTO login_receipt(scope, idempotency_key, request_hash, response, protection_version) "
+                        + "VALUES (?,?,?,CAST(? AS jsonb),1) ON CONFLICT (scope, idempotency_key) DO NOTHING",
+                scope, key, protection.protect(scope, requestHash), responseJson);
     }
 
     public record Receipt(boolean sameRequest, String responseJson) {

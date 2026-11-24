@@ -5,3 +5,7 @@ d-identity:
     key-file: ""
     key-create-enabled: false
     ephemeral-enabled: true
+  receipts:
+    key-file: ""
+    key-create-enabled: false
+    ephemeral-enabled: true

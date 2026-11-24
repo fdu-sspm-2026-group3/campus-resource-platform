@@ -19,6 +19,8 @@ services:
     environment:
       D_IDENTITY_JWT_KEY_FILE: /home/csp/.csp/identity/signing.jwk
       D_IDENTITY_JWT_KEY_CREATE_ENABLED: "true"
+      D_IDENTITY_RECEIPT_KEY_FILE: /home/csp/.csp/identity-receipts/mac.key
+      D_IDENTITY_RECEIPT_KEY_CREATE_ENABLED: "true"
     volumes:
       - identity-keys:/home/csp
     ports:
