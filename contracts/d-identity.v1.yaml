@@ -19,6 +19,15 @@ x-task:
   scope: contracts/d-identity.v1.yaml
   sequence: contract(d-identity) → 人工验收；不自动执行下一块
   validation: A-NONE；make check-contract、make verify；运行时失败如实报告
+x-audit-policy:
+  decision: ADR-0009
+  submitPermission: AUDIT_SUBMIT
+  readPermission: AUDIT_READ
+  maxJsonDepth: 32
+  sensitiveFields: 密码、令牌、密钥及未裁剪的电话或邮箱字段不得出现在 before/after；非法上报返回 400
+  registeredServices: [m1-seat, m2-room, m3-ticket, d-space, d-notify]
+  durableReceipt: 持久事务提交后返回 202；不等同查询立即可见
+  idempotency: eventId 全局唯一，幂等键按已认证主体隔离；同内容重放 202，不同内容 409
 x-pending-decisions:
   - docs/02 登录示例含 refreshToken，但刷新、撤销和轮换流程未定义；该字段暂为可选，不新增刷新端点。
   - GAP-003 完整权限码待冻结；权限字段为可扩展字符串，不凭本契约示例冻结权限全集。
@@ -36,6 +45,70 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /admin/service-accounts:
+    description: ADR-0009；仅当前拥有 IDENTITY_MANAGE 的有效账号可维护。响应不含口令或口令哈希。
+    get:
+      summary: 列出已注册的服务身份
+      x-requirements: [REQ-D-001, REQ-D-004]
+      responses:
+        '200':
+          description: 有效服务绑定
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/ServiceAccount' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: 发行专用服务账号并分配显式权限
+      x-requirements: [REQ-D-001, REQ-D-004]
+      description: |
+        管理员提供至少 12 字符口令；仅以 BCrypt 保存，不返回或记录原口令。
+        注册用户、独立角色、权限绑定和可信服务绑定在同一事务内完成。
+        每个服务至多一个有效绑定；同名账号或已有有效服务绑定返回 409。
+        幂等键按管理员与端点隔离；回执不含口令或令牌。权限只允许
+        AUDIT_SUBMIT、IDENTITY_AUTHORIZE_ANY、SEAT_STATE_HISTORY_READ 的显式子集。
+        服务登录沿用 auth/login，令牌增加 service 声明；绑定撤销即使令牌未过期也失效。
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password, service, permissions]
+              properties:
+                username: { type: string, pattern: '^[a-zA-Z][a-zA-Z0-9._-]{2,63}$' }
+                password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
+                service: { type: string, enum: [m1-seat, m2-room, m3-ticket, d-space, d-notify] }
+                permissions:
+                  type: array
+                  uniqueItems: true
+                  items: { type: string, enum: [AUDIT_SUBMIT, IDENTITY_AUTHORIZE_ANY, SEAT_STATE_HISTORY_READ] }
+      responses:
+        '201':
+          description: 账号已发行；同键同体重放同一元数据，不重复创建
+          content: { application/json: { schema: { $ref: '#/components/schemas/ServiceAccount' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/service-accounts/{id}:
+    delete:
+      summary: 撤销服务绑定并停用对应账号
+      x-requirements: [REQ-D-001, REQ-D-004]
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      responses:
+        '204': { description: 已撤销；同键请求重复仍为 204 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: RESOURCE_NOT_FOUND：服务账号不存在或已撤销
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
   /auth/login:
     parameters:
       - { $ref: '#/components/parameters/RequestId' }
@@ -143,6 +216,10 @@ paths:
         202 表示已可靠接收待异步落库，不等于查询已可见；可靠接收失败返回 503。
         调用方异步上报并保留本地待发重试，失败不得阻断业务；连接 1s/读取 3s，最多重试 2 次后进入本地待发流程。
         before/after 仅上报必要变更，不含密码、令牌或完整个人数据。
+        调用者需当前有效 AUDIT_SUBMIT 权限，且为已注册服务账号。
+        验签后的 service 声明、身份库有效服务绑定、X-Caller-Service 与事件 service 必须一致；
+        普通用户或只伪造标头不能上报。服务账号由受权管理员发行，见 ADR-0009。
+        202 前已持久保存收件箱及回执，后台异步写入查询表；重启与处理失败不丢已接收事件。
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
@@ -163,7 +240,7 @@ paths:
       operationId: listAuditEvents
       summary: 按条件查询审计记录
       x-requirements: [REQ-D-004]
-      description: 仅限具备审计查询权限的调用方，不能凭普通登录身份读取全量审计。过滤条件取交集，时间为 [from,to)，from 必须早于 to；按 occurredAt 降序、eventId 升序分页。权限码待 GAP-003 冻结。
+      description: 仅限具备审计查询权限的调用方，不能凭普通登录身份读取全量审计。过滤条件取交集，时间为 [from,to)，from 必须早于 to；按 occurredAt 降序、eventId 升序分页。权限码为 AUDIT_READ；每次核对身份库当前权限，普通登录身份不能查询。
       parameters:
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: to, in: query, schema: { type: string, format: date-time } }
@@ -269,6 +346,14 @@ components:
     ServiceVersion: { description: 当前服务版本, schema: { type: string }, example: d-identity/0.1.0 }
     ETag: { description: 带双引号的配置版本, schema: { type: string, pattern: '^"[1-9][0-9]*"$' }, example: '"3"' }
   schemas:
+    ServiceAccount:
+      type: object
+      required: [id, username, service, permissions]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        username: { type: string }
+        service: { type: string }
+        permissions: { $ref: '#/components/schemas/StringSet' }
     Id: { type: integer, format: int64, minimum: 1 }
     StringSet: { type: array, uniqueItems: true, items: { type: string, minLength: 1 } }
     User:
@@ -343,7 +428,7 @@ components:
         eventId: { type: string, minLength: 1 }
         service: { type: string, minLength: 1 }
         actorId: { type: [integer, 'null'], format: int64, minimum: 1, description: USER 必须为有效用户 ID；无用户的系统事件可为 null }
-        actorType: { type: string, minLength: 1, example: USER }
+        actorType: { type: string, enum: [USER, SYSTEM], example: USER }
         action: { type: string, minLength: 1 }
         resourceType: { type: string, minLength: 1 }
         resourceId: { type: string, minLength: 1 }

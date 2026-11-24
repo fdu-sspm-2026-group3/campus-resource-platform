@@ -119,3 +119,30 @@ M2 仍须按相同范围检查读取结果，并将配置键、版本和值保�
 不在 test/prod 假设教室存在，不覆盖旧值、版本、操作者或时间。
 隔离 PostgreSQL 的 RoomDurationSeedTest 验证初始化、两次原始 SQL 重放逐列不变、
 管理员改成 120 后保持值和版本，以及生产命名数据库不插入该键。
+
+## 可信审计和服务身份（ADR-0009）
+
+管理员可调用 `POST /api/d/identity/v1/admin/service-accounts`，
+提交 username、至少 12 字符的 password、service、permissions。
+service 为 m1-seat、m2-room、m3-ticket、d-space 或 d-notify；
+审计上报显式分配 AUDIT_SUBMIT。该入口仅允许当前拥有 IDENTITY_MANAGE 的有效用户。
+GET 同路径列出有效绑定；DELETE /{id} 撤销并停用账号。写请求使用 Idempotency-Key。
+响应和创建回执均不含明文口令。部署凭据不写入仓库。
+
+服务使用既有 auth/login 登录，签发令牌含当前 service 绑定。
+POST /audit-events 必须同时满足有效凭证、当前 AUDIT_SUBMIT、有效绑定、
+签名的 service、X-Caller-Service 和事件 service 一致。普通用户不能代报。
+事件保存进持久收件箱、提交事务后才返回 202；后台投影至查询表。
+同事件同内容重放仍为 202；冲突返回 409，失败事务不会占用新键。
+数据库投影失败后保留事件；进程恢复或下次扫描可继续，不依赖内存去重。
+
+GET /audit-events 需要当前 AUDIT_READ 权限，支持时间 [from,to)、服务、用户和资源交集筛选；
+page 从 0 开始，size 最大 100，按事件时间降序和 eventId 升序稳定分页。
+before/after 不接收口令、令牌、密钥或未裁剪联系方式字段，嵌套最多 32 层。
+账号停用、权限或服务绑定撤销后，旧令牌也不能继续上报。
+
+2026-11-25 实际验证：由管理接口发行 m1-seat 和 d-space 两个独立身份，
+真实登录上报、重复上报、查询恰好一条以及冲突 409 均通过；
+D-space 教室状态修改 → 自有队列 → 独立凭据 → D-identity 查询链路通过，
+随后通过 D-space 接口恢复教室原状态。仅在本机 dev 执行，不代表生产部署。
+本地凭据仅保存在操作者私有目录。令牌按现有时限过期后需重新登录取得，不提供固定服务口令。
