@@ -114,6 +114,9 @@ public class ServiceAccountService {
         var result=json.createObjectNode().put("id",id).put("username",(String)record.get("username"))
                 .put("service",(String)record.get("service_code"));
         result.set("permissions",json.valueToTree(rbac.resolvePermissions(id).stream().sorted().toList()));
+        var roleIds=jdbc.queryForList("SELECT ur.role_id FROM user_role ur JOIN rbac_role r ON r.id=ur.role_id "
+                +"WHERE ur.user_id=? AND ur.deleted_at IS NULL AND r.deleted_at IS NULL ORDER BY ur.role_id",Long.class,id);
+        result.put("roleId",roleIds.size()==1?roleIds.get(0):null);
         return result;
     }
 

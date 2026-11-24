@@ -254,3 +254,10 @@ e2e: ## 起全栈并跑 E2E（含 REQ-X-013 契约可用性冒烟）
 
 e2e-down: ## 清理 E2E 环境
 	@$(MAKE) --no-print-directory ENV=test clean
+
+.PHONY: test-web-identity check-web
+test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状态
+	@node --test tests/web/identity.test.mjs
+
+check-web: ## 检查前端 TypeScript 类型
+	@cd web && npm run type-check

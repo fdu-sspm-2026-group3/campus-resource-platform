@@ -698,6 +698,7 @@ components:
         after: { type: [object, 'null'] }
         createdAt: { type: string, format: date-time }
     DirectoryEntry:
+      description: serviceOwned 由真实服务账号关联决定，仅用于管理页面选择；不是授权凭证
       type: object
       required: [id, code, name, builtIn]
       properties:
@@ -706,6 +707,7 @@ components:
         name: { type: string }
         description: { type: [string, 'null'] }
         builtIn: { type: boolean }
+        serviceOwned: { type: boolean }
     DirectoryCreate:
       type: object
       additionalProperties: false
@@ -725,6 +727,7 @@ components:
       type: object
       required: [id, username, service, permissions]
       properties:
+        roleId: { anyOf: [ { $ref: '#/components/schemas/Id' }, { type: 'null' } ], description: 当前唯一受控角色编号；关联异常或无有效角色时为空 }
         id: { $ref: '#/components/schemas/Id' }
         username: { type: string }
         service: { type: string }
