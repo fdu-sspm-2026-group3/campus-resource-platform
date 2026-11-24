@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 const require = createRequire(resolve('web/package.json'))
 const { createSSRApp } = require('vue')
 const { renderToString } = require('@vue/server-renderer')
+const { createRouter, createMemoryHistory } = require('vue-router')
 const { createServer } = await import(pathToFileURL(resolve(dirname(require.resolve('vite/package.json')), 'dist/node/index.js')).href)
 let server, Page
 before(async () => {
@@ -17,8 +18,14 @@ after(async () => { await server?.close() })
 const profile = (permissions, roles = ['CUSTOM']) => ({
   id: 2, username: 'test.admin', displayName: '管理验收', departmentId: null, roles, permissions,
 })
-const render = (permissions, roles, extra = {}) =>
-  renderToString(createSSRApp(Page, { profile: { ...profile(permissions, roles), ...extra } }))
+const render = async (permissions, roles, extra = {}) => {
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/admin/identity', component: Page }, { path: '/login', component: { render: () => null } },
+  ] })
+  await router.push('/admin/identity')
+  await router.isReady()
+  return renderToString(createSSRApp(Page, { profile: { ...profile(permissions, roles), ...extra } }).use(router))
+}
 
 test('req_d_001_real_vue_renders_all_authorized_management_entries', async () => {
   const html = await render(['IDENTITY_MANAGE', 'SYSTEM_CONFIG_WRITE', 'AUDIT_READ'])
