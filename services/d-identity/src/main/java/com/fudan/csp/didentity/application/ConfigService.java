@@ -69,6 +69,8 @@ public class ConfigService {
         // 新值指纹：同键同体返回首次结果，同键异体 409
         String fingerprint = fingerprint(key, value);
 
+        // Equal intent keys serialize before reading a receipt, including across service instances.
+        repository.lockReceipt(scope, idempotencyKey);
         var existing = repository.receipt(scope, idempotencyKey, fingerprint);
         if (existing.isPresent()) {
             if (!existing.get().sameRequest()) {

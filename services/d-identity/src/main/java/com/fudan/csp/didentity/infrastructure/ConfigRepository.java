@@ -92,6 +92,10 @@ public class ConfigRepository {
 
     // ---------------- 幂等回执（与登录共用 login_receipt 的结构，scope 区分） ----------------
 
+    public void lockReceipt(String scope, String key) {
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "config:" + scope + ":" + key);
+    }
+
     public Optional<Receipt> receipt(String scope, String key, String requestHash) {
         return jdbc.query("SELECT request_hash, response::text FROM login_receipt "
                         + "WHERE scope = ? AND idempotency_key = ?",
