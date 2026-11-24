@@ -60,6 +60,7 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: db_d_identity_${POSTGRES_DB_SUFFIX:-dev}
+      M2_DEMO_ROOM_ID: ${M2_DEMO_ROOM_ID:-0}
       DB_USER: ${POSTGRES_USER:-csp}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
       GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}

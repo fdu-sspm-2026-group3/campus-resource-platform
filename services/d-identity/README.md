@@ -92,3 +92,30 @@ com.fudan.csp.didentity
 - 对外 DTO 与数据库 Entity **必须分开**，禁止把 Entity 直接序列化为响应。
 - Controller 里禁止写业务逻辑；Repository 里禁止写业务规则。
 - 时间相关逻辑必须注入 `Clock`，不得直接 `LocalDateTime.now()`（R-21）。
+
+## 教室申请时长配置（G2-15-C1 / REQ-D-005）
+
+每间教室的键为 `m2.room.<roomId>.max-booking-minutes`。
+读取返回当前值和版本；写入仅接受 60～2147483647（含边界）的 JSON 整数分钟，
+例如 `{"value":120}`。小数、字符串、布尔、null 和越界返回 400 INVALID_ARGUMENT，
+不改变原值、版本、修改历史或占用幂等键。管理员可改正请求后使用原键重试。
+其他配置键仍按各自类型保存，不将全部配置强制为整数。
+
+PUT 只修改已有键，缺失返回 404 CONFIG_KEY_NOT_FOUND。
+60 是初始化值，不是 M2 依赖失败时的默认放行值。
+M2 仍须按相同范围检查读取结果，并将配置键、版本和值保存到申请快照。
+
+真实验证：RoomDurationConfigHttpTest 共 19 项；
+实现前 12 项非法输入错误返回 200，之后同一测试全部通过。
+
+### 演示教室初始化（G2-15-M1）
+
+2026-11-25 通过本机 D-space 的真实 HTTP GET /rooms 确认：
+`3 号楼 201` 对应 `roomId=2`，active=true。
+本机启动可用 `M2_DEMO_ROOM_ID=2 make up-min ENV=dev SVC=d-identity`。
+参数默认 0（禁用）；其他环境必须先通过 D-space 确认自己的编号，不复用示例 7。
+
+新增 repeatable 脚本只在名称以 `_dev` 结尾的身份数据库中插入该房间的 60 分钟配置，
+不在 test/prod 假设教室存在，不覆盖旧值、版本、操作者或时间。
+隔离 PostgreSQL 的 RoomDurationSeedTest 验证初始化、两次原始 SQL 重放逐列不变、
+管理员改成 120 后保持值和版本，以及生产命名数据库不插入该键。
