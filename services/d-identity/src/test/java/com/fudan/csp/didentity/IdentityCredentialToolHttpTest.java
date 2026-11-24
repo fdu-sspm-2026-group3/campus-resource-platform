@@ -61,9 +61,13 @@ class IdentityCredentialToolHttpTest {
                 Long.class)).isEqualTo(1);
         run("identity-service-renew");
         String original = token();
+        assertM1Slots(original);
+        assertThat(config(original).getStatusCode().value()).isEqualTo(200);
         long originalExpiry = JWTParser.parse(original).getJWTClaimsSet().getExpirationTime().toInstant().getEpochSecond();
         run("identity-service-watch");
         String renewed = token();
+        assertM1Slots(renewed);
+        assertThat(config(renewed).getBody().path("value").asInt()).isEqualTo(15);
         assertThat(original.equals(renewed)).isFalse();
         await().atMost(Duration.ofSeconds(10)).until(() -> clock.instant().getEpochSecond() > originalExpiry);
         http.getRestTemplate().setRequestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory());
@@ -76,13 +80,32 @@ class IdentityCredentialToolHttpTest {
         run("identity-service-revoke");
         run("identity-service-revoke");
         assertThat(submit(beforeRevocation).getStatusCode().value()).isEqualTo(403);
+        assertThat(config(beforeRevocation).getStatusCode().value()).isEqualTo(403);
         JsonNode credentials = json.readTree(Files.readString(directory.resolve("service.json")));
         assertThat(credentials.path("stage").asText()).isEqualTo("revoked");
         assertThat(credentials.has("password")).isFalse();
         assertThat(json.readTree(Files.readString(directory.resolve("token.json"))).has("accessToken")).isFalse();
-        assertThat(Files.readString(directory.resolve("token.env"))).isEqualTo("D_IDENTITY_AUDIT_TOKEN=\n");
+        assertThat(Files.readString(directory.resolve("token.env"))).isEqualTo("D_IDENTITY_AUDIT_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\n");
         assertThat(Files.getPosixFilePermissions(directory.resolve("service.json")))
                 .isEqualTo(PosixFilePermissions.fromString("rw-------"));
+    }
+
+    private void assertM1Slots(String issued) throws Exception {
+        var values = new java.util.Properties();
+        values.load(new java.io.StringReader(Files.readString(directory.resolve("token.env"))));
+        assertThat(values.containsKey("M1_CHECKIN_CONFIG_TOKEN")).as("M1 config slot exists").isTrue();
+        assertThat(issued.equals(values.getProperty("M1_CHECKIN_CONFIG_TOKEN"))).isTrue();
+        assertThat(issued.equals(values.getProperty("D_IDENTITY_AUDIT_TOKEN"))).isTrue();
+        var permissions = json.readTree(Files.readString(directory.resolve("service.json"))).path("permissions");
+        assertThat(permissions).extracting(JsonNode::asText).containsExactly("AUDIT_SUBMIT");
+    }
+
+    private ResponseEntity<JsonNode> config(String token) {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.set("X-Caller-Service", "m1-seat");
+        return http.exchange("/api/d/identity/v1/configs/m1.checkin.window-minutes", HttpMethod.GET,
+                new HttpEntity<>(null, headers), JsonNode.class);
     }
 
     private String token() throws Exception {
