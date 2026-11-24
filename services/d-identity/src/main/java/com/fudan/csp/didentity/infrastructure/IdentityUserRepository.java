@@ -45,6 +45,16 @@ public class IdentityUserRepository {
 
     public record UserProfile(long id, String username, String displayName, Long departmentId, boolean enabled) {}
 
+    /** Service binding is independent of role names and remains revocable. */
+    public Optional<String> findServiceCode(long userId) {
+        return jdbc.query("""
+                SELECT s.service_code FROM service_identity s
+                  JOIN app_user u ON u.id=s.user_id
+                 WHERE s.user_id=? AND s.deleted_at IS NULL
+                   AND u.enabled=TRUE AND u.deleted_at IS NULL
+                """, (rs,n)->rs.getString(1), userId).stream().findFirst();
+    }
+
     // ---------------- 登录幂等回执 ----------------
 
     /** 回执查询结果：同键同体返回首次响应；同键异体由调用方转 409。 */
