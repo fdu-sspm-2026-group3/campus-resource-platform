@@ -265,6 +265,6 @@ check-web: ## 检查前端 TypeScript 类型
 
 .PHONY: test-compose-isolation
 test-compose-isolation: ## 只读验证三环境实际合成配置的profile及资源隔离
-	@$(PYTHON) -m unittest discover -s tests/infra -p 'test_compose_isolation.py' -v
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_compose_isolation.py' -v
 
 check: test-compose-isolation
