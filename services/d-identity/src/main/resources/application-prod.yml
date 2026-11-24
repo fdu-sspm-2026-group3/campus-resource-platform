@@ -23,3 +23,10 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+
+
+d-identity:
+  jwt:
+    key-file: ${D_IDENTITY_JWT_KEY_FILE:}
+    key-create-enabled: false
+    ephemeral-enabled: false
