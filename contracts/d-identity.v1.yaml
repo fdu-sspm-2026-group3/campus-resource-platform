@@ -186,7 +186,14 @@ paths:
       description: |
         只读查询，无业务副作用，不要求 Idempotency-Key。拒绝判定是正常 200，allowed=false，不返回权限判定的 403。
         401/403 仅表示调用者未认证或无权查询该主体/资源；跨主体查询须经授权，不能信任请求中的 subjectId 或调用方标头。
-        matchedRoles 不是候选审批人列表；resource 仅为判定上下文，资源范围规则待 ADR-0002 U-02 确认。
+        跨主体查询要求调用者账号当前有效且拥有当前 IDENTITY_AUTHORIZE_ANY 权限；
+        自定义角色可显式获得该权限，不根据 SYSTEM_ADMIN 等角色名称放行。
+        注册服务调用还须满足 JWT service 声明、当前有效服务绑定和 X-Caller-Service 三者一致；
+        解绑或撤销权限立即失效，旧令牌中的权限声明不作为放行依据。
+        普通本人查询不受新增跨主体权限要求影响；不能仅凭标头查询他人。
+        对不存在、停用或软删除的目标主体统一返回 200 allowed=false、空 matchedRoles。
+        resource 不授予教室/审批节点范围权限；业务服务仍须检查目标是否是当前节点指定人员。
+        matchedRoles 不是候选审批人列表；它表示目标主体的当前有效角色，不是资源资格证明。
       requestBody:
         required: true
         content:
