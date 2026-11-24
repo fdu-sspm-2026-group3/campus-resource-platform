@@ -18,6 +18,8 @@ import java.time.Clock;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -222,6 +224,28 @@ class IdentityAuditHttpTest {
         submit(token,event("event-revoked","m1-seat"),"key-revoked","m1-seat")
                 .andExpect(status().isForbidden());
         assertThat(count("audit_inbox")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"MISSING_SYSTEM_ACTOR","PASSWORD","TOKEN","DEPTH"})
+    void req_d_004_sensitiveOrUnboundedEventsAreRejected(String scenario) throws Exception {
+        String body=event("event-invalid","m1-seat");
+        if(scenario.equals("MISSING_SYSTEM_ACTOR")) {
+            body=body.replace("\"actorId\":1024,","").replace("\"USER\"","\"SYSTEM\"");
+        } else {
+            String nested;
+            if(scenario.equals("DEPTH")) {
+                nested="{}";
+                for(int i=0;i<35;i++) nested="{\"nested\":"+nested+"}";
+            } else {
+                nested="{\""+(scenario.equals("PASSWORD")?"password":"access_token")+"\":\"test-only\"}";
+            }
+            body=body.substring(0,body.length()-1)+",\"before\":"+nested+"}";
+        }
+        submit(token(sender,"m1-seat"),body,"key-invalid","m1-seat").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ARGUMENT"));
+        assertThat(count("audit_inbox")).isZero();
+        assertThat(count("audit_request_receipt")).isZero();
     }
 
     private long count(String table) { return jdbc.queryForObject("SELECT count(*) FROM "+table,Long.class); }
