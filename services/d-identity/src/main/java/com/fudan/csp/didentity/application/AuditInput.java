@@ -23,6 +23,9 @@ public record AuditInput(String eventId, String service, Long actorId, String ac
         var names=body.fieldNames();
         while(names.hasNext()) if(!FIELDS.contains(names.next())) throw invalid();
         String type=text(body,"actorType");
+        if(!body.has("actorId")) throw invalid();
+        validatePrivacy(body.get("before"),0);
+        validatePrivacy(body.get("after"),0);
         JsonNode actor=body.path("actorId");
         Long actorId=null;
         if(!actor.isNull() && !actor.isMissingNode()) {
@@ -42,6 +45,25 @@ public record AuditInput(String eventId, String service, Long actorId, String ac
             throw e;
         } catch(Exception e) {
             throw invalid();
+        }
+    }
+
+    private static final Set<String> SENSITIVE=Set.of("password","passwordhash","token","accesstoken",
+            "refreshtoken","authorization","privatekey","secret","phone","contactphone","email");
+
+    private static void validatePrivacy(JsonNode node,int depth) {
+        if(node==null) return;
+        if(depth>32) throw invalid();
+        if(node.isObject()) {
+            var fields=node.fields();
+            while(fields.hasNext()) {
+                var field=fields.next();
+                String name=field.getKey().toLowerCase(java.util.Locale.ROOT).replace("_","").replace("-","");
+                if(SENSITIVE.contains(name)) throw invalid();
+                validatePrivacy(field.getValue(),depth+1);
+            }
+        } else if(node.isArray()) {
+            for(JsonNode child:node) validatePrivacy(child,depth+1);
         }
     }
 
