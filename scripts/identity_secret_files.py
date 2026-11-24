@@ -81,7 +81,7 @@ def write_json(path, data):
     write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-TOKEN_NAMES = {"D_IDENTITY_AUDIT_TOKEN", "D_SPACE_AUDIT_TOKEN"}
+TOKEN_NAMES = {"D_IDENTITY_AUDIT_TOKEN", "D_SPACE_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN"}
 TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\Z")
 
 
@@ -100,14 +100,18 @@ def read_environment(path):
     return values
 
 
-def update_environment(path, name, token):
+def update_environment(path, names, token):
+    if isinstance(names, str):
+        names = (names,)
     with locked(path):
         path = path_checked(path, write=True)
         values = read_environment(path)
-        if name not in TOKEN_NAMES or token is not None and not TOKEN_FORMAT.fullmatch(token):
+        if not names or any(name not in TOKEN_NAMES for name in names) or token is not None and not TOKEN_FORMAT.fullmatch(token):
             raise Failure("INVALID_TOKEN_ENV")
         # An explicit empty value overrides an older value in the base environment file.
-        values[name] = token or ""
+        # All purposes for one service change under this lock and a single atomic replace.
+        for name in names:
+            values[name] = token or ""
         write_text(path, "".join(key + "=" + value + "\n" for key, value in sorted(values.items())))
 
 
