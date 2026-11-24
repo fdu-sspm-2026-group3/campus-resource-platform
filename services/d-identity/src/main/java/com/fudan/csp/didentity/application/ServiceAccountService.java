@@ -6,6 +6,9 @@ import com.fudan.csp.didentity.domain.IdentityException;
 import com.fudan.csp.didentity.infrastructure.ConfigRepository;
 import com.fudan.csp.didentity.infrastructure.IdentityUserRepository;
 import java.util.List;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Set;
 import java.util.TreeSet;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -17,18 +20,19 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ServiceAccountService {
     private static final Set<String> SERVICES=Set.of("m1-seat","m2-room","m3-ticket","d-space","d-notify");
-    private static final Set<String> GRANTS=Set.of("AUDIT_SUBMIT","IDENTITY_AUTHORIZE_ANY","SEAT_STATE_HISTORY_READ");
+    static final Set<String> GRANTS=Set.of("AUDIT_SUBMIT","IDENTITY_AUTHORIZE_ANY","SEAT_STATE_HISTORY_READ");
     private final JdbcTemplate jdbc;
     private final ConfigRepository receipts;
     private final ObjectMapper json;
     private final PasswordEncoder passwords;
     private final RbacAuthorization rbac;
     private final AuditAccess access;
+    private final Clock clock;
 
     public ServiceAccountService(JdbcTemplate jdbc,ConfigRepository receipts,ObjectMapper json,
-            PasswordEncoder passwords,RbacAuthorization rbac,AuditAccess access) {
+            PasswordEncoder passwords,RbacAuthorization rbac,AuditAccess access,Clock clock) {
         this.jdbc=jdbc; this.receipts=receipts; this.json=json; this.passwords=passwords;
-        this.rbac=rbac; this.access=access;
+        this.rbac=rbac; this.access=access; this.clock=clock;
     }
 
     @Transactional
@@ -60,6 +64,7 @@ public class ServiceAccountService {
             jdbc.update("INSERT INTO user_role(user_id,role_id) VALUES (?,?)",id,role);
             jdbc.update("INSERT INTO service_identity(user_id,service_code) VALUES (?,?)",id,service);
             JsonNode result=view(id);
+            record(caller,id,"CREATE",null,result);
             receipts.saveReceipt(scope,key,hash,result.toString());
             // JSONB normalizes field order; the first response must match its persisted replay.
             return receipts.parse(receipts.receipt(scope,key,hash).orElseThrow().responseJson());
@@ -83,11 +88,24 @@ public class ServiceAccountService {
         String scope="service-revoke:"+caller+":"+userId;
         String hash=IdentityUserRepository.fingerprint(Long.toString(userId));
         if(receipt(scope,key,hash)!=null) return;
+        boolean active=Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM service_identity "
+                +"WHERE user_id=? AND deleted_at IS NULL)",Boolean.class,userId));
+        if(!active) throw new IdentityException(404,"RESOURCE_NOT_FOUND","服务账号不存在或已撤销");
+        JsonNode before=view(userId);
         int changed=jdbc.update("UPDATE service_identity SET deleted_at=CURRENT_TIMESTAMP,"
                 +"updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND deleted_at IS NULL",userId);
         if(changed!=1) throw new IdentityException(404,"RESOURCE_NOT_FOUND","服务账号不存在或已撤销");
         jdbc.update("UPDATE app_user SET enabled=FALSE,updated_at=CURRENT_TIMESTAMP WHERE id=?",userId);
-        receipts.saveReceipt(scope,key,hash,json.createObjectNode().put("id",userId).put("revoked",true).toString());
+        JsonNode after=json.createObjectNode().put("id",userId).put("revoked",true);
+        record(caller,userId,"REVOKE",before,after);
+        receipts.saveReceipt(scope,key,hash,after.toString());
+    }
+
+    private void record(long actor,long id,String action,JsonNode before,JsonNode after) {
+        jdbc.update("INSERT INTO identity_change(actor_id,resource_kind,resource_id,action,"
+                +"before_value,after_value,created_at) VALUES (?,'service-accounts',?,?,CAST(? AS jsonb),CAST(? AS jsonb),?)",
+                actor,id,action,before==null?null:before.toString(),after.toString(),
+                OffsetDateTime.ofInstant(clock.instant(),ZoneOffset.UTC));
     }
 
     private JsonNode view(long id) {

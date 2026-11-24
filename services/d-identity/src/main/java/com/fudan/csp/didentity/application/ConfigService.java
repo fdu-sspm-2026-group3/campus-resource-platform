@@ -27,10 +27,12 @@ public class ConfigService {
 
     private final ConfigRepository repository;
     private final ObjectMapper json;
+    private final AuditAccess access;
 
-    public ConfigService(ConfigRepository repository, ObjectMapper json) {
+    public ConfigService(ConfigRepository repository, ObjectMapper json, AuditAccess access) {
         this.repository = repository;
         this.json = json;
+        this.access = access;
     }
 
     @Transactional(readOnly = true)
@@ -56,6 +58,7 @@ public class ConfigService {
      */
     @Transactional
     public ConfigEntry update(String key, JsonNode value, long operatorId, String scope, String idempotencyKey) {
+        access.require(operatorId, "SYSTEM_CONFIG_WRITE");
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
             throw IdentityException.invalidArgument("缺少或非法的 Idempotency-Key");
         }
@@ -66,6 +69,8 @@ public class ConfigService {
         // 新值指纹：同键同体返回首次结果，同键异体 409
         String fingerprint = fingerprint(key, value);
 
+        // Equal intent keys serialize before reading a receipt, including across service instances.
+        repository.lockReceipt(scope, idempotencyKey);
         var existing = repository.receipt(scope, idempotencyKey, fingerprint);
         if (existing.isPresent()) {
             if (!existing.get().sameRequest()) {

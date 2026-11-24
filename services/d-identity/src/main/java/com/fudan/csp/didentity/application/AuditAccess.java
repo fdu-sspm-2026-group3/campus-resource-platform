@@ -15,9 +15,13 @@ public class AuditAccess {
         this.rbac=rbac;
     }
 
-    public void require(long user, String permission) {
+    public void authenticated(long user) {
         var profile=users.findProfileById(user).orElseThrow(IdentityException::unauthenticated);
         if(!profile.enabled()) throw IdentityException.accountDisabled();
+    }
+
+    public void require(long user, String permission) {
+        authenticated(user);
         if(!rbac.hasPermission(user,permission)) throw forbidden();
     }
 
