@@ -179,6 +179,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
       GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
       GIT_COMMIT_BRANCH: ${GIT_COMMIT_BRANCH:-unknown}
+      D_IDENTITY_BASE_URL: ${D_IDENTITY_BASE_URL:-http://d-identity:8080/api/d/identity/v1}
+      D_IDENTITY_JWKS_URI: ${D_IDENTITY_JWKS_URI:-http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q UP"]
       interval: 10s
