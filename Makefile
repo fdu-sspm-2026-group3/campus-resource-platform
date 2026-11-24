@@ -270,3 +270,7 @@ test-compose-isolation: ## 只读验证三环境实际合成配置的profile及�
 	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_compose_isolation.py' -v
 
 check: test-compose-isolation
+
+.PHONY: test-production
+test-production: ## 验证生产来源及启动门禁（不会启动真实生产）
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_*.py' -v
