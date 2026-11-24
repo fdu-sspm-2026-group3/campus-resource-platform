@@ -23,6 +23,8 @@ x-audit-policy:
   decision: ADR-0009
   submitPermission: AUDIT_SUBMIT
   readPermission: AUDIT_READ
+  maxJsonDepth: 32
+  sensitiveFields: 密码、令牌、密钥及未裁剪的电话或邮箱字段不得出现在 before/after；非法上报返回 400
   registeredServices: [m1-seat, m2-room, m3-ticket, d-space, d-notify]
   durableReceipt: 持久事务提交后返回 202；不等同查询立即可见
   idempotency: eventId 全局唯一，幂等键按已认证主体隔离；同内容重放 202，不同内容 409
@@ -354,7 +356,7 @@ components:
         eventId: { type: string, minLength: 1 }
         service: { type: string, minLength: 1 }
         actorId: { type: [integer, 'null'], format: int64, minimum: 1, description: USER 必须为有效用户 ID；无用户的系统事件可为 null }
-        actorType: { type: string, minLength: 1, example: USER }
+        actorType: { type: string, enum: [USER, SYSTEM], example: USER }
         action: { type: string, minLength: 1 }
         resourceType: { type: string, minLength: 1 }
         resourceId: { type: string, minLength: 1 }
