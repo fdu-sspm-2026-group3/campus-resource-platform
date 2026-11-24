@@ -45,6 +45,189 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /admin/departments:
+    description: ADR-0011；需要当前 IDENTITY_MANAGE。分页有界；写入留存最小历史，失败无副作用。
+    get:
+      summary: 分页查询院系
+      x-requirements: [REQ-D-001, REQ-D-006]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+    AdminNotFound:
+      description: RESOURCE_NOT_FOUND：管理资源不存在或已删除
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    DirectoryEntryOk:
+      description: 当前记录；同键重放返回首次元数据
+      content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryEntry' } } }
+    DirectoryPageOk:
+      description: 按 id 升序的有效记录
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, total, page, size]
+            properties:
+              items: { type: array, items: { $ref: '#/components/schemas/DirectoryEntry' } }
+              total: { type: integer, minimum: 0 }
+              page: { type: integer, minimum: 0 }
+              size: { type: integer, minimum: 1, maximum: 100 }
+        '200': { $ref: '#/components/responses/DirectoryPageOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: 新建院系
+      x-requirements: [REQ-D-001, REQ-D-006]
+      description: code 唯一且不可变，软删除后不复用；新建为非内置记录。同键同体返回首次结果。
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryCreate' } } }
+      responses:
+        '201': { $ref: '#/components/responses/DirectoryEntryOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/departments/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } } ]
+    put:
+      summary: 修改院系名称与描述
+      x-requirements: [REQ-D-001, REQ-D-006]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryUpdate' } } }
+      responses:
+        '200': { $ref: '#/components/responses/DirectoryEntryOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AdminNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      summary: 软删除院系
+      x-requirements: [REQ-D-001, REQ-D-006]
+      description: 内置记录、被有效用户引用的院系及移除最后管理员返回 409；自定义角色/权限删除同时软删除其绑定。
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      responses:
+        '204': { description: 已软删除；同键重放仍为 204 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AdminNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/roles:
+    description: ADR-0011；需要当前 IDENTITY_MANAGE。分页有界；写入留存最小历史，失败无副作用。
+    get:
+      summary: 分页查询角色
+      x-requirements: [REQ-D-001, REQ-D-006]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/DirectoryPageOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: 新建角色
+      x-requirements: [REQ-D-001, REQ-D-006]
+      description: code 唯一且不可变，软删除后不复用；新建为非内置记录。同键同体返回首次结果。
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryCreate' } } }
+      responses:
+        '201': { $ref: '#/components/responses/DirectoryEntryOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/roles/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } } ]
+    put:
+      summary: 修改角色名称与描述
+      x-requirements: [REQ-D-001, REQ-D-006]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryUpdate' } } }
+      responses:
+        '200': { $ref: '#/components/responses/DirectoryEntryOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AdminNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      summary: 软删除角色
+      x-requirements: [REQ-D-001, REQ-D-006]
+      description: 内置记录、被有效用户引用的院系及移除最后管理员返回 409；自定义角色/权限删除同时软删除其绑定。
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      responses:
+        '204': { description: 已软删除；同键重放仍为 204 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AdminNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/permissions:
+    description: ADR-0011；需要当前 IDENTITY_MANAGE。分页有界；写入留存最小历史，失败无副作用。
+    get:
+      summary: 分页查询权限
+      x-requirements: [REQ-D-001, REQ-D-006]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200': { $ref: '#/components/responses/DirectoryPageOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: 新建权限
+      x-requirements: [REQ-D-001, REQ-D-006]
+      description: code 唯一且不可变，软删除后不复用；新建为非内置记录。同键同体返回首次结果。
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryCreate' } } }
+      responses:
+        '201': { $ref: '#/components/responses/DirectoryEntryOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/permissions/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } } ]
+    put:
+      summary: 修改权限名称与描述
+      x-requirements: [REQ-D-001, REQ-D-006]
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryUpdate' } } }
+      responses:
+        '200': { $ref: '#/components/responses/DirectoryEntryOk' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AdminNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      summary: 软删除权限
+      x-requirements: [REQ-D-001, REQ-D-006]
+      description: 内置记录、被有效用户引用的院系及移除最后管理员返回 409；自定义角色/权限删除同时软删除其绑定。
+      parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
+      responses:
+        '204': { description: 已软删除；同键重放仍为 204 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/AdminNotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /admin/service-accounts:
     description: ADR-0009；仅当前拥有 IDENTITY_MANAGE 的有效账号可维护。响应不含口令或口令哈希。
     get:
@@ -359,6 +542,30 @@ components:
     ServiceVersion: { description: 当前服务版本, schema: { type: string }, example: d-identity/0.1.0 }
     ETag: { description: 带双引号的配置版本, schema: { type: string, pattern: '^"[1-9][0-9]*"$' }, example: '"3"' }
   schemas:
+    DirectoryEntry:
+      type: object
+      required: [id, code, name, builtIn]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        code: { type: string }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        builtIn: { type: boolean }
+    DirectoryCreate:
+      type: object
+      additionalProperties: false
+      required: [code, name]
+      properties:
+        code: { type: string, pattern: '^[A-Z][A-Z0-9_-]{0,63}$' }
+        name: { type: string, minLength: 1, maxLength: 128 }
+        description: { type: [string, 'null'], maxLength: 512 }
+    DirectoryUpdate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 128 }
+        description: { type: [string, 'null'], maxLength: 512 }
     ServiceAccount:
       type: object
       required: [id, username, service, permissions]
