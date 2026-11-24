@@ -251,6 +251,30 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertIn("ENVIRONMENT_MISMATCH", result.stderr)
         self.assertEqual(before, len(self.state["requests"]))
 
+    def test_req_d_002_nested_make_apply_preserves_environment_runtime_override(self):
+        self.issue()
+        capture = self.folder / "docker.json"
+        binary = self.folder / "bin"
+        binary.mkdir(mode=0o700)
+        docker = binary / "docker"
+        docker.write_text("#!/usr/bin/env python3\nimport json,os,sys\nfrom pathlib import Path\n"
+                          "Path(os.environ['CAPTURE_DOCKER']).write_text(json.dumps(sys.argv[1:]))\n")
+        docker.chmod(0o700)
+        override = self.folder / "runtime.json"
+        override.write_text('{"services":{}}')
+        normal_env = self.folder / "base.env"
+        normal_env.write_text("POSTGRES_DB_SUFFIX=dev\n")
+        files = ("-f infra/compose/docker-compose.base.yml -f infra/compose/docker-compose.dev.yml"
+                 + " -f " + str(override))
+        environment = dict(self.environment, PATH=str(binary) + os.pathsep + os.environ["PATH"],
+                           CAPTURE_DOCKER=str(capture), COMPOSE_FILES=files, ENV_FILE=str(normal_env))
+        result = subprocess.run(["make", "identity-service-renew", "ENV=dev", "IDENTITY_APPLY=1"],
+                                cwd=ROOT, env=environment, capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, result.returncode)
+        args = json.loads(capture.read_text())
+        self.assertIn(str(override), args)
+        self.assertIn(str(normal_env), args)
+
     def test_req_d_002_remote_plain_http_is_rejected_without_transmitting_credentials(self):
         result = self.run_client("issue", IDENTITY_BASE_URL="http://example.com/api/d/identity/v1")
         self.assertNotEqual(0, result.returncode)

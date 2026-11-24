@@ -72,6 +72,20 @@ class IdentityApplyTest(unittest.TestCase):
         self.assertIn("UNSAFE_SECRET_FILE", result.stderr)
         self.assertFalse(self.capture.exists())
 
+    def test_req_d_004_environment_prefix_preserves_runtime_and_variable_files(self):
+        override = self.folder / "runtime.json"
+        override.write_text('{"services":{}}')
+        files = ("-f infra/compose/docker-compose.base.yml -f infra/compose/docker-compose.dev.yml"
+                 + " -f " + str(override))
+        environment = dict(self.environment, COMPOSE_FILES=files, ENV_FILE=str(self.normal_env))
+        result = subprocess.run(["make", "identity-apply-token", "ENV=dev", "IDENTITY_SERVICE=m1-seat",
+                                 "IDENTITY_TOKEN_ENV_FILE=" + str(self.token_file)], cwd=ROOT,
+                                env=environment, capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, result.returncode)
+        args = json.loads(self.capture.read_text())["args"]
+        self.assertIn(str(override), args)
+        self.assertIn(str(self.normal_env), args)
+
     def test_req_d_004_apply_preserves_explicit_jar_overlay(self):
         override = self.folder / "runtime.json"
         override.write_text('{"services":{}}')
