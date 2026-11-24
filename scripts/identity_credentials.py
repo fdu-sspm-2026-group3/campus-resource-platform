@@ -30,9 +30,12 @@ class Client:
         raw_env = os.getenv("IDENTITY_TOKEN_ENV_FILE")
         self.env_file = path_checked(raw_env or self.file.with_suffix(".token.env"), write=True)
         outputs = {self.file, self.token_file, self.env_file}
-        admin_path = os.getenv("IDENTITY_ADMIN_FILE")
-        if len(outputs) != 3 or admin_path and path_checked(admin_path) in outputs:
+        if len(outputs) != 3:
             raise Failure("SECRET_PATH_COLLISION")
+        for name in ("IDENTITY_ADMIN_FILE", "IDENTITY_SOURCE_FILE"):
+            source = os.getenv(name)
+            if source and path_checked(source) in outputs:
+                raise Failure("SECRET_PATH_COLLISION")
 
     def credentials(self):
         data = read_json(self.file)
@@ -97,11 +100,27 @@ class Client:
         write_json(self.file, data)
         print("ISSUED service=" + data["service"] + " id=" + str(data["id"]))
 
-    def renew(self):
-        data = self.credentials()
-        if data.get("stage") != "active":
-            raise Failure("NOT_ACTIVE")
+    def import_credentials(self):
+        if self.file.exists():
+            raise Failure("CREDENTIALS_ALREADY_EXIST")
+        source = read_json(os.getenv("IDENTITY_SOURCE_FILE"))
+        if source.get("environment", self.environment) != self.environment:
+            raise Failure("ENVIRONMENT_MISMATCH")
+        data = {key: source.get(key) for key in ("id", "username", "password", "service")}
+        if (data["service"] not in SERVICES or not isinstance(data["id"], int)
+                or isinstance(data["id"], bool) or data["id"] < 1
+                or not isinstance(data["username"], str) or not isinstance(data["password"], str)):
+            raise Failure("INVALID_SECRET_FILE")
         response = self.login(data["username"], data["password"])
+        self.validate_token(response, data)
+        permissions = response["user"].get("permissions", [])
+        if not isinstance(permissions, list) or any(p not in GRANTS for p in permissions):
+            raise Failure("INVALID_RESPONSE")
+        data.update(stage="active", environment=self.environment, permissions=sorted(permissions))
+        write_json(self.file, data)
+        print("IMPORTED service=" + data["service"] + " id=" + str(data["id"]))
+
+    def validate_token(self, response, data):
         token = response["accessToken"]
         try:
             encoded = token.split(".")[1]
@@ -119,6 +138,15 @@ class Client:
             raise Failure("INVALID_RESPONSE") from None
         result = {"accessToken": token, "expiresAt": expiry, "environment": self.environment,
                   "id": data["id"], "service": data["service"]}
+        return result, ttl
+
+    def renew(self):
+        data = self.credentials()
+        if data.get("stage") != "active":
+            raise Failure("NOT_ACTIVE")
+        response = self.login(data["username"], data["password"])
+        result, ttl = self.validate_token(response, data)
+        token = result["accessToken"]
         # Validate any existing environment before publishing either output.
         name = ENV_NAMES.get(data["service"])
         if name:
@@ -161,8 +189,8 @@ class Client:
 
     def once(self, operation):
         with locked(self.file):
-            if operation == "issue":
-                self.issue()
+            if operation in ("issue", "import"):
+                self.issue() if operation == "issue" else self.import_credentials()
                 return None
             if operation == "revoke":
                 self.revoke()
@@ -198,8 +226,8 @@ class Client:
 
 def main():
     try:
-        if len(sys.argv) != 2 or sys.argv[1] not in ("issue", "renew", "revoke", "watch"):
-            raise Failure("USAGE: issue|renew|revoke|watch")
+        if len(sys.argv) != 2 or sys.argv[1] not in ("issue", "import", "renew", "revoke", "watch"):
+            raise Failure("USAGE: issue|import|renew|revoke|watch")
         client = Client()
         if sys.argv[1] == "watch":
             client.watch()

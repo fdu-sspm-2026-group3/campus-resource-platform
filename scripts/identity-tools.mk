@@ -41,3 +41,8 @@ export IDENTITY_PROD_APPROVED = $(APPROVED)
 .PHONY: identity-apply-token
 identity-apply-token: ## 用受限令牌覆盖文件重建单个既有消费容器并等待健康
 	@$(PYTHON) -B scripts/identity_apply_token.py
+
+export IDENTITY_SOURCE_FILE
+.PHONY: identity-service-import
+identity-service-import: ## 校验并导入管理页下载的受限服务凭据
+	@$(PYTHON) -B scripts/identity_credentials.py import
