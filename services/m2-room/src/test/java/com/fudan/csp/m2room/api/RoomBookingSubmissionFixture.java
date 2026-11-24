@@ -78,6 +78,7 @@ abstract class RoomBookingSubmissionFixture {
     static volatile int configStatus = 200;
     static volatile long configVersion = 3;
     static volatile CountDownLatch configGate;
+    static volatile AvailabilityReply availabilityReply;
     static ExecutorService upstreamWorkers;
 
     @Container
@@ -104,6 +105,8 @@ abstract class RoomBookingSubmissionFixture {
         registry.add("csp.space.base-url", () -> base + "/api/d/space/v1");
         registry.add("csp.seat.base-url", () -> base + "/api/m1/v1");
         registry.add("csp.seat.service-token", () -> SERVICE_TOKEN);
+        registry.add("csp.seat.connect-timeout-ms", () -> 1000);
+        registry.add("csp.seat.read-timeout-ms", () -> 100);
     }
 
     @BeforeAll
@@ -117,6 +120,8 @@ abstract class RoomBookingSubmissionFixture {
         configStatus = 200;
         configVersion = 3;
         configGate = null;
+        availabilityReply = new AvailabilityReply(200, Map.of("roomId", ROOM, "bookable", true,
+                "conflicts", List.of(), "totalSeats", 30, "occupiedSeats", 0), null);
         // 仅清理当前 Testcontainers 数据，避免不同场景共享业务状态。
         jdbc.execute("TRUNCATE booking_submission_receipt, approval_record, approval_node, room_booking, "
                 + "approval_flow_node, approval_flow_version RESTART IDENTITY CASCADE");
@@ -202,7 +207,17 @@ abstract class RoomBookingSubmissionFixture {
             body = Map.of("roomId", ROOM, "name", "测试教室", "location", "测试楼", "departmentId", 12,
                     "capacity", 30, "active", true, "floor", 2, "visibility", "CAMPUS");
         } else if (path.equals(AVAILABILITY_PATH)) {
-            body = Map.of("roomId", ROOM, "bookable", true, "conflicts", List.of(), "totalSeats", 30, "occupiedSeats", 0);
+            // 每个请求冻结响应，避免超时后的迟到处理读取下一个测试场景。
+            AvailabilityReply reply = availabilityReply;
+            if (reply.gate() != null) {
+                try { reply.gate().await(10, TimeUnit.SECONDS); }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(interrupted);
+                }
+            }
+            status = reply.status();
+            body = reply.body();
         } else {
             status = 404;
             body = Map.of("code", "RESOURCE_NOT_FOUND", "message", "未登记的测试接口", "traceId", TRACE, "details", Map.of());
@@ -259,6 +274,8 @@ abstract class RoomBookingSubmissionFixture {
     private static String encoded(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
+
+    record AvailabilityReply(int status, Object body, CountDownLatch gate) { }
 
     // 失败输出只记录凭证匹配结果，避免泄露 JWT。
     record Call(String path, String method, Map<String, String> query, JsonNode body,
