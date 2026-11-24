@@ -70,6 +70,9 @@ jobs:
           npm run type-check
           npm run build
 
+      - name: 身份网页行为回归
+        run: make test-web-identity
+
       - name: 构建 + 单元测试 + 集成测试
         run: mvn -B -ntp verify
 

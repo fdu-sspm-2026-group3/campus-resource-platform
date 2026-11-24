@@ -153,6 +153,25 @@ class IdentityDirectoryHttpTest {
         mvc.perform(get(BASE+"roles").header("Authorization",token)).andExpect(status().isOk());
     }
 
+    @Test
+    void req_d_001_serviceRoleMetadataUsesRealOwnershipInsteadOfNames() throws Exception {
+        String token=admin();
+        String payload=json.writeValueAsString(Map.of("username","svc.metadata.test","password","Metadata-Test#2026",
+                "service","m2-room","permissions",java.util.List.of("AUDIT_SUBMIT")));
+        JsonNode account=json.readTree(mvc.perform(post("/api/d/identity/v1/admin/service-accounts")
+                .header("Authorization",token).header("Idempotency-Key","metadata-service")
+                .contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        long actual=jdbc.queryForObject("SELECT role_id FROM user_role WHERE user_id=? AND deleted_at IS NULL",
+                Long.class,account.path("id").asLong());
+        assertThat(account.path("roleId").asLong()).isEqualTo(actual);
+        long ordinary=json.readTree(create("roles",token,"metadata-ordinary",body("SVC_ACCOUNT_PRETEND","服务：m2-room"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+        mvc.perform(get(BASE+"roles").header("Authorization",token).param("size","100")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == "+actual+")].serviceOwned").value(true))
+                .andExpect(jsonPath("$.items[?(@.id == "+ordinary+")].serviceOwned").value(false));
+    }
+
     private String table(String kind) { return switch(kind) {
         case "departments" -> "department"; case "roles" -> "rbac_role"; default -> "rbac_permission"; }; }
     private String body(String code,String name) throws Exception { return json.writeValueAsString(Map.of("code",code,"name",name)); }

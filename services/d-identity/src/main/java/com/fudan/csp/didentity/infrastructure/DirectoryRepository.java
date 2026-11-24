@@ -31,6 +31,10 @@ public class DirectoryRepository {
                     var row=json.createObjectNode().put("id",rs.getLong("id")).put("code",rs.getString("code"))
                             .put("name",rs.getString("name")).put("builtIn",rs.getBoolean("builtin"));
                     row.put("description",rs.getString("description"));
+                    boolean serviceOwned=kind.equals("roles") && Boolean.TRUE.equals(jdbc.queryForObject(
+                            "SELECT EXISTS(SELECT 1 FROM user_role ur JOIN service_identity s ON s.user_id=ur.user_id "
+                            +"WHERE ur.role_id=?)",Boolean.class,id));
+                    row.put("serviceOwned",serviceOwned);
                     return (JsonNode)row;
                 },id).stream().findFirst().orElseThrow(AdminMutation::missing);
     }
