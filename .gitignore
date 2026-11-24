@@ -82,3 +82,6 @@ tmp/
 
 # 临时打包文件
 *.zip
+
+# Python operator bytecode is generated, never release source.
+__pycache__/
