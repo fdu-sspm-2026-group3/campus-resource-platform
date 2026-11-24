@@ -29,7 +29,9 @@ class Client:
         self.token_file = path_checked(os.getenv("IDENTITY_TOKEN_FILE") or self.file.with_suffix(".token.json"), write=True)
         raw_env = os.getenv("IDENTITY_TOKEN_ENV_FILE")
         self.env_file = path_checked(raw_env or self.file.with_suffix(".token.env"), write=True)
-        if len({self.file, self.token_file, self.env_file}) != 3:
+        outputs = {self.file, self.token_file, self.env_file}
+        admin_path = os.getenv("IDENTITY_ADMIN_FILE")
+        if len(outputs) != 3 or admin_path and path_checked(admin_path) in outputs:
             raise Failure("SECRET_PATH_COLLISION")
 
     def credentials(self):

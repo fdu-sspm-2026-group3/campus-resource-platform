@@ -85,24 +85,29 @@ TOKEN_NAMES = {"D_IDENTITY_AUDIT_TOKEN", "D_SPACE_AUDIT_TOKEN"}
 TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\Z")
 
 
+def read_environment(path):
+    path = path_checked(path)
+    values = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if not line:
+                continue
+            key, separator, value = line.partition("=")
+            if (not separator or key not in TOKEN_NAMES
+                    or value and not TOKEN_FORMAT.fullmatch(value)):
+                raise Failure("INVALID_TOKEN_ENV")
+            values[key] = value
+    return values
+
+
 def update_environment(path, name, token):
     with locked(path):
         path = path_checked(path, write=True)
-        values = {}
-        if path.exists():
-            for line in path.read_text().splitlines():
-                if not line:
-                    continue
-                key, separator, value = line.partition("=")
-                if not separator or key not in TOKEN_NAMES or not TOKEN_FORMAT.fullmatch(value):
-                    raise Failure("INVALID_TOKEN_ENV")
-                values[key] = value
-        if token is None:
-            values.pop(name, None)
-        else:
-            if name not in TOKEN_NAMES or not TOKEN_FORMAT.fullmatch(token):
-                raise Failure("INVALID_TOKEN_ENV")
-            values[name] = token
+        values = read_environment(path)
+        if name not in TOKEN_NAMES or token is not None and not TOKEN_FORMAT.fullmatch(token):
+            raise Failure("INVALID_TOKEN_ENV")
+        # An explicit empty value overrides an older value in the base environment file.
+        values[name] = token or ""
         write_text(path, "".join(key + "=" + value + "\n" for key, value in sorted(values.items())))
 
 
