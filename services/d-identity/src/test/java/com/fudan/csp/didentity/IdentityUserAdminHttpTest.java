@@ -257,7 +257,9 @@ class IdentityUserAdminHttpTest {
         var req=org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
                 org.springframework.http.HttpMethod.valueOf(method),ROOT+path).header("Idempotency-Key",key);
         if(token!=null) req.header("Authorization",token);
-        if(body!=null) req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        // The application's non-null response default must not remove required null fields from test requests.
+        if(body!=null) req.contentType(MediaType.APPLICATION_JSON).content(json.copy()
+                .setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS).writeValueAsString(body));
         return mvc.perform(req);
     }
 }
