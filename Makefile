@@ -14,8 +14,8 @@ SHELL := /bin/bash
 ENV          ?= dev
 PROJECT      := csp-$(ENV)
 COMPOSE_DIR  := infra/compose
-COMPOSE_FILES := -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml
-ENV_FILE     := $(COMPOSE_DIR)/.env.$(ENV)
+COMPOSE_FILES ?= -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml
+ENV_FILE     ?= $(COMPOSE_DIR)/.env.$(ENV)
 COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES)
 
 include scripts/identity-tools.mk
@@ -47,7 +47,7 @@ C_DIM   := \033[2m
 # ==============================================================================
 help: ## 显示所有可用目标
 	@printf "$(C_BOLD)校园资源服务平台 —— make 目标$(C_RESET)\n\n"
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 	  | sort \
 	  | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 	@printf "\n$(C_DIM)环境变量：ENV=dev|test|prod（默认 dev）　SVC=<服务名>　STRICT=1（警告也当失败）$(C_RESET)\n"

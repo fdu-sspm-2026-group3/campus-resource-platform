@@ -1,0 +1,100 @@
+"""Only the Docker executable is replaced; actual Make and apply guards execute."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class IdentityApplyTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.folder = Path(self.directory.name)
+        self.token_file = self.folder / "tokens.env"
+        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\n")
+        self.token_file.chmod(0o600)
+        self.normal_env = self.folder / "normal.env"
+        self.normal_env.write_text("POSTGRES_DB_SUFFIX=dev\n")
+        self.capture = self.folder / "docker-call.json"
+        binary = self.folder / "bin"
+        binary.mkdir(mode=0o700)
+        stub = binary / "docker"
+        stub.write_text("#!/usr/bin/env python3\nimport json,os,sys\nfrom pathlib import Path\n"
+                        "Path(os.environ['CAPTURE_DOCKER']).write_text(json.dumps({'args':sys.argv[1:],"
+                        "'leaked':any(k in os.environ for k in ['D_SPACE_AUDIT_TOKEN','D_IDENTITY_AUDIT_TOKEN'])}))\n")
+        stub.chmod(0o700)
+        self.environment = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
+                                CAPTURE_DOCKER=str(self.capture), D_IDENTITY_AUDIT_TOKEN="old.shell.token")
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def run_apply(self, environment="dev", service="m1-seat", extra=None):
+        command = ["make", "identity-apply-token", "ENV=" + environment, "IDENTITY_SERVICE=" + service,
+                   "ENV_FILE=" + str(self.normal_env), "IDENTITY_TOKEN_ENV_FILE=" + str(self.token_file),
+                   "APPROVED="]
+        command.extend(extra or [])
+        return subprocess.run(command, cwd=ROOT, env=self.environment, capture_output=True, text=True, timeout=10)
+
+    def test_req_d_004_apply_recreates_only_selected_consumer_with_file_credentials(self):
+        result = self.run_apply()
+        self.assertEqual(0, result.returncode)
+        data = json.loads(self.capture.read_text())
+        args = data["args"]
+        self.assertEqual(["-d", "--no-build", "--no-deps", "--force-recreate", "m1-seat"], args[-5:])
+        self.assertIn("--wait", args)
+        self.assertIn("--wait-timeout", args)
+        self.assertIn(str(self.token_file), args)
+        self.assertIn("csp-dev", args)
+        self.assertNotIn("a.b.c", args)
+        self.assertNotIn("old.shell.token", args)
+        self.assertFalse(data["leaked"])
+
+    def test_req_d_004_apply_rejects_unwired_service_without_docker_call(self):
+        result = self.run_apply(service="m2-room")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("UNWIRED_CONSUMER", result.stderr)
+        self.assertFalse(self.capture.exists())
+
+    def test_req_d_004_apply_keeps_existing_production_approval_boundary(self):
+        result = self.run_apply(environment="prod")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("PRODUCTION_APPROVAL_REQUIRED", result.stderr)
+        self.assertFalse(self.capture.exists())
+
+    def test_req_d_004_apply_rejects_world_readable_token_file_before_docker(self):
+        self.token_file.chmod(0o644)
+        result = self.run_apply()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("UNSAFE_SECRET_FILE", result.stderr)
+        self.assertFalse(self.capture.exists())
+
+    def test_req_d_004_environment_prefix_preserves_runtime_and_variable_files(self):
+        override = self.folder / "runtime.json"
+        override.write_text('{"services":{}}')
+        files = ("-f infra/compose/docker-compose.base.yml -f infra/compose/docker-compose.dev.yml"
+                 + " -f " + str(override))
+        environment = dict(self.environment, COMPOSE_FILES=files, ENV_FILE=str(self.normal_env))
+        result = subprocess.run(["make", "identity-apply-token", "ENV=dev", "IDENTITY_SERVICE=m1-seat",
+                                 "IDENTITY_TOKEN_ENV_FILE=" + str(self.token_file)], cwd=ROOT,
+                                env=environment, capture_output=True, text=True, timeout=10)
+        self.assertEqual(0, result.returncode)
+        args = json.loads(self.capture.read_text())["args"]
+        self.assertIn(str(override), args)
+        self.assertIn(str(self.normal_env), args)
+
+    def test_req_d_004_apply_preserves_explicit_jar_overlay(self):
+        override = self.folder / "runtime.json"
+        override.write_text('{"services":{}}')
+        files = ("-f infra/compose/docker-compose.base.yml -f infra/compose/docker-compose.dev.yml"
+                 + " -f " + str(override))
+        result = self.run_apply(extra=["COMPOSE_FILES=" + files])
+        self.assertEqual(0, result.returncode)
+        self.assertIn(str(override), json.loads(self.capture.read_text())["args"])
+
+
+if __name__ == "__main__":
+    unittest.main()
