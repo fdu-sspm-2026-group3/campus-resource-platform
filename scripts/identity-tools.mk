@@ -46,3 +46,11 @@ export IDENTITY_SOURCE_FILE
 .PHONY: identity-service-import
 identity-service-import: ## 校验并导入管理页下载的受限服务凭据
 	@$(PYTHON) -B scripts/identity_credentials.py import
+
+export IDENTITY_RECEIPT_KEY_FILE
+.PHONY: identity-receipt-key-init identity-receipt-key-inspect
+identity-receipt-key-init: ## 离线预置独立回执秘密，已有文件不覆盖
+	@bash scripts/identity-receipt-key.sh init
+
+identity-receipt-key-inspect: ## 离线校验回执秘密并仅输出公开指纹
+	@bash scripts/identity-receipt-key.sh inspect
