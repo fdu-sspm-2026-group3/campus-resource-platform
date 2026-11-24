@@ -13,6 +13,7 @@ const { busy, error, note } = action
 const serviceGrants = new Set(['AUDIT_SUBMIT', 'IDENTITY_AUTHORIZE_ANY', 'SEAT_STATE_HISTORY_READ'])
 const choices = computed(() => permissions.value.filter(p => !selected.value?.serviceOwned || serviceGrants.has(p.code)))
 async function select(row: DirectoryEntry) {
+  if (busy.value) return
   selected.value = row; loading.value = true; loadError.value = ''; action.open()
   try {
     const [catalog, bound] = await Promise.all([directories('permissions'), http.get<{ permissionIds: number[] }>(ROOT + '/admin/roles/' + row.id + '/permissions')])
@@ -29,8 +30,8 @@ async function save() {
 </script>
 <template>
   <section>
-    <div class="identity-toolbar"><button :class="{ active: mode === 'roles' }" @click="mode = 'roles'; selected = null">角色</button><button :class="{ active: mode === 'permissions' }" @click="mode = 'permissions'; selected = null">权限</button></div>
-    <DirectoryPanel :key="mode" :kind="mode" @select="select" @changed="emit('changed')" />
+    <div class="identity-toolbar"><button :disabled="busy" :class="{ active: mode === 'roles' }" @click="mode = 'roles'; selected = null">角色</button><button :disabled="busy" :class="{ active: mode === 'permissions' }" @click="mode = 'permissions'; selected = null">权限</button></div>
+    <DirectoryPanel :locked="busy" :key="mode" :kind="mode" @select="select" @changed="emit('changed')" />
     <form v-if="selected" class="form" @submit.prevent="save">
       <h3>{{ selected.name }} · 分配权限</h3>
       <p v-if="selected.serviceOwned" class="muted">服务专用角色仅可选择服务调用权限。</p>
