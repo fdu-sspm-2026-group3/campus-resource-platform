@@ -8,6 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fudan.csp.didentity.application.AuditDelivery;
+import com.fudan.csp.didentity.infrastructure.AuditProjection;
+import org.springframework.transaction.PlatformTransactionManager;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.concurrent.Future;
 import java.time.Clock;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +46,7 @@ class IdentityAuditHttpTest {
     @Autowired ObjectMapper json;
     @Autowired JwtEncoder encoder;
     @Autowired Clock clock;
+    @Autowired PlatformTransactionManager transactions;
     @Autowired ObjectProvider<AuditDelivery> delivery;
     private long sender,admin;
 
@@ -144,6 +151,77 @@ class IdentityAuditHttpTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String token=json.readTree(response).path("accessToken").asText();
         submit(token,event("event-login","m1-seat"),"key-login","m1-seat").andExpect(status().isAccepted());
+    }
+
+    @Test
+    void req_d_004_concurrentReplaysCommitOneEventAndOneReceipt() throws Exception {
+        String token=token(sender,"m1-seat"),body=event("event-concurrent","m1-seat");
+        var pool=Executors.newFixedThreadPool(4);
+        try {
+            var results=new ArrayList<Future<Integer>>();
+            for(int i=0;i<4;i++) results.add(pool.submit(()->submit(token,body,"same-key","m1-seat")
+                    .andReturn().getResponse().getStatus()));
+            for(var result:results) assertThat(result.get(15,TimeUnit.SECONDS)).isEqualTo(202);
+        } finally { pool.shutdownNow(); }
+        assertThat(count("audit_inbox")).isEqualTo(1);
+        assertThat(count("audit_request_receipt")).isEqualTo(1);
+        assertThat(new AuditProjection(jdbc,transactions,clock).drain()).isEqualTo(1);
+        assertThat(count("audit_event")).isEqualTo(1);
+    }
+
+    @Test
+    void req_d_004_projectionFailureSurvivesAndANewWorkerRecoversTheAcceptedEvent() throws Exception {
+        submit(token(sender,"m1-seat"),event("event-retry","m1-seat"),"key-retry","m1-seat")
+                .andExpect(status().isAccepted());
+        jdbc.execute("ALTER TABLE audit_event ADD CONSTRAINT audit_test_failure CHECK (event_id <> 'event-retry')");
+        try {
+            assertThat(delivery.getObject().drain()).isZero();
+            assertThat(count("audit_event")).isZero();
+            assertThat(jdbc.queryForObject("SELECT attempts FROM audit_inbox WHERE event_id='event-retry'",
+                    Integer.class)).isEqualTo(1);
+        } finally { jdbc.execute("ALTER TABLE audit_event DROP CONSTRAINT audit_test_failure"); }
+        jdbc.update("UPDATE audit_inbox SET next_attempt_at=CURRENT_TIMESTAMP WHERE event_id='event-retry'");
+        var recovered=new AuditProjection(jdbc,transactions,clock);
+        assertThat(recovered.drain()).isEqualTo(1);
+        assertThat(new AuditProjection(jdbc,transactions,clock).drain()).isZero();
+        assertThat(count("audit_event")).isEqualTo(1);
+    }
+
+    @Test
+    void req_d_004_queryUsesIntersectionHalfOpenTimeAndStablePagination() throws Exception {
+        String senderToken=token(sender,"m1-seat"),reader=token(admin,null);
+        for(String id:new String[]{"a","b","c"}) {
+            String body=event("event-"+id,"m1-seat");
+            if(id.equals("c")) body=body.replace("10:00:00","11:00:00");
+            submit(senderToken,body,"key-"+id,"m1-seat").andExpect(status().isAccepted());
+        }
+        assertThat(delivery.getObject().drain()).isEqualTo(3);
+        for(int page=0;page<2;page++) {
+            mvc.perform(get(BASE+"/audit-events").header("Authorization","Bearer "+reader)
+                    .param("from","2026-11-25T10:00:00+08:00").param("to","2026-11-25T11:00:00+08:00")
+                    .param("service","m1-seat").param("actorId","1024")
+                    .param("resourceType","ROOM").param("resourceId","2").param("size","1")
+                    .param("page",Integer.toString(page)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+                    .andExpect(jsonPath("$.items[0].eventId").value("event-"+(page==0?"a":"b")));
+        }
+        mvc.perform(get(BASE+"/audit-events").header("Authorization","Bearer "+reader)
+                .param("resourceId","different")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0));
+        mvc.perform(get(BASE+"/audit-events").header("Authorization","Bearer "+reader)
+                .param("size","101")).andExpect(status().isBadRequest());
+        mvc.perform(get(BASE+"/audit-events").header("Authorization","Bearer "+reader)
+                .param("from","2026-11-25T10:00:00+08:00").param("to","2026-11-25T10:00:00+08:00"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void req_d_004_serviceBindingRevocationPreventsAnOldTokenFromReporting() throws Exception {
+        String token=token(sender,"m1-seat");
+        jdbc.update("UPDATE service_identity SET deleted_at=CURRENT_TIMESTAMP WHERE user_id=?",sender);
+        submit(token,event("event-revoked","m1-seat"),"key-revoked","m1-seat")
+                .andExpect(status().isForbidden());
+        assertThat(count("audit_inbox")).isZero();
     }
 
     private long count(String table) { return jdbc.queryForObject("SELECT count(*) FROM "+table,Long.class); }
