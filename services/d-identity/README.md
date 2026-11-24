@@ -272,3 +272,29 @@ DefaultConfigSeedTest先两项因缺键失败，新增种子后验证默认类�
 这是配置默认值，不表示生产部署已获批准或定时部署已经接入。
 
 内置权限目录及六角色默认矩阵见 docs/25-P4权限目录v1.md。
+
+## 完整服务口令与离线密钥命令（ADR-0012）
+
+服务发行仍接受12～128个Unicode字符。超过72个UTF-8字节时，
+采用有域标识的SHA-256摘要再BCrypt，并保存版本标识，完整尾部参与校验；
+短BCrypt和现有短演示口令保持兼容。普通用户入口原有72字节限制保持。
+旧未标识BCrypt遇到长输入拒绝，无法从旧哈希推断原始尾部；
+旧长口令服务身份须管理员撤销后用新用户名重发，不宣称无感兼容。
+
+ServicePasswordHttpTest七项真实PG/HTTP中，修复前六项失败：
+长口令不同尾部错误登录成功、72字节口令可追加后缀、6个emoji误当12字符、
+合法80字符多字节口令被拒。修复后全绿，既有身份完整回归161项通过。
+
+先make build-java构建；随后在WSL/Linux按环境选择仓库外独立秘密目录：
+`IDENTITY_KEY_FILE="$HOME/.csp/identity-test/signing.jwk" make identity-key-init`
+以及同路径的make identity-key-inspect。不同环境使用不同目录/文件。
+命令离线运行，不启动Spring或数据库，只输出KEY_READY和公开kid。
+init保留已有有效文件；损坏/不安全文件返回INVALID_KEY_FILE，不覆盖或输出内容。
+inspect不创建缺失文件。依SigningKeyFile执行0700目录/0600或0400文件、
+无符号链接和RSA配对校验。不得将目录指向Git或与服务口令混放。
+
+部署时将专用密钥目录只读挂到容器的专用0700父目录，并设置
+D_IDENTITY_JWT_KEY_FILE为容器内路径。当前镜像csp用户须有读取权限；
+test/prod不自动补缺失秘密，不直接复用dev卷。发布/挂载按各环境配置另行验收。
+显式换钥遵循ADR-0010，会撤销旧签名；没有自动双公钥重叠窗口。
+服务到期重新登录、秘密文件更新和消费者自动续期流程仍在后续交付。
