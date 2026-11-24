@@ -24,7 +24,7 @@ class ComposeIsolationTest(unittest.TestCase):
                 template = template.replace("POSTGRES_DB_SUFFIX=dev", "POSTGRES_DB_SUFFIX=" + environment)
                 fixture = Path(directory) / (environment + ".env")
                 fixture.write_text(template)
-                child_env = dict(os.environ, POSTGRES_DB_SUFFIX=environment, SPRING_PROFILES_ACTIVE="dev")
+                child_env = dict(os.environ, POSTGRES_DB_SUFFIX=environment, SPRING_PROFILES_ACTIVE="dev", IMAGE_TAG="v1.2.3")
                 command = [
                     "docker", "compose", "--env-file", str(fixture), "-p", "csp-" + environment,
                     "-f", str(ROOT / "infra/compose/docker-compose.base.yml"),
@@ -36,6 +36,14 @@ class ComposeIsolationTest(unittest.TestCase):
                     # Raw Compose config and its diagnostics may contain environment values.
                     raise RuntimeError("Compose configuration failed for " + environment)
                 cls.configs[environment] = json.loads(result.stdout)
+
+    def test_req_p_032_production_has_explicit_tag_images_and_no_inherited_application_build(self):
+        production = self.configs["prod"]["services"]
+        for service in (*SERVICES, "web"):
+            with self.subTest(service=service):
+                self.assertNotIn("build", production[service])
+                self.assertEqual("ghcr.io/fdu-sspm-2026-group3/campus-resource-platform/"
+                                 + service + ":v1.2.3", production[service].get("image"))
 
     def test_req_p_032_profiles_match_selected_environment_even_with_legacy_dev_template(self):
         for environment, config in self.configs.items():
