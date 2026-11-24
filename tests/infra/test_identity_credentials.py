@@ -172,6 +172,15 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertNotEqual(0, self.run_client("renew", IDENTITY_ENV="test").returncode)
         self.assertEqual(before, len(self.state["requests"]))
 
+    def test_req_d_002_admin_input_cannot_be_reused_as_a_token_output(self):
+        self.issue()
+        before = self.admin.read_bytes()
+        count = len(self.state["requests"])
+        result = self.run_client("renew", IDENTITY_TOKEN_FILE=str(self.admin))
+        self.assertNotEqual(0, result.returncode)
+        self.assertTrue(before == self.admin.read_bytes())
+        self.assertEqual(count, len(self.state["requests"]))
+
     def test_req_d_002_remote_plain_http_is_rejected_without_transmitting_credentials(self):
         result = self.run_client("issue", IDENTITY_BASE_URL="http://example.com/api/d/identity/v1")
         self.assertNotEqual(0, result.returncode)
@@ -197,7 +206,7 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertEqual("revoked", data["stage"])
         self.assertNotIn("password", data)
         self.assertNotIn("accessToken", json.loads(self.tokens.read_text()))
-        self.assertFalse("D_IDENTITY_AUDIT_TOKEN=" in self.env_file.read_text())
+        self.assertEqual("D_IDENTITY_AUDIT_TOKEN=\n", self.env_file.read_text())
         self.assertEqual(1, len(set(self.state["revokes"])))
         self.assertNotEqual(0, self.run_client("renew").returncode)
 
