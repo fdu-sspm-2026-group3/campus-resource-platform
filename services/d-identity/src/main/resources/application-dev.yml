@@ -17,3 +17,10 @@ logging:
   level:
     root: INFO
     com.fudan.csp: DEBUG
+
+
+d-identity:
+  jwt:
+    key-file: ${D_IDENTITY_JWT_KEY_FILE:${user.home}/.csp/identity/signing.jwk}
+    key-create-enabled: ${D_IDENTITY_JWT_KEY_CREATE_ENABLED:true}
+    ephemeral-enabled: false
