@@ -16,6 +16,11 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   d-identity:
+    environment:
+      D_IDENTITY_JWT_KEY_FILE: /home/csp/.csp/identity/signing.jwk
+      D_IDENTITY_JWT_KEY_CREATE_ENABLED: "true"
+    volumes:
+      - identity-keys:/home/csp
     ports:
       - "18084:8080"
 
@@ -44,6 +49,8 @@ services:
       - "18080:80"
 
 volumes:
+  identity-keys:
+    name: csp-dev-identity-keys
   pgdata:
     # 显式命名，使「三套环境不共用数据卷」可被 CI 检查（REQ-P-032）
     name: csp-dev-pgdata
