@@ -47,7 +47,7 @@ public class BindingAdminService {
     public Map<String,Object> changes(long caller,String kind,Long resource,int page,int size) {
         access.require(caller,"IDENTITY_MANAGE"); AdminInputs.page(page,size);
         if(resource!=null) AdminInputs.id(resource);
-        if(kind!=null && !Set.of("users","roles","permissions","departments").contains(kind)) throw AdminInputs.invalid();
+        if(kind!=null && !Set.of("users","roles","permissions","departments","service-accounts").contains(kind)) throw AdminInputs.invalid();
         return changes.list(kind,resource,page,size);
     }
 
