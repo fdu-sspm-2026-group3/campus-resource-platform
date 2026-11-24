@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,11 @@ class ServicePasswordHttpTest {
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired TestRestTemplate http;
+
+    @BeforeEach
+    void req_d_002_useHttpClientThatExposesAuthenticationErrorResponses() {
+        http.getRestTemplate().setRequestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory());
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"ASCII73", "ASCII128", "UNICODE25", "UNICODE80"})
