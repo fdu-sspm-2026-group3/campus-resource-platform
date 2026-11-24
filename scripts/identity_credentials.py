@@ -93,7 +93,7 @@ class Client:
             key: data[key] for key in ("username", "password", "service", "permissions")},
             token=token, key=data["issueKey"])
         if (not isinstance(response, dict) or not isinstance(response.get("id"), int)
-                or response["id"] <= 0 or response.get("username") != data["username"]
+                or isinstance(response["id"], bool) or response["id"] <= 0 or response.get("username") != data["username"]
                 or response.get("service") != data["service"]):
             raise Failure("SUBJECT_MISMATCH")
         data.update(stage="active", id=response["id"])
@@ -154,7 +154,7 @@ class Client:
         elif os.getenv("IDENTITY_TOKEN_ENV_FILE"):
             raise Failure("CONSUMER_NOT_WIRED")
         write_json(self.token_file, result)
-        print("RENEWED service=" + data["service"] + " expiresAt=" + str(expiry))
+        print("RENEWED service=" + data["service"] + " expiresAt=" + str(result["expiresAt"]))
         return result, ttl
 
     def revoke(self):
@@ -236,7 +236,10 @@ def main():
     except Failure as failure:
         print(str(failure), file=sys.stderr)
         return 1
-    except (OSError, ValueError, KeyError, TypeError):
+    except KeyboardInterrupt:
+        print("INTERRUPTED", file=sys.stderr)
+        return 130
+    except Exception:
         print("CLIENT_ERROR", file=sys.stderr)
         return 1
     return 0
