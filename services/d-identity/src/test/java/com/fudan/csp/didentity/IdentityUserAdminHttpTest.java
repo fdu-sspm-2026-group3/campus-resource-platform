@@ -219,6 +219,22 @@ class IdentityUserAdminHttpTest {
         } finally { executor.shutdownNow(); }
     }
 
+    @Test
+    void req_d_004_serviceIssuanceAndRevocationKeepOperatorHistoryWithoutSecrets() throws Exception {
+        String admin=admin();
+        JsonNode account=json.readTree(write("POST","/admin/service-accounts",admin,"service-history",
+                Map.of("username","svc.history.test","password",PASSWORD,"service","m2-room","permissions",List.of("AUDIT_SUBMIT")))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        long id=account.path("id").asLong();
+        for(int n=0;n<2;n++) write("DELETE","/admin/service-accounts/"+id,admin,"revoke-history",null)
+                .andExpect(status().isNoContent());
+        mvc.perform(get(ROOT+"/admin/changes").header("Authorization",admin).param("resourceKind","service-accounts")
+                .param("resourceId",Long.toString(id))).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.items[0].action").value("REVOKE"))
+                .andExpect(jsonPath("$.items[0].actorId").value(userId("demo.admin")));
+        assertSecretsAbsent();
+    }
+
     private void assertSecretsAbsent() {
         assertThat(jdbc.queryForList("SELECT COALESCE(before_value::text,'')||COALESCE(after_value::text,'') FROM identity_change",String.class))
                 .allSatisfy(s->assertThat(s).doesNotContain(PASSWORD,"Changed-Test#2026","password_hash","passwordHash"));
