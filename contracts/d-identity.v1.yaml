@@ -54,24 +54,6 @@ paths:
         - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
-    AdminNotFound:
-      description: RESOURCE_NOT_FOUND：管理资源不存在或已删除
-      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-    DirectoryEntryOk:
-      description: 当前记录；同键重放返回首次元数据
-      content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryEntry' } } }
-    DirectoryPageOk:
-      description: 按 id 升序的有效记录
-      content:
-        application/json:
-          schema:
-            type: object
-            required: [items, total, page, size]
-            properties:
-              items: { type: array, items: { $ref: '#/components/schemas/DirectoryEntry' } }
-              total: { type: integer, minimum: 0 }
-              page: { type: integer, minimum: 0 }
-              size: { type: integer, minimum: 1, maximum: 100 }
         '200': { $ref: '#/components/responses/DirectoryPageOk' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
@@ -709,6 +691,24 @@ components:
       description: 复用 docs/02 §1.5；PERMISSION_DENIED 表示正常拒绝判定，不作为错误码。
       enum: [INVALID_ARGUMENT, UNAUTHENTICATED, FORBIDDEN_MISSING_PERMISSION, RESOURCE_NOT_FOUND, CONFLICT, INTERNAL_ERROR, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, RATE_LIMITED, UPSTREAM_UNAVAILABLE, BAD_CREDENTIALS, ACCOUNT_DISABLED, CONFIG_KEY_NOT_FOUND]
   responses:
+    AdminNotFound:
+      description: RESOURCE_NOT_FOUND：管理资源不存在或已删除
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    DirectoryEntryOk:
+      description: 当前记录；同键重放返回首次元数据
+      content: { application/json: { schema: { $ref: '#/components/schemas/DirectoryEntry' } } }
+    DirectoryPageOk:
+      description: 按 id 升序的有效记录
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items, total, page, size]
+            properties:
+              items: { type: array, items: { $ref: '#/components/schemas/DirectoryEntry' } }
+              total: { type: integer, minimum: 0 }
+              page: { type: integer, minimum: 0 }
+              size: { type: integer, minimum: 1, maximum: 100 }
     LoginOk:
       description: 登录成功；示例令牌是无效的展示文本，所有身份示例均为虚构。
       headers: { X-Request-Id: { $ref: '#/components/headers/RequestId' }, X-Service-Version: { $ref: '#/components/headers/ServiceVersion' } }
