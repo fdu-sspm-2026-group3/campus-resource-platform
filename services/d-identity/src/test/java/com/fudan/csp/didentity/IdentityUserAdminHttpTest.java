@@ -235,6 +235,37 @@ class IdentityUserAdminHttpTest {
         assertSecretsAbsent();
     }
 
+    @Test
+    void req_d_005_concurrentIdenticalConfigWritesHaveOneVersionAndHistory() throws Exception {
+        String admin=admin();
+        String key="m1.booking.max-hours";
+        int before=jdbc.queryForObject("SELECT version FROM system_config WHERE config_key=?",Integer.class,key);
+        var executor=Executors.newFixedThreadPool(2);
+        try(var lock=Objects.requireNonNull(jdbc.getDataSource()).getConnection()) {
+            lock.setAutoCommit(false);
+            try(var statement=lock.prepareStatement("SELECT config_key FROM system_config WHERE config_key=? FOR UPDATE")) {
+                statement.setString(1,key);
+                try(var result=statement.executeQuery()) { assertThat(result.next()).isTrue(); }
+            }
+            var first=executor.submit(()->write("PUT","/configs/"+key,admin,"concurrent-config",Map.of("value",3))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            var second=executor.submit(()->write("PUT","/configs/"+key,admin,"concurrent-config",Map.of("value",3))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            try {
+                org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).untilAsserted(()->
+                        assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+                                +"AND wait_event_type='Lock' AND (query LIKE '%FROM system_config%FOR UPDATE%' "
+                                +"OR query LIKE '%pg_advisory_xact_lock%')",Long.class)).isGreaterThanOrEqualTo(2));
+            } finally { lock.commit(); }
+            assertThat(first.get()).isEqualTo(second.get());
+            assertThat(jdbc.queryForObject("SELECT version FROM system_config WHERE config_key=?",Integer.class,key)).isEqualTo(before+1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM system_config_history WHERE config_key=?",Long.class,key)).isEqualTo(1);
+        } finally {
+            executor.shutdown();
+            if(!executor.awaitTermination(10,java.util.concurrent.TimeUnit.SECONDS)) executor.shutdownNow();
+        }
+    }
+
     private void assertSecretsAbsent() {
         assertThat(jdbc.queryForList("SELECT COALESCE(before_value::text,'')||COALESCE(after_value::text,'') FROM identity_change",String.class))
                 .allSatisfy(s->assertThat(s).doesNotContain(PASSWORD,"Changed-Test#2026","password_hash","passwordHash"));
