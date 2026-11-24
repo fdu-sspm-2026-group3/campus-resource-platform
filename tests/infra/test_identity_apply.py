@@ -44,7 +44,9 @@ class IdentityApplyTest(unittest.TestCase):
         self.assertEqual(0, result.returncode)
         data = json.loads(self.capture.read_text())
         args = data["args"]
-        self.assertEqual(["up", "-d", "--no-build", "--no-deps", "--force-recreate", "m1-seat"], args[-6:])
+        self.assertEqual(["-d", "--no-build", "--no-deps", "--force-recreate", "m1-seat"], args[-5:])
+        self.assertIn("--wait", args)
+        self.assertIn("--wait-timeout", args)
         self.assertIn(str(self.token_file), args)
         self.assertIn("csp-dev", args)
         self.assertNotIn("a.b.c", args)
