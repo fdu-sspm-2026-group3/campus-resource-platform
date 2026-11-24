@@ -8,3 +8,26 @@ identity-key-init: ## 在仓库外受限文件中预置身份密钥（不覆盖�
 
 identity-key-inspect: ## 离线校验身份密钥并仅输出公开kid
 	@bash scripts/identity-key.sh inspect
+
+export IDENTITY_BASE_URL IDENTITY_ENV IDENTITY_ADMIN_FILE IDENTITY_CREDENTIALS_FILE
+export IDENTITY_TOKEN_FILE IDENTITY_TOKEN_ENV_FILE IDENTITY_SERVICE IDENTITY_USERNAME IDENTITY_GRANTS
+export IDENTITY_WATCH_CYCLES IDENTITY_APPLY COMPOSE_FILES
+IDENTITY_ENV ?= $(ENV)
+
+.PHONY: test-identity-tools identity-service-issue identity-service-renew identity-service-revoke identity-service-watch
+test-identity-tools: ## 验证服务凭据客户端的HTTP传输和秘密文件边界
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_identity_credentials.py' -v
+
+identity-service-issue: ## 管理员发行服务账号，秘密参数来自受限文件
+	@$(PYTHON) -B scripts/identity_credentials.py issue
+
+identity-service-renew: ## 服务重新登录并原子更新受限令牌文件
+	@$(PYTHON) -B scripts/identity_credentials.py renew
+
+identity-service-revoke: ## 管理员撤销服务账号并清理本地活凭据
+	@$(PYTHON) -B scripts/identity_credentials.py revoke
+
+identity-service-watch: ## 前台按到期时间自动刷新服务凭据
+	@$(PYTHON) -B scripts/identity_credentials.py watch
+
+check: test-identity-tools
