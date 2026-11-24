@@ -35,5 +35,6 @@ class IdentityTestIsolationTest {
         assertThat(signingKey.key().isPrivate()).isTrue();
         assertThat(signingKey.publicJwk().isPrivate()).isFalse();
         assertThat(Files.exists(home.resolve(".csp/identity/signing.jwk"))).isFalse();
+        assertThat(Files.exists(home.resolve(".csp/identity-receipts/mac.key"))).isFalse();
     }
 }

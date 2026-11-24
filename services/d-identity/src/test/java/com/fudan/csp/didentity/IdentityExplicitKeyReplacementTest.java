@@ -55,7 +55,7 @@ class IdentityExplicitKeyReplacementTest {
             String base = base(first);
             assertThat(call(base, "/.well-known/jwks.json", HttpMethod.GET, null, null)
                     .getBody().path("keys").get(0).path("kid").asText()).isEqualTo(oldKid);
-            originalUser = login(base);
+            originalUser = login(base, "rotation-retained-receipt");
             runTool("identity-service-issue", base);
             runTool("identity-service-renew", base);
             originalService = savedToken();
@@ -66,6 +66,8 @@ class IdentityExplicitKeyReplacementTest {
                     .getBody().path("keys").get(0).path("kid").asText()).isEqualTo(newKid);
             assertThat(call(base, "/me", HttpMethod.GET, null, originalUser).getStatusCode().value()).isEqualTo(401);
             assertThat(call(base, "/me", HttpMethod.GET, null, originalService).getStatusCode().value()).isEqualTo(401);
+            assertThat(login(base, "rotation-retained-receipt").equals(originalUser))
+                    .as("RSA replacement must preserve independent receipt matching").isTrue();
             assertThat(call(base, "/me", HttpMethod.GET, null, login(base)).getStatusCode().value()).isEqualTo(200);
             runTool("identity-service-renew", base);
             assertThat(savedToken().equals(originalService)).isFalse();
@@ -76,14 +78,17 @@ class IdentityExplicitKeyReplacementTest {
     }
 
     private ConfigurableApplicationContext start(Path key) {
+        var properties = new java.util.HashMap<String,Object>(Map.of(
+                "server.port", "0", "spring.datasource.url", PG.getJdbcUrl(),
+                "spring.datasource.username", PG.getUsername(), "spring.datasource.password", PG.getPassword(),
+                "d-identity.jwt.key-file", key.toString(), "d-identity.jwt.key-create-enabled", "false",
+                "d-identity.jwt.ephemeral-enabled", "false", "d-identity.audit.scheduler-enabled", "false"));
+        properties.put("d-identity.receipts.key-file", directory.resolve("receipts/mac.key").toString());
+        properties.put("d-identity.receipts.key-create-enabled", true);
+        properties.put("d-identity.receipts.ephemeral-enabled", false);
         return new SpringApplicationBuilder(DIdentityApplication.class).profiles("test")
                 .initializers(context -> context.getEnvironment().getPropertySources().addFirst(
-                        new MapPropertySource("explicit-rotation-fixture", Map.of(
-                                "server.port", "0", "spring.datasource.url", PG.getJdbcUrl(),
-                                "spring.datasource.username", PG.getUsername(), "spring.datasource.password", PG.getPassword(),
-                                "d-identity.jwt.key-file", key.toString(), "d-identity.jwt.key-create-enabled", "false",
-                                "d-identity.jwt.ephemeral-enabled", "false", "d-identity.audit.scheduler-enabled", "false"))))
-                .run();
+                        new MapPropertySource("explicit-rotation-fixture", properties))).run();
     }
 
     private String base(ConfigurableApplicationContext context) {
@@ -91,17 +96,24 @@ class IdentityExplicitKeyReplacementTest {
         return "http://127.0.0.1:" + port + "/api/d/identity/v1";
     }
 
-    private String login(String base) {
-        var response = call(base, "/auth/login", HttpMethod.POST,
-                Map.of("username", "demo.student", "password", "Demo#2026", "channel", "WEB"), null);
+    private String login(String base) { return login(base, UUID.randomUUID().toString()); }
+
+    private String login(String base, String requestKey) {
+        var response = callWithKey(base, "/auth/login", HttpMethod.POST,
+                Map.of("username", "demo.student", "password", "Demo#2026", "channel", "WEB"), null, requestKey);
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         return response.getBody().path("accessToken").asText();
     }
 
     private ResponseEntity<JsonNode> call(String base, String path, HttpMethod method, Object body, String token) {
+        return callWithKey(base, path, method, body, token, UUID.randomUUID().toString());
+    }
+
+    private ResponseEntity<JsonNode> callWithKey(String base, String path, HttpMethod method, Object body,
+            String token, String requestKey) {
         var headers = new HttpHeaders();
         headers.set("Content-Type", "application/json");
-        headers.set("Idempotency-Key", UUID.randomUUID().toString());
+        headers.set("Idempotency-Key", requestKey);
         if (token != null) headers.setBearerAuth(token);
         return http.exchange(base + path, method, new HttpEntity<>(body, headers), JsonNode.class);
     }
