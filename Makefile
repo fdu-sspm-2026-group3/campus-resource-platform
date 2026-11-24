@@ -157,6 +157,10 @@ ct: ## 契约测试（实现是否符合 contracts/*.yaml）
 test-contract-parser: ## 契约路径解析器回归测试（REQ-X-013 / REQ-P-013）
 	@$(PYTHON) tests/scripts/test_contract_paths.py
 
+.PHONY: test-contract-smoke
+test-contract-smoke: ## 契约冒烟结果分类回归测试（REQ-X-013）
+	@$(PYTHON) tests/scripts/test_contract_smoke.py -v
+
 .PHONY: test-fake-test-scanner test-traceability
 test-fake-test-scanner: ## 伪测试扫描器回归（REQ-P-026）
 	@$(PYTHON) tests/scripts/test_fake_tests.py
@@ -186,7 +190,7 @@ check-commits: ## 提交规范检查 C-01 ~ C-09（分支范围：只看本分�
 check-commits-full: ## 提交规范检查（全量历史：C-05/C-06/C-07 生效，发布前用）
 	@bash scripts/check-commits.sh --full
 
-check-contract: test-contract-parser ## 契约检查：OpenAPI 合法性 + 破坏性变更（openapi-diff）
+check-contract: test-contract-parser test-contract-smoke ## 契约检查：OpenAPI 骨架 + 破坏性变更检测
 	@bash scripts/check-contract.sh
 
 check-cross-db: ## 跨库访问扫描（AGENTS.md R-05）
