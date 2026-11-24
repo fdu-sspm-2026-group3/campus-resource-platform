@@ -39,6 +39,29 @@ public class IdentityExceptionHandler {
                 .body(ApiError.of("RESOURCE_NOT_FOUND", "资源不存在", request));
     }
 
+    @ExceptionHandler({org.springframework.dao.DataAccessResourceFailureException.class,
+            org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.dao.QueryTimeoutException.class})
+    public ResponseEntity<ApiError> unavailable(Exception e, HttpServletRequest request) {
+        // No durable acknowledgement is possible; let the caller retain its pending intent.
+        LOG.warn("持久存储暂不可用 traceId={} exception={}",
+                request.getAttribute("traceId"), e.getClass().getName());
+        return ResponseEntity.status(503)
+                .body(ApiError.of("UPSTREAM_UNAVAILABLE", "持久存储暂不可用，请稍后重试", request));
+    }
+
+    @ExceptionHandler(org.springframework.transaction.TransactionSystemException.class)
+    public ResponseEntity<ApiError> failedTransaction(
+            org.springframework.transaction.TransactionSystemException e, HttpServletRequest request) {
+        // Preserve the application failure when the broken connection also prevents rollback.
+        Throwable application = e.getApplicationException();
+        if (application instanceof org.springframework.dao.DataAccessResourceFailureException
+                || application instanceof org.springframework.dao.QueryTimeoutException) {
+            return unavailable(e, request);
+        }
+        return unexpected(e, request);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> unexpected(Exception e, HttpServletRequest request) {
         // 不把异常信息或堆栈回给调用方，也不记录请求体（可能含凭据）。
