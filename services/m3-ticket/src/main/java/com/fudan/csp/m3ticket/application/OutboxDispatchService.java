@@ -19,8 +19,11 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 外发补偿任务：M1 写回 + d-notify 通知（REQ-X-007，docs/02 §9.3）。
@@ -66,10 +69,12 @@ public class OutboxDispatchService {
     private final TicketWorkflowRepository workflow;
     private final ObjectMapper json;
     private final Clock clock;
+    private final TransactionTemplate transactions;
 
     public OutboxDispatchService(M3OutboxRepository outbox, RoomBlockPort roomBlocks,
             NotifyPort notifications, TicketQueryRepository tickets,
-            TicketWorkflowRepository workflow, ObjectMapper json, Clock clock) {
+            TicketWorkflowRepository workflow, ObjectMapper json, Clock clock,
+            TransactionTemplate transactions) {
         this.outbox = outbox;
         this.roomBlocks = roomBlocks;
         this.notifications = notifications;
@@ -77,6 +82,7 @@ public class OutboxDispatchService {
         this.workflow = workflow;
         this.json = json;
         this.clock = clock;
+        this.transactions = transactions;
     }
 
     /**
@@ -103,14 +109,24 @@ public class OutboxDispatchService {
         for (OutboxRow row : rows) {
             try {
                 retryOnce(row);
-                outbox.markSent(row.id(), now);
-                if (row.action().isRoomAction()) {
-                    workflow.setRoomBlockActive(row.ticketId(),
-                            row.action() == OutboxAction.BLOCK_ROOM, now);
-                }
-                sent++;
             } catch (DownstreamUnavailableException | IllegalStateException e) {
                 scheduleNext(row, e, now);
+                continue;
+            }
+            try {
+                // HTTP 已结束；只在短事务内提交本地结果，避免 SENT 但工单标记仍旧。
+                transactions.executeWithoutResult(status -> {
+                    outbox.markSent(row.id(), now);
+                    if (row.action().isRoomAction()) {
+                        workflow.setRoomBlockActive(row.ticketId(),
+                                row.action() == OutboxAction.BLOCK_ROOM, now);
+                    }
+                });
+                sent++;
+            } catch (DataAccessException | TransactionException e) {
+                // 不把本地失败当作外部调用失败；若事务未提交，认领期满后用同键重试。
+                log.warn("外发已响应但本地确认失败：outbox={} ticket={} exception={}",
+                        row.id(), row.ticketId(), e.getClass().getSimpleName());
             }
         }
         if (!rows.isEmpty()) {
