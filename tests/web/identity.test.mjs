@@ -51,3 +51,32 @@ test('req_d_002_profile_credentials_are_never_rendered', async () => {
   assert.ok(!html.includes('private-token-test'))
   assert.ok(!html.includes('private-hash-test'))
 })
+
+test('req_d_001_same_intent_shares_a_pending_write_and_retries_the_same_key', async () => {
+  const { createIntent } = await server.ssrLoadModule('/src/admin/identity/intent.ts')
+  let sequence = 0, calls = 0, release
+  const intent = createIntent(() => 'intent-' + ++sequence)
+  const keys = []
+  const operation = key => { calls++; keys.push(key); return new Promise(resolve => { release = resolve }) }
+  const first = intent.run({ name: 'first' }, operation)
+  const second = intent.run({ name: 'first' }, operation)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(calls, 1)
+  release('created')
+  assert.equal(await first, 'created')
+  assert.equal(await second, 'created')
+  await assert.rejects(intent.run({ name: 'first' }, async key => { keys.push(key); throw new Error('network') }))
+  await intent.run({ name: 'first' }, async key => { keys.push(key); return 'replayed' })
+  assert.equal(new Set(keys).size, 1)
+  await intent.run({ name: 'edited' }, async key => { assert.notEqual(key, keys[0]) })
+})
+test('req_d_001_editing_a_pending_intent_cannot_silently_submit_another_body', async () => {
+  const { createIntent } = await server.ssrLoadModule('/src/admin/identity/intent.ts')
+  const intent = createIntent(() => 'stable-intent')
+  let release
+  const pending = intent.run({ name: 'first' }, () => new Promise(resolve => { release = resolve }))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await assert.rejects(intent.run({ name: 'changed' }, async () => 'wrong'))
+  release('first')
+  assert.equal(await pending, 'first')
+})
