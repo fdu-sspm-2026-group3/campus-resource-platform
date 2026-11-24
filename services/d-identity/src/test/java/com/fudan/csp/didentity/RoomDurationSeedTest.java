@@ -8,6 +8,8 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.ByteArrayResource;
+import java.nio.charset.StandardCharsets;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
@@ -79,7 +81,9 @@ class RoomDurationSeedTest {
     private void replay(PostgreSQLContainer<?> container) throws Exception {
         try (Connection connection = java.sql.DriverManager.getConnection(
                 container.getJdbcUrl(), container.getUsername(), container.getPassword())) {
-            ScriptUtils.executeSqlScript(connection, new ClassPathResource(RESOURCE));
+            String sql = new ClassPathResource(RESOURCE).getContentAsString(StandardCharsets.UTF_8)
+                    .replace("${m2DemoRoomId}", "2");
+            ScriptUtils.executeSqlScript(connection, new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8)));
         }
     }
 }
