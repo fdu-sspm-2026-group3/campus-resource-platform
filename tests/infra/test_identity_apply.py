@@ -52,16 +52,22 @@ class IdentityApplyTest(unittest.TestCase):
         self.assertFalse(data["leaked"])
 
     def test_req_d_004_apply_rejects_unwired_service_without_docker_call(self):
-        self.assertNotEqual(0, self.run_apply(service="m2-room").returncode)
+        result = self.run_apply(service="m2-room")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("UNWIRED_CONSUMER", result.stderr)
         self.assertFalse(self.capture.exists())
 
     def test_req_d_004_apply_keeps_existing_production_approval_boundary(self):
-        self.assertNotEqual(0, self.run_apply(environment="prod").returncode)
+        result = self.run_apply(environment="prod")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("PRODUCTION_APPROVAL_REQUIRED", result.stderr)
         self.assertFalse(self.capture.exists())
 
     def test_req_d_004_apply_rejects_world_readable_token_file_before_docker(self):
         self.token_file.chmod(0o644)
-        self.assertNotEqual(0, self.run_apply().returncode)
+        result = self.run_apply()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("UNSAFE_SECRET_FILE", result.stderr)
         self.assertFalse(self.capture.exists())
 
     def test_req_d_004_apply_preserves_explicit_jar_overlay(self):
