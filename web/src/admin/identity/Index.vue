@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { http } from '@/shared/api/http'
 import { ROOT, describe } from './ui'
+import { identitySession } from '@/shared/auth/session'
 import UsersPanel from './UsersPanel.vue'
 import DirectoryPanel from './DirectoryPanel.vue'
 import RolePanel from './RolePanel.vue'
@@ -25,7 +26,7 @@ const tabs = computed(() => [
 watch(tabs, value => { if (!value.some(tab => tab.key === active.value)) active.value = value[0]?.key ?? '' }, { immediate: true })
 async function refreshProfile() {
   error.value = ''
-  try { current.value = await http.get<IdentityProfile>(ROOT + '/me') }
+  try { current.value = await http.get<IdentityProfile>(ROOT + '/me'); identitySession.profile.value = current.value }
   catch (failure) { error.value = describe(failure); current.value = null }
 }
 onMounted(() => { if (!props.profile) void refreshProfile() })

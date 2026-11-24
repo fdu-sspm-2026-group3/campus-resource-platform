@@ -5,6 +5,7 @@ import type { DirectoryEntry, Page } from './types'
 export const ROOT = '/api/d/identity/v1'
 export function describe(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === 'BAD_CREDENTIALS') return '账号或密码不正确。'
     if (error.status === 401) return '登录已过期，请重新登录。'
     return error.message + (error.traceId ? '（查询编号：' + error.traceId + '）' : '')
   }
