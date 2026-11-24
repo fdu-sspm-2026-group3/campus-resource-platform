@@ -2,10 +2,12 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { identitySession } from '@/shared/auth/session'
+import { authGeneration } from '@/shared/auth/token'
 
 const route = useRoute()
 const router = useRouter()
 const profile = identitySession.profile
+const viewKey = computed(() => route.path === '/login' ? route.path : route.path + ':' + authGeneration.value)
 function logout() { identitySession.clear(); void router.push('/login') }
 
 // 按路由前缀判断当前是学生端还是管理端，用于切换外层布局
@@ -27,7 +29,7 @@ const isAdmin = computed(() => route.path.startsWith('/admin'))
     </header>
 
     <main class="app-main">
-      <router-view />
+      <router-view :key="viewKey" />
     </main>
 
     <footer class="app-footer">

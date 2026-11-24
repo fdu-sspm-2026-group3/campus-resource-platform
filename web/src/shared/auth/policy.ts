@@ -22,7 +22,7 @@ export function safeNext(next: unknown, profile: IdentityProfile): string {
 }
 type Destination = { path: string; fullPath: string }
 type Decision = true | { path: string; query: Record<string, string> }
-export function createNavigationGuard(loadProfile: () => Promise<IdentityProfile | null>) {
+export function createNavigationGuard(loadProfile: () => Promise<IdentityProfile | null>, cachedProfile: () => IdentityProfile | null = () => null) {
   return async (to: Destination): Promise<Decision> => {
     if (!to.path.startsWith('/admin/') && !to.path.startsWith('/student/')) return true
     try {
@@ -30,6 +30,10 @@ export function createNavigationGuard(loadProfile: () => Promise<IdentityProfile
       if (!profile) return { path: '/login', query: { next: to.fullPath } }
       if (!mayVisit(profile, to.path)) return { path: '/forbidden', query: { next: to.fullPath, permission: (policies[to.path] ?? []).join(' 或 ') } }
       return true
-    } catch { return { path: '/login', query: { next: to.fullPath, unavailable: '1' } } }
+    } catch {
+      // Existing student pages retain their own backend checks; sensitive administration fails closed.
+      if (to.path.startsWith('/student/') && cachedProfile()) return true
+      return { path: '/login', query: { next: to.fullPath, unavailable: '1' } }
+    }
   }
 }

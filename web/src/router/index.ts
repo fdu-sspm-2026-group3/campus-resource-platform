@@ -84,6 +84,6 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
-router.beforeEach(createNavigationGuard(() => identitySession.refresh()))
+router.beforeEach(createNavigationGuard(() => identitySession.refresh(), () => identitySession.profile.value))
 
 export default router
