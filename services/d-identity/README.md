@@ -314,3 +314,19 @@ M1/D-space审计环境可选择应用并等待健康，完整保留当前Compose
 24项传输/文件/应用/挂载回归通过，包括身份503后保留原文件再恢复、
 环境与输入路径隔离、显式清空旧环境令牌、嵌套Make保留JAR覆盖。
 详见docs/30任务卡、docs/31操作和证据。其他消费用途及生产部署继续按各owner接线验收。
+
+## 回执请求摘要与独立秘密（ADR-0013）
+
+登录、服务发行及管理操作共用回执，以独立随机32字节秘密包装请求摘要。
+V5登记保护版本及公开指纹绑定，启动在HTTP服务前事务化包装历史摘要，原响应不变。
+登录在验证凭据后取得数据库事务锁，保证并发重试也返回首次相同响应。
+
+dev新库可首次生成/home/csp/.csp/identity-receipts/mac.key，test/prod要求预置。
+已有绑定时缺失或不匹配秘密拒绝启动，不能静默替换。随数据库备份保管此独立秘密；
+普通重启和显式换JWT的RSA均保留它。
+
+make identity-receipt-key-init/identity-receipt-key-inspect通过IDENTITY_RECEIPT_KEY_FILE选路径，
+离线预置/校验只输出公开指纹。只读挂载见docker-compose.identity-receipt-key.yml、
+IDENTITY_RECEIPT_KEY_DIRECTORY；文件名mac.key，700目录、600/400文件，所有者为身份进程UID。
+新旧摘要提供方不能混跑，回退须使用理解保护格式的版本。
+证据及恢复说明见docs/33-P4回执保护与并发验收.md。
