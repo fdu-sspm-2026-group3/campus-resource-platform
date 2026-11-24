@@ -347,7 +347,8 @@ paths:
       summary: 发行专用服务账号并分配显式权限
       x-requirements: [REQ-D-001, REQ-D-004]
       description: |
-        管理员提供至少 12 字符口令；仅以 BCrypt 保存，不返回或记录原口令。
+        管理员提供 12～128 个 Unicode 字符的口令；最终以 BCrypt 保存，不返回或记录原口令。
+        全部字符均参与校验，不能按 UTF-8 的72字节静默截断；不同尾部不得等价。
         注册用户、独立角色、权限绑定和可信服务绑定在同一事务内完成。
         每个服务至多一个有效绑定；同名账号或已有有效服务绑定返回 409。
         幂等键按管理员与端点隔离；回执不含口令或令牌。权限只允许
@@ -366,7 +367,7 @@ paths:
               required: [username, password, service, permissions]
               properties:
                 username: { type: string, pattern: '^[a-zA-Z][a-zA-Z0-9._-]{2,63}$' }
-                password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
+                password: { type: string, minLength: 12, maxLength: 128, writeOnly: true, description: 按 Unicode 字符计数，完整口令参与校验 }
                 service: { type: string, enum: [m1-seat, m2-room, m3-ticket, d-space, d-notify] }
                 permissions:
                   type: array

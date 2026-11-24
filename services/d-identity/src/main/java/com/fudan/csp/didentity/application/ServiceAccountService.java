@@ -41,8 +41,9 @@ public class ServiceAccountService {
         if(body==null || !body.isObject() || body.size()!=4) throw invalid();
         String username=text(body,"username"),password=text(body,"password"),service=text(body,"service");
         JsonNode permissions=body.path("permissions");
-        if(!username.matches("[a-zA-Z][a-zA-Z0-9._-]{2,63}") || password.length()<12
-                || password.length()>128 || !SERVICES.contains(service) || !permissions.isArray()) throw invalid();
+        int passwordCharacters=password.codePointCount(0,password.length());
+        if(!username.matches("[a-zA-Z][a-zA-Z0-9._-]{2,63}") || passwordCharacters<12
+                || passwordCharacters>128 || !SERVICES.contains(service) || !permissions.isArray()) throw invalid();
         Set<String> grants=new TreeSet<>();
         for(JsonNode grant:permissions) {
             if(!grant.isTextual() || !GRANTS.contains(grant.textValue()) || !grants.add(grant.textValue())) throw invalid();
