@@ -16,6 +16,15 @@ ENV="${ENV:-test}"
 
 section "E2E 集成测试（ENV=${ENV}）"
 
+# 必需用例缺失时不启动环境，也不把契约冒烟当成整条业务链路的结果。
+CHAINS=(chain-m3-m1 chain-m2-m1)
+for chain in "${CHAINS[@]}"; do
+  if [ ! -f "tests/e2e/${chain}.sh" ] || [ ! -x "tests/e2e/${chain}.sh" ]; then
+    fail "必需用例 tests/e2e/${chain}.sh 缺失或不可执行（REQ-X-011）"
+  fi
+done
+[ "${FAILED}" -eq 0 ] || summary "e2e"
+
 info "1/2 启动环境"
 if ! make --no-print-directory ENV="${ENV}" up >/dev/null 2>&1; then
   fail "环境启动失败 —— 先执行 \`make up ENV=${ENV}\` 查看详细输出"
@@ -29,20 +38,16 @@ pass "环境已启动"
 info "2/2 运行用例"
 
 if bash tests/e2e/contract-smoke.sh "${ENV}"; then
-  pass "契约可用性冒烟通过"
+  pass "契约路由探测完成（覆盖情况以上方明细为准）"
 else
   fail "契约可用性冒烟失败（见上方明细）"
 fi
 
-for chain in chain-m3-m1 chain-m2-m1; do
-  if [ -x "tests/e2e/${chain}.sh" ]; then
-    if bash "tests/e2e/${chain}.sh" "${ENV}"; then
-      pass "${chain} 链路通过"
-    else
-      fail "${chain} 链路失败（见上方明细）"
-    fi
+for chain in "${CHAINS[@]}"; do
+  if bash "tests/e2e/${chain}.sh" "${ENV}"; then
+    pass "${chain} 链路通过"
   else
-    warn "tests/e2e/${chain}.sh 尚未实现（REQ-X-011）"
+    fail "${chain} 链路失败（见上方明细）"
   fi
 done
 

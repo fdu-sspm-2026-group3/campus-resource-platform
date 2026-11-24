@@ -171,6 +171,10 @@ test-traceability: ## 需求追踪脚本回归（REQ-P-025）
 test-deploy-version: ## 部署健康和版本检查回归（REQ-P-014 / REQ-P-015）
 	@$(PYTHON) tests/scripts/test_deploy_version.py -v
 
+.PHONY: test-e2e-entrypoint
+test-e2e-entrypoint: ## E2E 入口门禁回归（REQ-X-011，无需容器）
+	@$(PYTHON) tests/scripts/test_e2e_entrypoint.py -v
+
 pit: ## 变异测试（阈值：存活率 ≤ 20%）
 	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
 
@@ -181,7 +185,7 @@ mutation-report: ## 打开最近一次变异测试报告
 # 静态检查与门禁
 # ==============================================================================
 
-check: check-contract check-cross-db check-fake-tests check-traceability test-deploy-version ## 全部静态检查
+check: check-contract check-cross-db check-fake-tests check-traceability test-deploy-version test-e2e-entrypoint ## 全部静态检查
 	@echo "静态检查完成。"
 
 check-commits: ## 提交规范检查 C-01 ~ C-09（分支范围：只看本分支新增的提交）
