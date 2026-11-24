@@ -8,7 +8,7 @@ import sys
 from identity_secret_files import Failure, TOKEN_NAMES, path_checked, read_environment
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = {"m1-seat": "D_IDENTITY_AUDIT_TOKEN", "d-space": "D_SPACE_AUDIT_TOKEN"}
+NAMES = {"m1-seat": ("D_IDENTITY_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN"), "d-space": ("D_SPACE_AUDIT_TOKEN",)}
 
 
 def main():
@@ -23,8 +23,10 @@ def main():
             raise Failure("PRODUCTION_APPROVAL_REQUIRED")
         overlay = path_checked(os.getenv("IDENTITY_TOKEN_ENV_FILE"))
         values = read_environment(overlay)
-        if NAMES[service] not in values:
+        if any(name not in values for name in NAMES[service]):
             raise Failure("MISSING_SERVICE_TOKEN")
+        if len({values[name] for name in NAMES[service]}) != 1:
+            raise Failure("SERVICE_TOKEN_MISMATCH")
         base_env = os.getenv("IDENTITY_COMPOSE_ENV_FILE")
         project = os.getenv("IDENTITY_COMPOSE_PROJECT")
         if project != "csp-" + environment or not base_env or not Path(base_env).is_file():
