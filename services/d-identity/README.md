@@ -92,3 +92,18 @@ com.fudan.csp.didentity
 - 对外 DTO 与数据库 Entity **必须分开**，禁止把 Entity 直接序列化为响应。
 - Controller 里禁止写业务逻辑；Repository 里禁止写业务规则。
 - 时间相关逻辑必须注入 `Clock`，不得直接 `LocalDateTime.now()`（R-21）。
+
+## 教室申请时长配置（G2-15-C1 / REQ-D-005）
+
+每间教室的键为 `m2.room.<roomId>.max-booking-minutes`。
+读取返回当前值和版本；写入仅接受 60～2147483647（含边界）的 JSON 整数分钟，
+例如 `{"value":120}`。小数、字符串、布尔、null 和越界返回 400 INVALID_ARGUMENT，
+不改变原值、版本、修改历史或占用幂等键。管理员可改正请求后使用原键重试。
+其他配置键仍按各自类型保存，不将全部配置强制为整数。
+
+PUT 只修改已有键，缺失返回 404 CONFIG_KEY_NOT_FOUND。
+60 是初始化值，不是 M2 依赖失败时的默认放行值。
+M2 仍须按相同范围检查读取结果，并将配置键、版本和值保存到申请快照。
+
+真实验证：RoomDurationConfigHttpTest 共 19 项；
+实现前 12 项非法输入错误返回 200，之后同一测试全部通过。
