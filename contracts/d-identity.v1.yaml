@@ -166,6 +166,12 @@ paths:
       operationId: getJwks
       summary: 获取 JWT 验签用 RSA 公钥集合
       x-requirements: [REQ-D-002]
+      x-signing-key-lifecycle:
+        policy: ADR-0010
+        restart: 同一持久签名密钥，正常重启不提前撤销有效令牌
+        storage: 仅秘密文件保存私钥，JWKS 只返回公钥
+        invalid-storage: 启动失败，不静默生成替代密钥
+        explicit-replacement: 更换文件并重启会撤销旧令牌；无中断轮换另行验收
       security: []
       description: 公开端点；仅返回公钥，不含任何私钥参数。消费服务启动时获取并缓存 10 分钟，不逐次调用身份服务验签。
       responses:
