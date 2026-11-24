@@ -61,6 +61,10 @@ public class IdentityUserRepository {
     public record Receipt(boolean sameRequest, String responseJson) {
     }
 
+    public void lockReceipt(String scope, String key) {
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "login:" + scope + ":" + key);
+    }
+
     public Optional<Receipt> findReceipt(String scope, String key, String requestHash) {
         return jdbc.query("SELECT request_hash, response::text FROM login_receipt "
                         + "WHERE scope = ? AND idempotency_key = ?",
