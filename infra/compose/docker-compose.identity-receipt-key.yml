@@ -1,0 +1,14 @@
+# P4 independent receipt secret. Keep it stable when replacing the RSA directory.
+# Preflight with make identity-receipt-key-inspect; mount a dedicated existing private directory.
+services:
+  d-identity:
+    environment:
+      D_IDENTITY_RECEIPT_KEY_FILE: /home/csp/.csp/identity-receipts/mac.key
+      D_IDENTITY_RECEIPT_KEY_CREATE_ENABLED: "false"
+    volumes:
+      - type: bind
+        source: ${IDENTITY_RECEIPT_KEY_DIRECTORY:?Set a dedicated private IDENTITY_RECEIPT_KEY_DIRECTORY}
+        target: /home/csp/.csp/identity-receipts
+        read_only: true
+        bind:
+          create_host_path: false

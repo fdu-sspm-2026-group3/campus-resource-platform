@@ -84,6 +84,8 @@ public class LoginService {
 
         // ② 幂等回执：同键同体返回首次签发的响应，不重复签发
         String fingerprint = IdentityUserRepository.fingerprint(username, password, channel);
+        // Serialize before lookup/issuance; an INSERT conflict alone cannot reuse the first response.
+        users.lockReceipt(SCOPE, idempotencyKey);
         var existing = users.findReceipt(SCOPE, idempotencyKey, fingerprint);
         if (existing.isPresent()) {
             if (!existing.get().sameRequest()) {
