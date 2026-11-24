@@ -14,7 +14,7 @@ class IdentityApplyTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.folder = Path(self.directory.name)
         self.token_file = self.folder / "tokens.env"
-        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\n")
+        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=a.b.c\n")
         self.token_file.chmod(0o600)
         self.normal_env = self.folder / "normal.env"
         self.normal_env.write_text("POSTGRES_DB_SUFFIX=dev\n")
@@ -24,10 +24,11 @@ class IdentityApplyTest(unittest.TestCase):
         stub = binary / "docker"
         stub.write_text("#!/usr/bin/env python3\nimport json,os,sys\nfrom pathlib import Path\n"
                         "Path(os.environ['CAPTURE_DOCKER']).write_text(json.dumps({'args':sys.argv[1:],"
-                        "'leaked':any(k in os.environ for k in ['D_SPACE_AUDIT_TOKEN','D_IDENTITY_AUDIT_TOKEN'])}))\n")
+                        "'leaked':any(k in os.environ for k in ['D_SPACE_AUDIT_TOKEN','D_IDENTITY_AUDIT_TOKEN','M1_CHECKIN_CONFIG_TOKEN'])}))\n")
         stub.chmod(0o700)
         self.environment = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
-                                CAPTURE_DOCKER=str(self.capture), D_IDENTITY_AUDIT_TOKEN="old.shell.token")
+                                CAPTURE_DOCKER=str(self.capture), D_IDENTITY_AUDIT_TOKEN="old.shell.token",
+                                M1_CHECKIN_CONFIG_TOKEN="old.config.token")
 
     def tearDown(self):
         self.directory.cleanup()
@@ -94,6 +95,26 @@ class IdentityApplyTest(unittest.TestCase):
         result = self.run_apply(extra=["COMPOSE_FILES=" + files])
         self.assertEqual(0, result.returncode)
         self.assertIn(str(override), json.loads(self.capture.read_text())["args"])
+
+
+    def test_req_d_005_apply_refuses_partial_m1_credentials_before_docker(self):
+        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\n")
+        result = self.run_apply()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("MISSING_SERVICE_TOKEN", result.stderr)
+        self.assertFalse(self.capture.exists())
+
+    def test_req_d_005_apply_refuses_different_config_and_audit_tokens(self):
+        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=d.e.f\n")
+        result = self.run_apply()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("SERVICE_TOKEN_MISMATCH", result.stderr)
+        self.assertFalse(self.capture.exists())
+
+    def test_req_d_005_apply_allows_explicit_clear_of_both_m1_slots(self):
+        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\n")
+        self.assertEqual(0, self.run_apply().returncode)
+        self.assertTrue(self.capture.exists())
 
 
 if __name__ == "__main__":
