@@ -330,3 +330,12 @@ make identity-receipt-key-init/identity-receipt-key-inspect通过IDENTITY_RECEIP
 IDENTITY_RECEIPT_KEY_DIRECTORY；文件名mac.key，700目录、600/400文件，所有者为身份进程UID。
 新旧摘要提供方不能混跑，回退须使用理解保护格式的版本。
 证据及恢复说明见docs/33-P4回执保护与并发验收.md。
+
+### M1配置读取与审计令牌同步（任务卡34）
+
+凭据工具为M1同时更新D_IDENTITY_AUDIT_TOKEN与M1_CHECKIN_CONFIG_TOKEN，
+一次环境文件锁/原子替换写入相同令牌；撤销显式清空两者。
+应用M1覆盖前要求两个槽都存在且相同，允许同时为空；旧单槽文件先renew再apply。
+父进程陈旧配置令牌会被清除，不覆盖受限文件中的新值。
+现有服务身份授权不变，配置读取使用已有有效身份规则。
+见docs/35-P4配置读取凭据接线验收.md；本块不接线通知凭证或修改M1业务逻辑。
