@@ -158,7 +158,7 @@ paths:
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
-        - { name: resourceKind, in: query, schema: { type: string, enum: [users, departments, roles, permissions] } }
+        - { name: resourceKind, in: query, schema: { type: string, enum: [users, departments, roles, permissions, service-accounts] } }
         - { name: resourceId, in: query, schema: { $ref: '#/components/schemas/Id' } }
       responses:
         '200': { $ref: '#/components/responses/AdminChangesOk' }
@@ -353,6 +353,7 @@ paths:
         幂等键按管理员与端点隔离；回执不含口令或令牌。权限只允许
         AUDIT_SUBMIT、IDENTITY_AUTHORIZE_ANY、SEAT_STATE_HISTORY_READ 的显式子集。
         服务登录沿用 auth/login，令牌增加 service 声明；绑定撤销即使令牌未过期也失效。
+        发行与撤销分别保存最小管理变更、操作者和时间，不记录口令或令牌。
       parameters:
         - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
