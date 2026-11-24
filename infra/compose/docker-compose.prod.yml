@@ -22,42 +22,56 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   d-identity:
+    build: !reset null
+    image: ${CSP_IMAGE_D_IDENTITY:-ghcr.io/fdu-sspm-2026-group3/campus-resource-platform/d-identity:${IMAGE_TAG:-UNRELEASED}}
     environment:
       SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38084:8080"
 
   d-space:
+    build: !reset null
+    image: ${CSP_IMAGE_D_SPACE:-ghcr.io/fdu-sspm-2026-group3/campus-resource-platform/d-space:${IMAGE_TAG:-UNRELEASED}}
     environment:
       SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38085:8080"
 
   d-notify:
+    build: !reset null
+    image: ${CSP_IMAGE_D_NOTIFY:-ghcr.io/fdu-sspm-2026-group3/campus-resource-platform/d-notify:${IMAGE_TAG:-UNRELEASED}}
     environment:
       SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38086:8080"
 
   m1-seat:
+    build: !reset null
+    image: ${CSP_IMAGE_M1_SEAT:-ghcr.io/fdu-sspm-2026-group3/campus-resource-platform/m1-seat:${IMAGE_TAG:-UNRELEASED}}
     environment:
       SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38081:8080"
 
   m2-room:
+    build: !reset null
+    image: ${CSP_IMAGE_M2_ROOM:-ghcr.io/fdu-sspm-2026-group3/campus-resource-platform/m2-room:${IMAGE_TAG:-UNRELEASED}}
     environment:
       SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38082:8080"
 
   m3-ticket:
+    build: !reset null
+    image: ${CSP_IMAGE_M3_TICKET:-ghcr.io/fdu-sspm-2026-group3/campus-resource-platform/m3-ticket:${IMAGE_TAG:-UNRELEASED}}
     environment:
       SPRING_PROFILES_ACTIVE: prod
     ports:
       - "38083:8080"
 
   web:
+    build: !reset null
+    image: ${CSP_IMAGE_WEB:-ghcr.io/fdu-sspm-2026-group3/campus-resource-platform/web:${IMAGE_TAG:-UNRELEASED}}
     ports:
       - "38080:80"
 
