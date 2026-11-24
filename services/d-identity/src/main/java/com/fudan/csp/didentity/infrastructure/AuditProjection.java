@@ -19,16 +19,24 @@ public class AuditProjection implements AuditDelivery {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final Clock clock;
+    private volatile boolean stopped;
 
     public AuditProjection(JdbcTemplate jdbc,PlatformTransactionManager manager,Clock clock) {
         this.jdbc=jdbc; this.transactions=new TransactionTemplate(manager); this.clock=clock;
         this.transactions.setTimeout(20);
     }
 
+    @jakarta.annotation.PreDestroy
+    public void stop() {
+        stopped=true;
+        synchronized(this) { LOG.debug("审计后台投递已停止"); }
+    }
+
     @Override
-    public int drain() {
+    public synchronized int drain() {
+        if(stopped) return 0;
         int delivered=0;
-        for(int i=0;i<20;i++) {
+        for(int i=0;i<20 && !stopped;i++) {
             String[] selected={null};
             try {
                 boolean changed=Boolean.TRUE.equals(transactions.execute(status -> {
