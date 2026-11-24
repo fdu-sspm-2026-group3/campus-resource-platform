@@ -17,6 +17,8 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   d-identity:
+    environment:
+      SPRING_PROFILES_ACTIVE: test
     ports:
       - "28084:8080"
 
