@@ -31,7 +31,7 @@ class SnapshotTest(unittest.TestCase):
             self.assertEqual(0o600, file.stat().st_mode & 0o777)
             command = ["docker", "compose", "-p", project, "-f", str(file)]
             try:
-                created = subprocess.run(command + ["create", "--pull", "missing", "--no-build", "--no-deps", "postgres"],
+                created = subprocess.run(command + ["create", "--pull", "missing", "--no-build", "postgres"],
                                          capture_output=True, text=True, timeout=60)
                 self.assertEqual(0, created.returncode)
                 container = subprocess.check_output(command + ["ps", "-aq"], text=True).strip()
