@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,7 +21,6 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -27,7 +28,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest
 @AutoConfigureMockMvc(print=MockMvcPrint.NONE)
 @Testcontainers
-@Transactional
 class IdentityDirectoryHttpTest {
     private static final String BASE="/api/d/identity/v1/admin/";
     @Container @ServiceConnection
@@ -35,6 +35,17 @@ class IdentityDirectoryHttpTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
+
+    @BeforeEach
+    void resetOwnedDisposableDatabase() {
+        // HTTP requests must own real transactions; an outer test transaction hides rollback boundaries.
+        Flyway fixture=Flyway.configure().dataSource(PG.getJdbcUrl(),PG.getUsername(),PG.getPassword())
+                .locations("classpath:db/migration").placeholders(Map.of("m2DemoRoomId","0"))
+                .cleanDisabled(false).load();
+        fixture.clean();
+        fixture.migrate();
+    }
+
 
     @ParameterizedTest
     @ValueSource(strings={"departments","roles","permissions"})
