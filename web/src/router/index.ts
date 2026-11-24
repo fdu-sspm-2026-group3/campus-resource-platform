@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { identitySession } from '@/shared/auth/session'
+import { createNavigationGuard } from '@/shared/auth/policy'
 
 /**
  * 路由表
@@ -11,6 +13,8 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
  */
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/student/seat' },
+  { path: '/login', component: () => import('@/shared/auth/Login.vue') },
+  { path: '/forbidden', component: () => import('@/shared/auth/Forbidden.vue') },
 
   // ---- 学生端 /student/* -----------------------------------------------------
   {
@@ -53,7 +57,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/identity',
     name: 'admin-identity',
-    component: () => import('@/admin/identity/Index.vue'),        // owner: G2 (P4)
+    component: () => import('@/admin/identity/Index.vue'),
+    props: () => ({ profile: identitySession.profile.value }),        // owner: G2 (P4)
   },
   {
     path: '/admin/ticket',
@@ -79,9 +84,6 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
-// TODO(G2 / P4)：接入 d-identity 的登录态与权限守卫（REQ-M2-001）
-//   - 未登录 → 跳转登录页
-//   - 无权限 → 展示"缺少权限 XXX"，不静默失败
-// router.beforeEach(async (to) => { ... })
+router.beforeEach(createNavigationGuard(() => identitySession.refresh()))
 
 export default router
