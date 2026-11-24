@@ -9,7 +9,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -38,6 +41,8 @@ class IdentityConfigHttpTest {
 
     private static final String BASE = "/api/d/identity/v1";
     private static final String KEY = "m1.booking.max-hours";
+    // 此编号只用于 Testcontainers 内的配置夹具，与演示环境教室编号无关。
+    private static final String ROOM_DURATION_KEY = "m2.room.73001.max-booking-minutes";
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Container
@@ -227,5 +232,96 @@ class IdentityConfigHttpTest {
         update(KEY, 2, auth, "cfg-conflict")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code", is("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {60, 90, 120, 2147483647L})
+    void req_d_005_roomDurationAcceptsIntegerRangeAndReplays(long minutes) throws Exception {
+        seedRoomDuration();
+        String auth = admin();
+        String first = update(ROOM_DURATION_KEY, minutes, auth, "room-duration-valid")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var response = JSON.readTree(first);
+        assertThat(response.path("value").isIntegralNumber()).isTrue();
+        assertThat(response.path("value").asLong()).isEqualTo(minutes);
+        assertThat(response.path("version").asLong()).isEqualTo(8);
+
+        String replay = update(ROOM_DURATION_KEY, minutes, auth, "room-duration-valid")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(replay).isEqualTo(first);
+        read(ROOM_DURATION_KEY, auth)
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"8\""));
+        assertThat(jdbc.queryForObject("SELECT config_value::text FROM system_config WHERE config_key = ?",
+                String.class, ROOM_DURATION_KEY)).isEqualTo(Long.toString(minutes));
+        assertThat(jdbc.queryForObject("SELECT version FROM system_config WHERE config_key = ?",
+                Long.class, ROOM_DURATION_KEY)).isEqualTo(8);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM system_config_history WHERE config_key = ?",
+                Integer.class, ROOM_DURATION_KEY)).isEqualTo(1);
+        assertThat(jdbc.queryForMap("SELECT old_value::text AS old_value, new_value::text AS new_value, version "
+                        + "FROM system_config_history WHERE config_key = ?", ROOM_DURATION_KEY))
+                .containsEntry("old_value", "120")
+                .containsEntry("new_value", Long.toString(minutes))
+                .containsEntry("version", 8L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM login_receipt WHERE idempotency_key = ?",
+                Integer.class, "room-duration-valid")).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"59", "-1", "2147483648", "9223372036854775808", "60.5",
+            "\"60\"", "null", "true", "{}", "[]"})
+    void req_d_005_roomDurationRejectsInvalidValueWithoutChangingState(String valueJson) throws Exception {
+        seedRoomDuration();
+        String auth = admin();
+        Map<String, Object> before = jdbc.queryForMap(
+                "SELECT * FROM system_config WHERE config_key = ?", ROOM_DURATION_KEY);
+
+        var result = mvc.perform(put(BASE + "/configs/" + ROOM_DURATION_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", auth)
+                        .header("Idempotency-Key", "room-duration-invalid")
+                        .content("{\"value\":" + valueJson + "}"))
+                .andReturn().getResponse();
+        var error = JSON.readTree(result.getContentAsString());
+        // 同时保留响应与数据库的失败证据，防止状态码断言提前终止而漏查副作用。
+        SoftAssertions softly = new SoftAssertions();
+        softly.assertThat(result.getStatus()).as("非法配置应返回 400，value=%s", valueJson).isEqualTo(400);
+        softly.assertThat(error.path("code").asText()).isEqualTo("INVALID_ARGUMENT");
+        softly.assertThat(error.path("traceId").asText()).isNotBlank();
+        softly.assertThat(error.path("message").asText()).isNotBlank();
+        softly.assertThat(error.path("details").isObject()).isTrue();
+        softly.assertThat(jdbc.queryForMap("SELECT * FROM system_config WHERE config_key = ?", ROOM_DURATION_KEY))
+                .as("拒绝写入后值、版本、修改人及时间均保持原值").isEqualTo(before);
+        softly.assertThat(jdbc.queryForObject("SELECT count(*) FROM system_config_history WHERE config_key = ?",
+                Integer.class, ROOM_DURATION_KEY)).as("拒绝写入不新增历史").isZero();
+        softly.assertThat(jdbc.queryForObject("SELECT count(*) FROM login_receipt WHERE idempotency_key = ?",
+                Integer.class, "room-duration-invalid")).as("拒绝写入不保存成功回执").isZero();
+        String readBody = read(ROOM_DURATION_KEY, auth).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var current = JSON.readTree(readBody);
+        softly.assertThat(current.path("value").asLong()).isEqualTo(120);
+        softly.assertThat(current.path("version").asLong()).isEqualTo(7);
+        softly.assertAll();
+    }
+
+    @Test
+    void req_d_005_roomDurationMissingKeyReturns404WithoutCreatingConfig() throws Exception {
+        String auth = admin();
+        read(ROOM_DURATION_KEY, auth).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code", is("CONFIG_KEY_NOT_FOUND")));
+        update(ROOM_DURATION_KEY, 60, auth, "room-duration-missing")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code", is("CONFIG_KEY_NOT_FOUND")));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM system_config WHERE config_key = ?",
+                Integer.class, ROOM_DURATION_KEY)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM system_config_history WHERE config_key = ?",
+                Integer.class, ROOM_DURATION_KEY)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM login_receipt WHERE idempotency_key = ?",
+                Integer.class, "room-duration-missing")).isZero();
+    }
+
+    private void seedRoomDuration() {
+        jdbc.update("INSERT INTO system_config(config_key, config_value, version) VALUES (?, '120'::jsonb, 7)",
+                ROOM_DURATION_KEY);
     }
 }
