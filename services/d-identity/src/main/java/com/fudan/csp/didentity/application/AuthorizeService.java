@@ -1,6 +1,6 @@
 package com.fudan.csp.didentity.application;
 
-import com.fudan.csp.didentity.domain.IdentityException;
+import com.fudan.csp.didentity.infrastructure.IdentityUserRepository;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -11,16 +11,28 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuthorizeService {
 
     private final RbacAuthorization rbac;
+    private final AuditAccess access;
+    private final IdentityUserRepository users;
 
-    public AuthorizeService(RbacAuthorization rbac) {
+    public AuthorizeService(RbacAuthorization rbac, AuditAccess access, IdentityUserRepository users) {
         this.rbac = rbac;
+        this.access = access;
+        this.users = users;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public Decision authorize(long callerId, long subjectId, String permission) {
-        // No cross-subject caller policy has been provisioned. Headers alone cannot authorize it.
+    public Decision authorize(long callerId, long subjectId, String permission,
+            String signedService, String callerHeader) {
         if (callerId != subjectId) {
-            throw new IdentityException(403, "FORBIDDEN_MISSING_PERMISSION", "无权查询其他用户的权限");
+            access.require(callerId, "IDENTITY_AUTHORIZE_ANY");
+            var registered = users.findServiceCode(callerId);
+            // An old service token must not become an ordinary privileged account after unbinding.
+            if (signedService != null || registered.isPresent()) {
+                String service = registered.orElseThrow(AuditAccess::forbidden);
+                if (!service.equals(signedService) || !service.equals(callerHeader)) {
+                    throw AuditAccess.forbidden();
+                }
+            }
         }
         boolean allowed = rbac.hasPermission(subjectId, permission);
         List<String> roles = rbac.resolveRoles(subjectId).stream().sorted().toList();
