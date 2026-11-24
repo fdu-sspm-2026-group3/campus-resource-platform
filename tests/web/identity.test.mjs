@@ -87,3 +87,28 @@ test('req_d_001_editing_a_pending_intent_cannot_silently_submit_another_body', a
   release('first')
   assert.equal(await pending, 'first')
 })
+
+test('req_d_002_navigation_uses_live_permissions_and_never_role_names', async () => {
+  const { createNavigationGuard } = await server.ssrLoadModule('/src/shared/auth/policy.ts')
+  let permissions = ['IDENTITY_MANAGE'], calls = 0
+  const guard = createNavigationGuard(async () => { calls++; return profile(permissions, ['SYSTEM_ADMIN']) })
+  assert.equal(await guard({ path: '/admin/identity', fullPath: '/admin/identity' }), true)
+  permissions = []
+  assert.equal((await guard({ path: '/admin/identity', fullPath: '/admin/identity' })).path, '/forbidden')
+  assert.equal(calls, 2)
+})
+test('req_d_002_login_redirects_stay_inside_the_application', async () => {
+  const { safeNext } = await server.ssrLoadModule('/src/shared/auth/policy.ts')
+  for (const target of ['https://example.com', '//example.com', 'javascript:alert(1)', '/login', '/%2f%2fexample.com'])
+    assert.equal(safeNext(target, profile([])), '/student/seat')
+  assert.equal(safeNext('/admin/identity?tab=roles', profile(['IDENTITY_MANAGE'])), '/admin/identity?tab=roles')
+})
+test('req_d_002_identity_outage_or_missing_session_never_allows_an_admin_page', async () => {
+  const { createNavigationGuard } = await server.ssrLoadModule('/src/shared/auth/policy.ts')
+  const missing = createNavigationGuard(async () => null)
+  assert.equal((await missing({ path: '/admin/identity', fullPath: '/admin/identity' })).path, '/login')
+  const unavailable = createNavigationGuard(async () => { throw new Error('offline') })
+  const decision = await unavailable({ path: '/admin/identity', fullPath: '/admin/identity' })
+  assert.equal(decision.path, '/login')
+  assert.equal(decision.query.unavailable, '1')
+})
