@@ -141,6 +141,66 @@ x-notification-templates:
 #   例：/api/d/notify/v1/messages  →  /messages
 # ==============================================================================
 paths:
+  /inbox:
+    get:
+      tags: [Messages]
+      summary: 本人通知中心（含管理员本人）
+      description: |
+        仅当前用户作为 recipients.userId 的 SENT/FAILED 消息可见，未来和取消消息不展示。
+        服务凭证不能使用；无他人ID参数、不返回收件人地址或推测来源。
+      operationId: listInbox
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: unreadOnly, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: 本人消息，total为过滤后总数，unreadCount为本人全收件箱未读数
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, unreadCount, page, size]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/InboxMessage' } }
+                  total: { type: integer, format: int64 }
+                  unreadCount: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+        '400': { $ref: '#/components/responses/InboxInvalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+  /inbox/{messageId}/read:
+    put:
+      tags: [Messages]
+      summary: 本人通知单向设置为已读
+      description: |
+        业务幂等键为messageId＋JWT/current /me用户，无请求体。
+        首次readAt持久化；重复及并发返回首次数据库时间、不影响其他收件人。
+        即使管理员也不能替他人已读，服务返回403。非本人可见消息返回404。
+        身份失败不写记录，不使用JWT陈旧权限替代实时身份确认。
+      operationId: markInboxRead
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - { name: messageId, in: path, required: true, schema: { type: string, maxLength: 64 } }
+      responses:
+        '200':
+          description: 首次或重放已读回执
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messageId, readAt]
+                properties:
+                  messageId: { type: string }
+                  readAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/InboxInvalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/InboxNotFound' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
   /messages:
     # ★ 幂等键只属于写操作，因此放在 post 的 operation 级，不能放在 path 级。
     #   OpenAPI 的 path 级 parameters 对该路径下**所有** operation 生效，
@@ -688,6 +748,16 @@ paths:
 # ==============================================================================
 components:
   responses:
+    InboxInvalid:
+      description: 参数校验失败 INVALID_ARGUMENT
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InboxNotFound:
+      description: 本人通知不存在 RESOURCE_NOT_FOUND
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     Unauthenticated:
       description: 未登录、令牌无效或账号停用 UNAUTHENTICATED
       content:
@@ -738,6 +808,17 @@ components:
       schema: { type: string }
 
   schemas:
+    InboxMessage:
+      type: object
+      required: [messageId, subject, body, status, channel, createdAt]
+      properties:
+        messageId: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        status: { type: string, enum: [SENT, FAILED] }
+        channel: { $ref: '#/components/schemas/Channel' }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, 'null'], format: date-time }
     # --------------------------------------------------------------------------
     # 枚举
     # --------------------------------------------------------------------------
