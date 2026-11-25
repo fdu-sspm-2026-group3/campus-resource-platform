@@ -7,7 +7,10 @@ export CLOUD_RUNNER_NAME CLOUD_RUNNER_URL CLOUD_RUNNER_USER
 export IDENTITY_KEY_DIRECTORY IDENTITY_RECEIPT_KEY_DIRECTORY
 
 .PHONY: test-cloud test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow
-test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow
+test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow test-cloud-production
+.PHONY: test-cloud-production
+test-cloud-production:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_production.py' -v
 test-cloud-compose:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_compose.py' -v
 test-cloud-bootstrap:
