@@ -43,6 +43,8 @@ BEGIN
             'ROOM_CREATE_V2','ROOM_UPDATE_V2','ROOM_DELETE_V2','SEAT_BATCH_CREATE_V2','SEAT_UPDATE_V2',
             'ROOM_AVAILABILITY_V2'
         ));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_space_write_reply') THEN
         ALTER TABLE space_write_receipt ADD CONSTRAINT ck_space_write_reply CHECK (
             (operation IN ('ROOM_DELETE','ROOM_DELETE_V2') AND response_status=204 AND response_body IS NULL)
             OR (response_body IS NOT NULL AND (
