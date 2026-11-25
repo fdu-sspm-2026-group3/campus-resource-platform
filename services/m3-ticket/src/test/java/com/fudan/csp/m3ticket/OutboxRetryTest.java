@@ -6,6 +6,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fudan.csp.m3ticket.application.OutboxDispatchService;
+import com.fudan.csp.m3ticket.application.TicketTransitionWriter;
+import com.fudan.csp.m3ticket.domain.ticket.TicketAction;
+import com.fudan.csp.m3ticket.domain.ticket.TransitionCommand;
+import com.fudan.csp.m3ticket.infrastructure.M3OutboxRepository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Map;
@@ -71,11 +75,81 @@ class OutboxRetryTest {
     @Autowired
     OutboxDispatchService dispatcher;
 
+    @Autowired
+    TicketTransitionWriter writer;
+
+    @Autowired
+    M3OutboxRepository outbox;
+
     @BeforeEach
     void prepare() {
         TicketFixture.clear(jdbc);
         jdbc.update("DELETE FROM m3_outbox");
         RoomBlockStub.reset();
+    }
+
+    @Test
+    void req_x_007_committedStartRetainsWritebackBeforeAnyHttp() {
+        long id = seedTicket("DISPATCHED", false);
+        writer.apply(new TransitionCommand(id, ASSIGNEE, TicketAction.START, null), "crash-start", "{}");
+        assertThat(RoomBlockStub.CALLS).isEmpty();
+        assertThat(jdbc.queryForList("SELECT action FROM m3_outbox WHERE ticket_id = ?", String.class, id))
+                .containsExactly("BLOCK_ROOM");
+        assertThat(dispatcher.dispatchDue(NOW.plusSeconds(1))).isEqualTo(1);
+        assertThat(RoomBlockStub.CALLS).containsExactly("block:" + id);
+    }
+
+    @Test
+    void req_x_007_enqueueFailureRollsBackStateAndTransition() {
+        long id = seedTicket("DISPATCHED", false);
+        jdbc.execute("ALTER TABLE m3_outbox ADD CONSTRAINT test_no_block CHECK (action <> 'BLOCK_ROOM')");
+        try {
+            assertThat(catchThrowable(() -> writer.apply(
+                    new TransitionCommand(id, ASSIGNEE, TicketAction.START, null), "failed-enqueue", "{}")))
+                    .isNotNull();
+            assertThat(jdbc.queryForObject("SELECT status FROM tickets WHERE id = ?", String.class, id))
+                    .isEqualTo("DISPATCHED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE ticket_id = ?",
+                    Integer.class, id)).isZero();
+            assertThat(RoomBlockStub.CALLS).isEmpty();
+        } finally {
+            jdbc.execute("ALTER TABLE m3_outbox DROP CONSTRAINT test_no_block");
+        }
+    }
+
+    @Test
+    void req_x_002_acceptWhileBlockUnconfirmedQueuesReleaseInOrder() throws Exception {
+        long id = seedTicket("DISPATCHED", false);
+        RoomBlockStub.failing = true;
+        start(id, "order-start").andExpect(status().isAccepted());
+        writer.apply(new TransitionCommand(id, ASSIGNEE, TicketAction.COMPLETE, "维修完成且现场验证"),
+                "order-complete", "{\"note\":\"维修完成且现场验证\"}");
+        accept(id, "order-accept").andExpect(status().isAccepted());
+        assertThat(jdbc.queryForList("SELECT action FROM m3_outbox WHERE ticket_id = ? ORDER BY id",
+                String.class, id)).containsExactly("BLOCK_ROOM", "RELEASE_ROOM");
+        assertThat(RoomBlockStub.CALLS).containsExactly("block:" + id);
+        RoomBlockStub.failing = false;
+        assertThat(dispatcher.dispatchDue(NOW.plusSeconds(30))).isEqualTo(1);
+        assertThat(dispatcher.dispatchDue(NOW.plusSeconds(31))).isEqualTo(1);
+        assertThat(RoomBlockStub.CALLS).containsExactly("block:" + id, "block:" + id, "release:" + id);
+        assertThat(jdbc.queryForObject("SELECT room_block_active FROM tickets WHERE id = ?",
+                Boolean.class, id)).isFalse();
+        assertThat(jdbc.queryForList("SELECT status FROM m3_outbox WHERE ticket_id = ?", String.class, id))
+                .containsOnly("SENT").hasSize(2);
+    }
+
+    @Test
+    void req_x_007_expiredClaimCannotOverwriteNewerConfirmation() throws Exception {
+        long id = seedTicket("DISPATCHED", false);
+        RoomBlockStub.failing = true;
+        start(id, "stale-claim").andExpect(status().isAccepted());
+        var old = outbox.claimDue(NOW.plusSeconds(30), 1).get(0);
+        var newer = outbox.claimDue(NOW.plusSeconds(150), 1).get(0);
+        outbox.markSent(newer.id(), NOW.plusSeconds(151));
+        outbox.markRetry(old.id(), old.attempts(), java.time.Duration.ofSeconds(15),
+                "late failure", NOW.plusSeconds(152));
+        assertThat(jdbc.queryForObject("SELECT last_error FROM m3_outbox WHERE id = ?",
+                String.class, old.id())).isNull();
     }
 
     @Test
