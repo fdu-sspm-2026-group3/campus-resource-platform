@@ -103,6 +103,9 @@ public class MigrationProbe {
         schema.put("functions", rows(c, "SELECT p.proname,pg_get_functiondef(p.oid) AS definition FROM pg_proc p"
                 + " JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prokind='f' ORDER BY p.proname"));
         schema.put("views", rows(c, "SELECT viewname,definition FROM pg_views WHERE schemaname='public' ORDER BY viewname"));
+        schema.put("triggers", rows(c, "SELECT rel.relname,t.tgname,pg_get_triggerdef(t.oid) AS definition"
+                + " FROM pg_trigger t JOIN pg_class rel ON rel.oid=t.tgrelid JOIN pg_namespace n ON n.oid=rel.relnamespace"
+                + " WHERE n.nspname='public' AND NOT t.tgisinternal ORDER BY rel.relname,t.tgname"));
         String schemaDigest = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                 .digest(JSON.writeValueAsBytes(schema)));
         var sequences = new TreeMap<String, Object>();
