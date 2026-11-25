@@ -11,12 +11,17 @@ import org.springframework.test.context.DynamicPropertySource;
 abstract class NotifyHttpTest {
     static final NotifyIdentityFixture IDENTITY = new NotifyIdentityFixture();
     @Autowired(required = false) TestRestTemplate authenticatedHttp;
+    @Autowired(required = false) org.springframework.jdbc.core.JdbcTemplate cleanupJdbc;
 
     @DynamicPropertySource
     static void identity(DynamicPropertyRegistry registry) { IDENTITY.properties(registry); }
 
     @BeforeEach
     void credentials() {
+        if (cleanupJdbc != null) {
+            cleanupJdbc.update("DELETE FROM notify_delivery_attempt");
+            cleanupJdbc.update("DELETE FROM notify_message_read");
+        }
         if (authenticatedHttp == null) return;
         authenticatedHttp.getRestTemplate().setInterceptors(java.util.List.of((request, body, execution) -> {
             boolean send = request.getMethod() == HttpMethod.POST
