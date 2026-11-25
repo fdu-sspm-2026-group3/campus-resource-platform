@@ -13,7 +13,7 @@ class SpaceManagementConcurrencyTest extends ManagementHttpFixture {
         var gate=new CountDownLatch(1); var pool=Executors.newFixedThreadPool(2);
         try {
             var a=pool.submit(() -> {gate.await();return call("POST",V2+"/rooms/"+first+"/seats:batch",body,key);});
-            var b=pool.submit(() -> {gate.await();return call("POST",V2+"/rooms/"+second+"/seats:batch",body,key);});
+            var b=pool.submit(() -> {gate.await();return call("POST",V2+"/rooms/"+second+"/seats:batch",body,UUID.randomUUID().toString());});
             gate.countDown();
             assertThat(List.of(a.get(15,TimeUnit.SECONDS).statusCode(),b.get(15,TimeUnit.SECONDS).statusCode()))
                     .containsExactlyInAnyOrder(201,409);
