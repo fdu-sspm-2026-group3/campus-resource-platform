@@ -4,6 +4,10 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import com.fudan.csp.m2room.application.ApprovalRuleSelector;
+import com.fudan.csp.m2room.application.BookingRequest;
+import com.fudan.csp.m2room.infrastructure.BookingSubmissionRepository;
 
 class ApprovalRulesTest extends CompleteWorkflowFixture {
     @Test void req_m2_003_priorityExactAnyAndFrozenMultiLevelSnapshot() throws Exception {
@@ -53,6 +57,64 @@ class ApprovalRulesTest extends CompleteWorkflowFixture {
             error(call("/approval-rules", HttpMethod.PUT, 99, UUID.randomUUID().toString(), Map.of("rules", List.of(r))),
                     400, "INVALID_ARGUMENT");
         }
+    }
+
+    @Test void req_m2_005_legacyTimeoutOneMinuteIsAcceptedAndSelected() throws Exception {
+        assertLegacyTimeout(1);
+    }
+
+    @Test void req_m2_005_legacyTimeoutMaximumIsAcceptedAndSelected() throws Exception {
+        assertLegacyTimeout(525600);
+    }
+
+    private void assertLegacyTimeout(int timeout) throws Exception {
+        var selector = assertDoesNotThrow(() ->
+                new ApprovalRuleSelector(jdbc, new BookingSubmissionRepository(jdbc, JSON), timeout));
+        var selected = selector.select(BookingRequest.parse(JSON.valueToTree(request())),
+                JSON.valueToTree(Map.of("roomId", 7, "type", "CLASSROOM")));
+        assertThat(selected.nodes()).containsExactly(new ApprovalRuleSelector.Node(1, 20, timeout));
+        assertThat(selected.legacyVersion()).isEqualTo(jdbc.queryForObject(
+                "SELECT id FROM approval_flow_version WHERE room_id=7 AND is_active", Long.class));
+        assertThat(selected.ruleId()).isNull();
+        assertThat(selected.ruleVersion()).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_booking", Integer.class)).isZero();
+    }
+
+    @Test void req_m2_003_eightLevelChainIsAcceptedAndSnapshotsEveryConfiguredNode() throws Exception {
+        var configured = rules("eight-level", rule("CLASSROOM", "课程讨论", 1, 60, 60, 1,2,3,4,5,6,7,8));
+        long id = submit("eight-level-booking");
+        var booking = detail(id);
+        assertThat(booking.path("ruleVersion").asLong()).isEqualTo(configured.path("version").asLong());
+        assertThat(booking.path("currentLevel").asInt()).isEqualTo(1);
+        assertThat(booking.path("status").asText()).isEqualTo("PENDING_L1");
+        assertThat(booking.path("approvalChain")).hasSize(8);
+        for (int i = 0; i < 8; i++) {
+            var node = booking.path("approvalChain").get(i);
+            assertThat(node.path("level").asInt()).isEqualTo(i + 1);
+            assertThat(node.path("approverId").asLong()).isEqualTo(20 + i);
+            assertThat(node.path("timeoutMinutes").asInt()).isEqualTo(i + 1);
+            assertThat(node.path("status").asText()).isEqualTo(i == 0 ? "PENDING" : "NOT_STARTED");
+        }
+        assertThat(booking.path("approvalChain").get(0).path("deadlineAt").asText())
+                .isEqualTo(NOW.plusSeconds(60).toString());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_node WHERE booking_id=?", Integer.class, id))
+                .isEqualTo(8);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_submission_receipt", Integer.class)).isEqualTo(1);
+    }
+
+    @Test void req_m2_003_historicalLevelGapRejectsSubmissionWithoutReceiptOrWorkflowEffects() throws Exception {
+        rules("three-level", rule("ANY", "ANY", 1, 60, 60, 1,2,3));
+        // Historical soft deletion can leave a valid-range but discontinuous chain.
+        jdbc.update("UPDATE approval_rule_node SET deleted_at=? WHERE level=2", java.sql.Timestamp.from(NOW));
+        assertThat(jdbc.queryForList("SELECT level FROM approval_rule_node WHERE deleted_at IS NULL ORDER BY level",
+                Integer.class)).containsExactly(1, 3);
+        error(call("/room-bookings", HttpMethod.POST, 10, "gap-booking", request()),
+                409, "APPROVAL_CHAIN_NOT_CONFIGURED");
+        for (String table : List.of("room_booking", "approval_node", "approval_record", "booking_submission_receipt",
+                "m2_writeback_outbox", "m2_event_outbox")) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).as(table).isZero();
+        }
+        assertThat(WRITES).isEmpty();
     }
 
     Map<String, Object> request() {
