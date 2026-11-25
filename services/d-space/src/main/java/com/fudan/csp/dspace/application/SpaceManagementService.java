@@ -23,9 +23,9 @@ public class SpaceManagementService {
         this.repository=repository; this.json=json; this.clock=clock; this.rules=rules;
     }
     public record Reply(int status, JsonNode body) {}
-    public JsonNode room(long id, boolean v2) { return roomReply(requireRoom(id,v2,false)); }
+    public JsonNode room(long id, boolean v2) { return roomReply(requireRoom(id,v2,false),v2); }
     public JsonNode rooms() {
-        var result=json.createArrayNode(); repository.rooms().forEach(r -> result.add(roomReply(r))); return result;
+        var result=json.createArrayNode(); repository.rooms().forEach(r -> result.add(roomReply(r,true))); return result;
     }
     public JsonNode seats(long room, boolean v2) {
         requireRoom(room,v2,false);
@@ -36,10 +36,11 @@ public class SpaceManagementService {
         if (!v2 && !r.v1Visible()) throw new SpaceData.Missing("教室");
         return r;
     }
-    private ObjectNode roomReply(SpaceManagementRepository.RoomRow r) {
+    private ObjectNode roomReply(SpaceManagementRepository.RoomRow r, boolean v2) {
         var out=json.createObjectNode().put("roomId",r.id()).put("name",r.name()).put("location",r.location())
                 .put("capacity",r.capacity()).put("active",r.active()).put("visibility",r.visibility());
-        out.set("departmentId",json.valueToTree(r.department())); out.set("floor",json.valueToTree(r.floor())); return out;
+        out.set("departmentId",json.valueToTree(r.department())); out.set("floor",json.valueToTree(r.floor()));
+        if(v2) out.put("roomType",r.roomType()); return out;
     }
     private ObjectNode seatReply(SpaceManagementRepository.SeatRow s, boolean v2) {
         var out=json.createObjectNode().put("seatId",s.id()).put("roomId",s.room())
@@ -88,13 +89,20 @@ public class SpaceManagementService {
                 after=items; status=201;
             } else {
                 SpaceManagementRepository.RoomRow previous=operation.equals("ROOM_CREATE")?null:requireRoom(roomId,v2,true);
-                if(previous!=null) before=roomReply(previous);
+                if(previous!=null) before=roomReply(previous,v2);
                 if(before!=null && (operation.equals("ROOM_UPDATE") || operation.equals("ROOM_DELETE")))
                     ((ObjectNode)before).set("openingRules",rules.getObject().configuration(roomId));
                 switch(operation) {
                     case "ROOM_CREATE", "ROOM_UPDATE" -> {
                         if(!body.isObject()) throw new AvailabilityFailure.Invalid();
                         var input=body.deepCopy();
+                        String type=null;
+                        if(v2 && body.has("roomType")) {
+                            var value=((ObjectNode)input).remove("roomType");
+                            if(!value.isTextual() || !value.textValue().matches("[A-Z][A-Z0-9_]{0,39}"))
+                                throw new AvailabilityFailure.Invalid();
+                            type=value.textValue();
+                        }
                         boolean school=v2 && body.has("departmentId") && body.get("departmentId").isNull();
                         if(school) ((ObjectNode)input).put("departmentId",1);
                         if(previous!=null) {
@@ -107,8 +115,9 @@ public class SpaceManagementService {
                         Long department=school?null:c.departmentId();
                         if(previous==null) { roomId=repository.create(c,department,now); status=201; }
                         else repository.update(roomId,c,department,now);
+                        if(type!=null) repository.roomType(roomId,type);
                         repository.replaceRules(roomId,c,body.has("weeklyOpenWindows"),body.has("openWindowExceptions"),now);
-                        after=roomReply(repository.room(roomId,false));
+                        after=roomReply(repository.room(roomId,false),v2);
                     }
                     case "ROOM_DELETE" -> {
                         if(repository.hasActiveSeats(roomId)) throw new ManagementFailure(409,"ROOM_HAS_ACTIVE_SEATS");
@@ -119,7 +128,7 @@ public class SpaceManagementService {
                                 || !body.path("reason").isTextual() || body.path("reason").textValue().isBlank())
                             throw new AvailabilityFailure.Invalid();
                         repository.availability(roomId,body.path("active").booleanValue(),now);
-                        after=roomReply(repository.room(roomId,false));
+                        after=roomReply(repository.room(roomId,false),v2);
                     }
                     default -> throw new IllegalArgumentException("Unknown operation");
                 }

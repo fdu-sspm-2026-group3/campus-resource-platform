@@ -15,12 +15,12 @@ public class SpaceManagementRepository {
     public SpaceManagementRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     public record Receipt(String hash, int status, String response) {}
     public record RoomRow(long id, String name, String location, Long department, int capacity,
-            Integer floor, String visibility, boolean active, boolean v1Visible) {}
+            Integer floor, String visibility, boolean active, boolean v1Visible, String roomType) {}
     public record SeatRow(long id, long room, String localNumber, String globalNumber, String socket, boolean active) {}
     private RoomRow roomRow(java.sql.ResultSet r, int n) throws java.sql.SQLException {
         return new RoomRow(r.getLong("id"), r.getString("name"), r.getString("location"),
                 r.getObject("department_id", Long.class), r.getInt("capacity"), r.getObject("floor", Integer.class),
-                r.getString("visibility"), r.getBoolean("active"), r.getBoolean("v1_visible"));
+                r.getString("visibility"), r.getBoolean("active"), r.getBoolean("v1_visible"), r.getString("room_type"));
     }
     private SeatRow seatRow(java.sql.ResultSet r, int n) throws java.sql.SQLException {
         return new SeatRow(r.getLong("id"), r.getLong("room_id"), r.getString("seat_no"),
@@ -58,6 +58,9 @@ public class SpaceManagementRepository {
     public void update(long id, RoomCreation c, Long department, Instant now) {
         jdbc.update("UPDATE room SET name=?,location=?,department_id=?,capacity=?,floor=?,visibility=?,updated_at=? WHERE id=?",
                 c.name(),c.location(),department,c.capacity(),c.floor(),c.visibility(),Timestamp.from(now),id);
+    }
+    public void roomType(long id, String type) {
+        jdbc.update("UPDATE room SET room_type=? WHERE id=?",type,id);
     }
     public boolean hasActiveSeats(long room) {
         return jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM seat WHERE room_id=? AND active AND deleted_at IS NULL)",
