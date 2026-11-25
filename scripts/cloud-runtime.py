@@ -13,6 +13,7 @@ import sys
 import tempfile
 from cloud_config import (ROOT, Failure, build_contexts, checked, configuration, image_checked,
                           outside_checkout, render, run, secret_file)
+from cloud_log import run_build
 
 
 @contextmanager
@@ -100,10 +101,12 @@ def execute(operation, environment):
                     with frozen.open("x") as stream:
                         os.chmod(frozen, 0o600)
                         json.dump(model, stream)
-                    run(["docker", "compose", "-p", "csp-test", "-f", str(frozen), "up", "-d",
-                         "--build", "--wait", "--wait-timeout", "300"], child, timeout=3600)
+                    run_build(["docker", "compose", "-p", "csp-test", "-f", str(frozen), "up", "-d",
+                               "--build", "--wait", "--wait-timeout", "300"], child,
+                              log_file=os.getenv("CLOUD_BUILD_LOG_FILE"), timeout=3600)
             else:
-                run(command + ["up", "-d", "--build", "--wait", "--wait-timeout", "300"], child, timeout=3600)
+                run_build(command + ["up", "-d", "--build", "--wait", "--wait-timeout", "300"], child,
+                          log_file=os.getenv("CLOUD_BUILD_LOG_FILE"), timeout=3600)
             run([sys.executable, "-B", str(ROOT / "scripts/check-deploy-version.py"), "test",
                  child["GIT_COMMIT_ID"]], child, timeout=60)
         else:
