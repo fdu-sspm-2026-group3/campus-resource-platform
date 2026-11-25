@@ -7,6 +7,8 @@ import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import java.security.interfaces.RSAPublicKey;
+import java.nio.file.Path;
+import com.fudan.csp.didentity.infrastructure.SigningKeyFile;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
@@ -28,8 +30,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 /**
  * REQ-D-002：JWT 的签发密钥与本地验签器。
  *
- * <p>密钥只存在内存中：身份服务重启后换新密钥，各消费方缓存 10 分钟后自动跟随
- * （docs/14 §1.3）。这样既不把私钥写进仓库（R-27），也不需要额外的密钥库运维。</p>
+ * <p>ADR-0010：部署密钥在受限文件中保持稳定，普通重启不撤销令牌；
+ * 仅隔离测试可显式允许内存密钥。无效秘密文件拒绝启动，不静默生成替代品。</p>
  */
 @Configuration
 public class IdentityJwtConfig {
@@ -42,14 +44,20 @@ public class IdentityJwtConfig {
     }
 
     @Bean
-    IdentitySigningKey identitySigningKey() throws Exception {
-        RSAKey key = new RSAKeyGenerator(2048)
-                .keyID(UUID.randomUUID().toString())
-                .keyUse(KeyUse.SIGNATURE)
-                .algorithm(JWSAlgorithm.RS256)
-                .generate();
-        // 只记录 kid，不记录任何密钥材料。
-        LOG.info("已生成身份服务签名密钥 kid={}（内存态，重启后更换）", key.getKeyID());
+    IdentitySigningKey identitySigningKey(
+            @Value("${d-identity.jwt.key-file:}") String file,
+            @Value("${d-identity.jwt.key-create-enabled:false}") boolean create,
+            @Value("${d-identity.jwt.ephemeral-enabled:false}") boolean ephemeral) throws Exception {
+        RSAKey key;
+        if (!file.isBlank()) {
+            key = SigningKeyFile.load(Path.of(file), create);
+            LOG.info("已载入持久身份签名密钥 kid={}", key.getKeyID());
+        } else {
+            if (!ephemeral) throw new IllegalStateException("必须配置身份签名秘密文件");
+            key = new RSAKeyGenerator(2048).keyID(UUID.randomUUID().toString())
+                    .keyUse(KeyUse.SIGNATURE).algorithm(JWSAlgorithm.RS256).generate();
+            LOG.warn("隔离临时模式：身份签名密钥不持久 kid={}", key.getKeyID());
+        }
         return new IdentitySigningKey(key);
     }
 

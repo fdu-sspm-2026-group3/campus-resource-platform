@@ -1,0 +1,11 @@
+# Profile-specific configuration has precedence over application.properties.
+# Integration tests must never load or create a developer/deployment signing secret.
+d-identity:
+  jwt:
+    key-file: ""
+    key-create-enabled: false
+    ephemeral-enabled: true
+  receipts:
+    key-file: ""
+    key-create-enabled: false
+    ephemeral-enabled: true

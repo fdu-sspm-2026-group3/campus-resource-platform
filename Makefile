@@ -14,17 +14,19 @@ SHELL := /bin/bash
 ENV          ?= dev
 PROJECT      := csp-$(ENV)
 COMPOSE_DIR  := infra/compose
-COMPOSE_FILES := -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml
-ENV_FILE     := $(COMPOSE_DIR)/.env.$(ENV)
-
-# ---- 云端覆盖（CLOUD=1）---------------------------------------------------------
-#  云主机内存有限，且镜像里 -XX:MaxRAMPercentage=75 需要一个真实的基数：
-#  没有 mem_limit 时 JVM 按整机内存算 75%，六个服务会互相挤爆。
-#  本地开发默认 CLOUD=0，不收紧限制。
 CLOUD        ?= 0
-CLOUD_FILES  := $(if $(filter 1,$(CLOUD)),-f $(COMPOSE_DIR)/docker-compose.cloud.yml,)
+CLOUD_FILES  = $(if $(filter 1,$(CLOUD)),-f $(COMPOSE_DIR)/docker-compose.cloud.yml,)
+COMPOSE_FILES ?= -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml $(CLOUD_FILES)
+ENV_FILE     ?= $(COMPOSE_DIR)/.env.$(ENV)
+COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES)
 
-COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES) $(CLOUD_FILES)
+# Re-select only Make's default files when changing ENV in a recursive deployment.
+# Explicit command-line/environment overlays remain the caller's selected configuration.
+ENV_COMPOSE_OVERRIDE = $(if $(filter file,$(origin COMPOSE_FILES)),COMPOSE_FILES="-f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(1).yml $(CLOUD_FILES)")
+
+
+include scripts/identity-tools.mk
+include scripts/production-tools.mk
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat
@@ -53,7 +55,7 @@ C_DIM   := \033[2m
 # ==============================================================================
 help: ## 显示所有可用目标
 	@printf "$(C_BOLD)校园资源服务平台 —— make 目标$(C_RESET)\n\n"
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
+	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 	  | sort \
 	  | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 	@printf "\n$(C_DIM)环境变量：ENV=dev|test|prod（默认 dev）　SVC=<服务名>　STRICT=1（警告也当失败）$(C_RESET)\n"
@@ -69,7 +71,7 @@ env-init: ## 生成三套环境的 .env 文件（从 .env.example）
 	@for e in dev test prod; do \
 	  if [ ! -f $(COMPOSE_DIR)/.env.$$e ]; then \
 	    sed -e "s/^POSTGRES_DB_SUFFIX=.*/POSTGRES_DB_SUFFIX=$$e/" \
-	        -e "s/^SPRING_PROFILES_ACTIVE=.*/SPRING_PROFILES_ACTIVE=$$e/" \
+	      -e "s/^SPRING_PROFILES_ACTIVE=.*/SPRING_PROFILES_ACTIVE=$$e/" \
 	      $(COMPOSE_DIR)/.env.example > $(COMPOSE_DIR)/.env.$$e; \
 	    echo "  created $(COMPOSE_DIR)/.env.$$e"; \
 	  else \
@@ -82,6 +84,9 @@ env-init: ## 生成三套环境的 .env 文件（从 .env.example）
 # ==============================================================================
 
 up: env-init ## 起全栈（6 服务 + PostgreSQL + 前端，共 8 个容器）ENV=dev
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py up
+else
 	@# 版本元信息：未显式提供时取当前 HEAD。compose 的 shell 环境优先于
 	@# --env-file，所以这里注入的会覆盖 .env.* 里写死的 unknown ——
 	@# 否则 /actuator/info 的提交列恒为 unknown，REQ-P-015 当场不成立。
@@ -90,18 +95,27 @@ up: env-init ## 起全栈（6 服务 + PostgreSQL + 前端，共 8 个容器）E
 	 GIT_COMMIT_BRANCH="$${GIT_COMMIT_BRANCH:-$$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}" \
 	 $(COMPOSE) up -d --build $(UP_FLAGS)
 	@$(MAKE) --no-print-directory ps
+endif
 
 up-min: env-init ## 只起指定服务（本组开发用）SVC=m1-seat,d-space
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py up-min
+else
 	$(COMPOSE) up -d postgres
 	@IFS=','; for s in $(SVC); do \
 	  echo "  starting $$s"; \
 	  $(COMPOSE) up -d --build $$s; \
 	done
 	@$(MAKE) --no-print-directory ps
+endif
 
 up-db: env-init ## 只起 PostgreSQL（纯本地调试：IDE 里跑单个服务时用）
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py up-db
+else
 	$(COMPOSE) up -d postgres
 	@$(MAKE) --no-print-directory ps
+endif
 
 up-agent: env-init ## 追加启动 DSH + agent 插件（附加项，go/no-go 通过后可用）
 	@if [ ! -d agent ]; then \
@@ -111,10 +125,18 @@ up-agent: env-init ## 追加启动 DSH + agent 插件（附加项，go/no-go 通
 	$(COMPOSE) --profile agent up -d --build
 
 down: ## 停全栈（保留数据卷）
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py down
+else
 	$(COMPOSE) down
+endif
 
 restart: ## 重启指定服务 SVC=m1-seat
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py restart
+else
 	$(COMPOSE) restart $(SVC)
+endif
 
 logs: ## 跟踪日志 SVC=m1-seat（留空看全部）
 	$(COMPOSE) logs -f --tail=200 $(SVC)
@@ -137,12 +159,16 @@ clean: ## 停全栈并删除数据卷（★ 仅 dev/test 可用，prod 被禁止
 # ==============================================================================
 
 migrate: ## 执行迁移（当前 ENV）
+ifeq ($(ENV),prod)
+	@$(PYTHON) -B scripts/production.py migrate
+else
 	@for s in $(SERVICES); do \
 	  echo "== migrate $$s"; \
 	  $(COMPOSE) exec -T $$s java -jar /app/app.jar --spring.main.web-application-type=none \
 	    --spring.flyway.enabled=true --spring.main.banner-mode=off 2>/dev/null \
 	    || echo "   (跳过：服务未运行，改为容器内 mvn flyway:migrate)"; \
 	done
+endif
 
 seed: ## 执行幂等种子（重复执行应无变化，REQ-P-023）
 	@echo "  种子数据由各服务的 R__seed_*.sql 承载，随 migrate 一并执行。"
@@ -259,7 +285,7 @@ deploy-test: ## 部署到测试环境，等待全栈健康并验证运行提交
 	  branch="$${GIT_COMMIT_BRANCH:-$$(git rev-parse --abbrev-ref HEAD)}"; \
 	  SPRING_PROFILES_ACTIVE=test POSTGRES_DB_SUFFIX=test \
 	    GIT_COMMIT_ID="$$commit" GIT_COMMIT_BRANCH="$$branch" \
-	    $(MAKE) --no-print-directory ENV=test up UP_FLAGS='--wait --wait-timeout 240'; \
+	    $(MAKE) --no-print-directory ENV=test $(call ENV_COMPOSE_OVERRIDE,test) up UP_FLAGS='--wait --wait-timeout 240'; \
 	  $(MAKE) --no-print-directory ENV=test check-deploy-version
 
 check-deploy-version: ## 校验当前环境六服务报告本次检出的完整提交号
@@ -271,11 +297,14 @@ deploy-prod: ## 部署到生产环境（需人工审批，见 docs/06）
 	  echo "  流程见 docs/03 §7.3；审批通过后使用 make deploy-prod APPROVED=yes"; \
 	  exit 1; \
 	fi
-	@$(MAKE) --no-print-directory ENV=prod up
+	@$(MAKE) --no-print-directory ENV=prod $(call ENV_COMPOSE_OVERRIDE,prod) up
 
-rollback: ## 回滚到指定版本 VERSION=v0.2.0（仅切镜像 tag，不回滚数据库）
-	@if [ -z "$(VERSION)" ]; then echo "  用法：make rollback VERSION=v0.2.0"; exit 1; fi
-	@bash scripts/rollback.sh $(VERSION)
+rollback: ## 回滚到已验证的主分支标签清单，保留数据库
+	@$(MAKE) --no-print-directory ENV=prod $(call ENV_COMPOSE_OVERRIDE,prod) _rollback-prod
+
+.PHONY: _rollback-prod
+_rollback-prod:
+	@$(PYTHON) -B scripts/production.py rollback
 
 info: ## 打印各服务当前版本与提交号（REQ-P-015）
 	@bash scripts/service-info.sh $(ENV)
@@ -289,3 +318,20 @@ e2e: ## 起全栈并跑 E2E（含 REQ-X-013 契约可用性冒烟）
 
 e2e-down: ## 清理 E2E 环境
 	@$(MAKE) --no-print-directory ENV=test clean
+
+.PHONY: test-web-identity check-web
+test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状态
+	@node --test tests/web/identity.test.mjs
+
+check-web: ## 检查前端 TypeScript 类型
+	@cd web && npm run type-check
+
+.PHONY: test-compose-isolation
+test-compose-isolation: ## 只读验证三环境实际合成配置的profile及资源隔离
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_compose_isolation.py' -v
+
+check: test-compose-isolation
+
+.PHONY: test-production
+test-production: ## 验证生产来源及启动门禁（不会启动真实生产）
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_*.py' -v

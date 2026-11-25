@@ -1,28 +1,12 @@
 import { computed, readonly, ref } from 'vue'
+import { authToken, authGeneration, setAuthToken } from '@/shared/auth/token'
 import { ApiError, http } from '@/shared/api/http'
 
 export const base = '/api/m1/v1'
-const tokenKey = 'csp.token'
-const token = ref(localStorage.getItem(tokenKey))
-const generation = ref(0)
-
+const token = authToken
 export const signedIn = computed(() => Boolean(token.value))
-export const sessionGeneration = readonly(generation)
-
-export function setStudentToken(value: string | null) {
-  if (value) localStorage.setItem(tokenKey, value)
-  else localStorage.removeItem(tokenKey)
-  if (token.value !== value) {
-    token.value = value
-    generation.value++
-  }
-}
-
-window.addEventListener('storage', event => {
-  if (event.key === tokenKey || event.key === null) {
-    setStudentToken(localStorage.getItem(tokenKey))
-  }
-})
+export const sessionGeneration = readonly(authGeneration)
+export function setStudentToken(value: string | null) { setAuthToken(value) }
 
 export type Power = 'FIXED' | 'RAIL' | 'NONE'
 export type BookingStatus = 'RESERVED' | 'CHECKED_IN' | 'COMPLETED' | 'VIOLATED' | 'CANCELLED'

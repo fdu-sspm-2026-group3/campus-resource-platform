@@ -1,0 +1,106 @@
+{
+  "sourceCommit": "df659d6c038b4a13ee71f3883ce637f4ab5c541f",
+  "sourceTree": "d8e84e64674d036388bb4dd1d903f42652aa1182",
+  "runtimeInfo": {
+    "app": {
+      "release": "dev-main-df659d6"
+    },
+    "build": {
+      "artifact": "d-identity",
+      "name": "d-identity",
+      "time": "2026-11-25T00:23:23.131Z",
+      "version": "0.1.0-SNAPSHOT",
+      "group": "com.fudan.csp"
+    },
+    "service": "d-identity",
+    "git": {
+      "commit": {
+        "id": "df659d6c038b4a13ee71f3883ce637f4ab5c541f",
+        "branch": "main"
+      }
+    }
+  },
+  "checks": {
+    "d-identity healthy": true,
+    "d-identity image retained": true,
+    "d-identity recreation boundary": true,
+    "d-space healthy": true,
+    "d-space image retained": true,
+    "d-space recreation boundary": true,
+    "d-notify healthy": true,
+    "d-notify image retained": true,
+    "d-notify recreation boundary": true,
+    "m1-seat healthy": true,
+    "m1-seat image retained": true,
+    "m1-seat recreation boundary": true,
+    "m2-room healthy": true,
+    "m2-room image retained": true,
+    "m2-room recreation boundary": true,
+    "m3-ticket healthy": true,
+    "m3-ticket image retained": true,
+    "m3-ticket recreation boundary": true,
+    "postgres healthy": true,
+    "postgres image retained": true,
+    "postgres recreation boundary": true,
+    "web healthy": true,
+    "web image retained": true,
+    "web recreation boundary": true,
+    "persistent identity volume retained": true,
+    "fixed readonly application artifact": true,
+    "runtime source metadata": true,
+    "signing key identity survived restart": true,
+    "pre-restart login still valid": true,
+    "pre-restart login receipt replay identical": true,
+    "unauthenticated identity rejected": true,
+    "web delivers current artifact /": true,
+    "web delivers current artifact /admin/identity": true,
+    "six builtin roles available": true,
+    "fourteen builtin permissions available": true,
+    "student cannot administer departments": true,
+    "student cannot administer roles": true,
+    "student cannot administer permissions": true,
+    "student cannot administer users": true,
+    "student cannot administer changes": true,
+    "student cannot administer service-accounts": true,
+    "invalid room duration rejected without mutation": true,
+    "rejected intent key reusable for valid correction": true,
+    "valid config replay identical": true,
+    "changed config intent rejected": true,
+    "receipt migration applied": true,
+    "no unprotected legacy receipts": true,
+    "receipt key bound exactly once": true,
+    "128-character password checks final character": true,
+    "authorized service cross-user query": true,
+    "mismatched caller service rejected": true,
+    "audit durable acceptance ae93cc": true,
+    "audit durable acceptance -retry": true,
+    "audit asynchronous projection exactly once": true,
+    "service revoke idempotent": true,
+    "revoked signed service token rejected": true,
+    "revoked service login rejected": true,
+    "RSA bytes preserved": true,
+    "MAC decoded secret matches database binding": true,
+    "temporary service accounts all revoked": true,
+    "room duration value retained across runtime verification": true,
+    "exactly two intentional configuration version increments": true,
+    "paired post-update database and key backup": true,
+    "database and signing/receipt secrets backed up privately": true
+  },
+  "roomConfiguration": {
+    "key": "m2.room.2.max-booking-minutes",
+    "value": 60,
+    "versionBefore": 3,
+    "versionAfter": 5
+  },
+  "verifiedAt": "2026-11-25T00:40:42.181009+00:00",
+  "probeCorrections": [
+    "ACCOUNT_DISABLED is 403; fresh-key repeat deletion is 404",
+    "MAC file has format prefix and URL-safe base64; fingerprint uses decoded bytes"
+  ],
+  "consumerUpdate": {
+    "m1ConfigAndAuditPaired": true,
+    "dSpaceAuditApplied": true,
+    "retainedImagesAndMounts": true,
+    "unrelatedContainersUnchanged": true
+  }
+}

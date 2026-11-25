@@ -3,12 +3,12 @@ package com.fudan.csp.didentity.application;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fudan.csp.didentity.domain.IdentityException;
 import com.fudan.csp.didentity.infrastructure.ConfigRepository;
 import com.fudan.csp.didentity.infrastructure.ConfigRepository.ConfigRow;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,12 +21,18 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ConfigService {
 
+    private static final Pattern ROOM_DURATION =
+            Pattern.compile("m2\\.room\\.[1-9][0-9]*\\.max-booking-minutes");
+
+
     private final ConfigRepository repository;
     private final ObjectMapper json;
+    private final AuditAccess access;
 
-    public ConfigService(ConfigRepository repository, ObjectMapper json) {
+    public ConfigService(ConfigRepository repository, ObjectMapper json, AuditAccess access) {
         this.repository = repository;
         this.json = json;
+        this.access = access;
     }
 
     @Transactional(readOnly = true)
@@ -52,6 +58,7 @@ public class ConfigService {
      */
     @Transactional
     public ConfigEntry update(String key, JsonNode value, long operatorId, String scope, String idempotencyKey) {
+        access.require(operatorId, "SYSTEM_CONFIG_WRITE");
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
             throw IdentityException.invalidArgument("缺少或非法的 Idempotency-Key");
         }
@@ -62,6 +69,8 @@ public class ConfigService {
         // 新值指纹：同键同体返回首次结果，同键异体 409
         String fingerprint = fingerprint(key, value);
 
+        // Equal intent keys serialize before reading a receipt, including across service instances.
+        repository.lockReceipt(scope, idempotencyKey);
         var existing = repository.receipt(scope, idempotencyKey, fingerprint);
         if (existing.isPresent()) {
             if (!existing.get().sameRequest()) {
@@ -69,6 +78,15 @@ public class ConfigService {
                         "相同请求键不能用于不同的配置修改");
             }
             return toEntryFromJson(repository.parse(existing.get().responseJson()));
+        }
+
+        // Validate only the declared per-room namespace; other keys may contain arbitrary JSON.
+        if (ROOM_DURATION.matcher(key).matches()) {
+            // Preserve the contract: PUT never creates a missing configuration.
+            repository.find(key).orElseThrow(() -> IdentityException.configNotFound(key));
+            if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 60) {
+                throw IdentityException.invalidArgument("教室时长必须为 60～2147483647 的 JSON 整数分钟");
+            }
         }
 
         ConfigRow updated = repository.update(key, value.toString(), operatorId)
