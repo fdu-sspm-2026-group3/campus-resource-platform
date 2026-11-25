@@ -1,0 +1,177 @@
+import { test, before, after, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { resolve, dirname } from 'node:path'
+import { pathToFileURL } from 'node:url'
+const require = createRequire(resolve('web/package.json'))
+const { createSSRApp } = require('vue')
+const { renderToString } = require('@vue/server-renderer')
+const { createServer } = await import(pathToFileURL(resolve(dirname(require.resolve('vite/package.json')), 'dist/node/index.js')).href)
+const originalFetch = globalThis.fetch
+const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+let server, Page, session
+const room = { roomId: 7, name: '校级教室', location: '图书馆', departmentId: null,
+  capacity: 60, floor: 1, visibility: 'CAMPUS', active: true }
+const seat = { seatId: 9, roomId: 7, seatNo: null, legacySeatNo: 'A01', powerSocketType: 'NONE', active: true }
+const json = (body, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), { status })
+before(async () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
+  server = await createServer({ root: resolve('web'), server: { middlewareMode: true }, appType: 'custom' })
+  Page = (await server.ssrLoadModule('/src/admin/seat/Index.vue')).default
+  session = (await server.ssrLoadModule('/src/shared/auth/session.ts')).identitySession
+})
+afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
+after(async () => {
+  await server?.close()
+  if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage)
+  else delete globalThis.localStorage
+})
+async function model() {
+  session.profile.value = { id: 17, username: 'test', displayName: '管理员', roles: ['CUSTOM'], permissions: ['SPACE_ADMIN'] }
+  return (await server.ssrLoadModule('/src/admin/seat/model.ts')).useSpaceManagement()
+}
+function reads(path) {
+  if (path.endsWith('/opening-rules')) return json({ weeklyOpenWindows: [], openWindowExceptions: [] })
+  if (path.endsWith('/seats')) return json([seat])
+  if (path.endsWith('/rooms')) return json([room])
+  return json(room)
+}
+test('req_d_007_vue_has_real_management_and_role_names_do_not_grant_write', async () => {
+  await model()
+  const html = await renderToString(createSSRApp(Page))
+  assert.ok(html.includes('新增教室'))
+  assert.ok(html.includes('刷新列表'))
+  assert.ok(!html.includes('此页面尚未实现'))
+  session.profile.value.permissions = []
+  session.profile.value = { ...session.profile.value, roles: ['SYSTEM_ADMIN'] }
+  assert.ok((await renderToString(createSSRApp(Page))).includes('没有空间管理权限'))
+})
+test('req_d_007_create_and_update_send_real_v2_nullable_department_and_all_rules', async () => {
+  const state = await model(), writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST' || options.method === 'PUT') { writes.push({ path, ...options }); return json(room) }
+    return reads(path)
+  }
+  state.newRoom()
+  Object.assign(state.form, { name: '校级教室', location: '图书馆', capacity: 60, departmentId: null, visibility: 'CAMPUS' })
+  await state.saveRoom()
+  assert.equal(writes[0].path, '/api/d/space/v2/rooms')
+  assert.equal(JSON.parse(writes[0].body).departmentId, null)
+  assert.deepEqual(JSON.parse(writes[0].body).weeklyOpenWindows, [])
+  await state.openRoom(room)
+  state.form.name = '修改'
+  await state.saveRoom()
+  assert.equal(writes[1].method, 'PUT')
+  assert.equal(writes[1].path, '/api/d/space/v2/rooms/7')
+})
+test('req_d_008_seat_registration_uses_global_number_and_validates_whole_batch', async () => {
+  const state = await model(), writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') { writes.push(JSON.parse(options.body)); return json([{ ...seat, seatNo: 'LIB-A01' }], 201) }
+    return reads(path)
+  }
+  await state.openRoom(room)
+  state.batch.value = 'LIB-A01,FIXED\nLIB-A01,NONE'
+  await state.registerSeats()
+  assert.equal(writes.length, 0)
+  assert.ok(state.error.value.includes('重复'))
+  state.batch.value = 'LIB-A01,FIXED\nLIB-A02,RAIL'
+  await state.registerSeats()
+  assert.deepEqual(writes[0], { seats: [{ seatNo: 'LIB-A01', powerSocketType: 'FIXED' }, { seatNo: 'LIB-A02', powerSocketType: 'RAIL' }] })
+})
+test('req_d_007_unknown_write_result_retries_same_key_then_new_intent_rotates', async () => {
+  const state = await model(), keys = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'PUT') {
+      keys.push(options.headers['Idempotency-Key'])
+      if (keys.length === 1) throw new Error('response lost')
+      return json(room)
+    }
+    return reads(path)
+  }
+  await state.openRoom(room)
+  await state.saveRoom()
+  assert.ok(state.error.value)
+  await state.saveRoom()
+  assert.equal(keys[0], keys[1])
+  state.form.name = '新名称'
+  await state.saveRoom()
+  assert.notEqual(keys[2], keys[1])
+})
+test('req_d_011_revoked_permission_removes_controls_and_blocks_writes', async () => {
+  const state = await model()
+  globalThis.fetch = async path => reads(path)
+  await state.openRoom(room)
+  session.profile.value = { ...session.profile.value, permissions: [] }
+  let writes = 0
+  globalThis.fetch = async () => { writes++; return json(room) }
+  await state.saveRoom()
+  await state.setActive()
+  await state.deleteRoom()
+  assert.equal(writes, 0)
+  assert.equal(state.canManage.value, false)
+})
+test('req_d_007_delete_requires_confirmation_and_204_is_followed_by_real_list_refresh', async () => {
+  const state = await model(), calls = []
+  globalThis.fetch = async (path, options = {}) => {
+    calls.push({ path, method: options.method })
+    if (options.method === 'DELETE') return json(null, 204)
+    return reads(path)
+  }
+  await state.openRoom(room)
+  await state.deleteRoom()
+  assert.equal(calls.filter(c => c.method === 'DELETE').length, 0)
+  state.deleteConfirmed.value = true
+  await state.deleteRoom()
+  assert.equal(calls.filter(c => c.method === 'DELETE').length, 1)
+  assert.equal(state.selected.value, null)
+  assert.equal(calls.at(-1).path, '/api/d/space/v2/rooms')
+})
+test('req_d_008_seat_update_reads_and_edits_real_global_number', async () => {
+  const state = await model(), writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'PUT') { writes.push({ path, body: JSON.parse(options.body) }); return json({ ...seat, seatNo: 'LIB-A01' }) }
+    return reads(path)
+  }
+  await state.openRoom(room)
+  state.editSeat(seat)
+  state.seatForm.seatNo = 'LIB-A01'
+  state.seatForm.active = false
+  await state.saveSeat()
+  assert.equal(writes[0].path, '/api/d/space/v2/seats/9')
+  assert.deepEqual(writes[0].body, { seatNo: 'LIB-A01', powerSocketType: 'NONE', active: false })
+})
+test('req_d_007_empty_numeric_inputs_become_null_for_school_and_unknown_floor', async () => {
+  const state = await model(), writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') { writes.push(JSON.parse(options.body)); return json(room) }
+    return reads(path)
+  }
+  state.newRoom()
+  Object.assign(state.form, { name: '校级', location: '测试楼', departmentId: '', floor: '' })
+  await state.saveRoom()
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].departmentId, null)
+  assert.equal(writes[0].floor, null)
+})
+test('req_d_007_double_click_and_edit_cannot_submit_second_pending_body', async () => {
+  const state = await model()
+  let release, writes = 0
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') {
+      writes++
+      return new Promise(resolve => { release = () => resolve(json(room)) })
+    }
+    return reads(path)
+  }
+  state.newRoom()
+  Object.assign(state.form, { name: '教室', location: '测试楼' })
+  const first = state.saveRoom()
+  const second = state.saveRoom()
+  state.form.name = '修改中'
+  const third = state.saveRoom()
+  assert.equal(writes, 1)
+  release()
+  await Promise.all([first, second, third])
+  assert.equal(writes, 1)
+})

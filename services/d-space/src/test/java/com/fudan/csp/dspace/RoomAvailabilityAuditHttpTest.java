@@ -316,6 +316,12 @@ class RoomAvailabilityAuditHttpTest {
                     exchange.sendResponseHeaders(200, body.length);
                     try (var output = exchange.getResponseBody()) { output.write(body); }
                 });
+                server.createContext("/api/d/identity/v1/authorize", exchange -> {
+                    byte[] reply = "{\"allowed\":true,\"reason\":\"TEST\",\"matchedRoles\":[]}".getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, reply.length);
+                    try (var output = exchange.getResponseBody()) { output.write(reply); }
+                });
                 server.createContext("/api/d/identity/v1/audit-events", exchange -> {
                     try {
                         JsonNode body = JSON.readTree(exchange.getRequestBody());
