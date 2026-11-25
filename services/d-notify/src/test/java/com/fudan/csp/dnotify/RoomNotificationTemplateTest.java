@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -31,19 +31,21 @@ class RoomNotificationTemplateTest extends NotifyHttpTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
     @ParameterizedTest
-    @ValueSource(strings = {"ROOM_BOOKING_SUBMITTED", "ROOM_BOOKING_APPROVED", "ROOM_BOOKING_REJECTED",
-            "ROOM_BOOKING_EXPIRED", "ROOM_BOOKING_CANCELLED", "M2_WORKFLOW_EVENT"})
-    void req_d_014_m2TemplatesRenderIdOnlyRecipientsAndReplayExactlyOnce(String code) {
+    @CsvSource({"SUBMIT,PENDING_L1", "APPROVE,APPROVED", "REJECT,REJECTED", "EXPIRE,EXPIRED",
+            "CANCEL,CANCELLED", "CANCEL_REJECT,APPROVED"})
+    void req_d_014_m2UnifiedTemplateRendersEachActualEventAndReplaysExactlyOnce(String action, String state) {
         var headers = new HttpHeaders();
-        String key = "m2-template:" + code;
+        String key = "m2-template:" + action;
         headers.set("Idempotency-Key", key);
-        var body = Map.of("bizKey", key, "templateCode", code, "channel", "LOG",
+        var body = Map.of("bizKey", key, "templateCode", "M2_WORKFLOW_EVENT", "channel", "LOG",
                 "recipients", List.of(Map.of("userId", 401)),
-                "variables", Map.of("bookingId", "19", "roomId", "7", "status", "APPROVED", "level", "0"));
+                "variables", Map.of("bookingId", "19", "roomId", "7", "action", action, "status", state,
+                    "level", "0", "timeFrom", "2026-11-26T01:00:00Z", "timeTo", "2026-11-26T02:00:00Z"));
         var first = http.postForEntity("/api/d/notify/v1/messages", new HttpEntity<>(body, headers), Map.class);
         assertThat(first.getStatusCode().value()).isEqualTo(202);
         assertThat(first.getBody()).containsEntry("status", "SENT").containsEntry("channel", "LOG");
-        assertThat((String) first.getBody().get("body")).contains("19", "7", "APPROVED", "0").doesNotContain("${", "phone");
+        assertThat((String) first.getBody().get("body")).contains("19", "7", action, state, "0",
+                "2026-11-26T01:00:00Z", "2026-11-26T02:00:00Z").doesNotContain("${", "phone");
         var replay = http.postForEntity("/api/d/notify/v1/messages", new HttpEntity<>(body, headers), Map.class);
         assertThat(replay.getStatusCode().value()).isEqualTo(200);
         assertThat(replay.getBody()).isEqualTo(first.getBody());
@@ -54,15 +56,15 @@ class RoomNotificationTemplateTest extends NotifyHttpTest {
         var seed = new ClassPathResource("db/migration/R__seed_room_notification_templates.sql");
         assertThat(seed.exists()).isTrue();
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
-            jdbc.update("UPDATE notify_template SET body='自定义正文',enabled=false WHERE code='ROOM_BOOKING_APPROVED'");
-            var edited = jdbc.queryForList("SELECT * FROM notify_template WHERE code LIKE 'ROOM_BOOKING_%' OR code='M2_WORKFLOW_EVENT' ORDER BY code");
+            jdbc.update("UPDATE notify_template SET body='自定义正文',enabled=false WHERE code='M2_WORKFLOW_EVENT'");
+            var edited = jdbc.queryForList("SELECT * FROM notify_template WHERE code='M2_WORKFLOW_EVENT'");
             jdbc.execute((ConnectionCallback<Void>) connection -> {
                 ScriptUtils.executeSqlScript(connection, seed);
                 ScriptUtils.executeSqlScript(connection, seed);
                 return null;
             });
-            assertThat(jdbc.queryForList("SELECT * FROM notify_template WHERE code LIKE 'ROOM_BOOKING_%' OR code='M2_WORKFLOW_EVENT' ORDER BY code")).isEqualTo(edited);
-            assertThat(edited).hasSize(6);
+            assertThat(jdbc.queryForList("SELECT * FROM notify_template WHERE code='M2_WORKFLOW_EVENT'")).isEqualTo(edited);
+            assertThat(edited).hasSize(1);
             status.setRollbackOnly();
         });
     }
