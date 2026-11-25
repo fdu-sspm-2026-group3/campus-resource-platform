@@ -7,7 +7,8 @@ import sys
 import tempfile
 import unittest
 import yaml
-from test_diff import contract, DiffTest, CLI, ROOT
+import test_diff as fixtures
+from test_diff import contract, CLI, ROOT
 
 sys.path.insert(0, str(ROOT / "scripts/contracts"))
 from document import load, operations
@@ -15,7 +16,7 @@ from validation import audit, validate
 
 
 class BoundaryTest(unittest.TestCase):
-    diff = DiffTest.diff
+    diff = fixtures.DiffTest.diff
     def test_req_x_013_property_names_matching_schema_annotations_are_not_ignored(self):
         old = contract()
         old["components"]["schemas"]["Item"]["properties"]["description"] = {"type": "string"}
