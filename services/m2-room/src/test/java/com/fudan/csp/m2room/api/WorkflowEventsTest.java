@@ -6,6 +6,14 @@ import org.springframework.http.HttpMethod;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class WorkflowEventsTest extends CompleteWorkflowFixture {
+    @Test void req_m2_008_managerCurrentPermissionAllowsTakeoverDetailAndTimeline() throws Exception {
+        long id = submit("manager-query");
+        denyPermission = "ROOM_BOOKING_APPROVE";
+        assertThat(ok(call("/room-bookings/" + id, HttpMethod.GET, 99, null, null), 200).path("bookingId").asLong()).isEqualTo(id);
+        assertThat(ok(call("/room-bookings/" + id + "/timeline", HttpMethod.GET, 99, null, null), 200).path("records").size()).isEqualTo(1);
+        denyPermission = "IDENTITY_MANAGE";
+        error(call("/room-bookings/" + id, HttpMethod.GET, 99, null, null), 403, "FORBIDDEN_MISSING_PERMISSION");
+    }
     @Test void req_m2_009_submissionAndEveryActionPersistContractEventsAtomically() throws Exception {
         long id = submit("events");
         assertThat(jdbc.queryForObject("SELECT to_regclass('m2_event_outbox') IS NOT NULL", Boolean.class)).isTrue();

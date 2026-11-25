@@ -62,6 +62,12 @@ class SerialWorkflowTest extends CompleteWorkflowFixture {
         var cancelled = ok(action(id, 21, "approve", "cancel-two", Map.of()), 200);
         assertThat(cancelled.path("status").asText()).isEqualTo("CANCELLED");
         assertThat(WRITES.stream().filter(w -> w.contains(":release")).count()).isEqualTo(1);
+        var payload = JSON.readTree(jdbc.queryForObject("SELECT payload::text FROM m2_writeback_outbox WHERE action='RELEASE_ROOM'",
+                String.class));
+        assertThat(payload.size()).isEqualTo(3);
+        assertThat(payload.has("requestedBy")).isFalse();
+        assertThat(payload.path("source").asText()).isEqualTo("M2_APPROVAL");
+        assertThat(payload.path("sourceRef").asText()).isEqualTo("" + id);
     }
     @Test void req_m2_007_cancellationRejectedOrExpiredRetainsApprovedOccupancy() throws Exception {
         rules("cancel", rule("ANY", "ANY", 1, 1, 240, 3));
