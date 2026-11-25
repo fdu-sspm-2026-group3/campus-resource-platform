@@ -20,13 +20,13 @@ class ReqX008PrepareTest(unittest.TestCase):
         self.wrong_sha, self.denied, self.fail_batch = False, False, False
         fixture = self
         class Handler(BaseHTTPRequestHandler):
-            def handle(self):
+            def respond(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"null")
                 status, result = fixture.reply(self.command, self.path, dict(self.headers), body)
                 self.send_response(status)
                 self.end_headers()
                 self.wfile.write(json.dumps(result).encode())
-            do_GET = do_POST = handle
+            do_GET = do_POST = respond
             def log_message(self, *args):
                 pass
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -59,10 +59,14 @@ class ReqX008PrepareTest(unittest.TestCase):
         if path.endswith("/auth/login"):
             return 200, {"accessToken": body["username"]}
         if path.endswith("/me"):
-            return 200, {"id": {"admin": 11, "student": 12, "other": 13, "service": 14}.get(role, 20),
-                         "permissions": ["SEAT_BOOK"]}
+            if role in ("admin", "student", "other", "service"):
+                return 200, {"id": {"admin": 11, "student": 12, "other": 13, "service": 14}[role],
+                             "permissions": ["SEAT_BOOK"]}
+            return 200, next(value for value in self.users.values() if value["username"] == role)
         if path.endswith("/authorize"):
-            return 200, {"allowed": not self.denied, "matchedRoles": []}
+            allowed = role == "admin" or (role == "service" and body["permission"] == "AUDIT_SUBMIT") or (
+                role != "service" and body["permission"] == "SEAT_BOOK")
+            return 200, {"allowed": allowed and not self.denied, "matchedRoles": []}
         if path.endswith("/admin/users/12"):
             return 200, {"id": 12, "roleIds": [4], "permissions": ["SEAT_BOOK"], "enabled": True}
         if "/admin/roles?" in path:
