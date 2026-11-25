@@ -30,6 +30,9 @@ class NotifySecurityTest {
     static final String API = "/api/d/notify/v1";
 
     @BeforeEach void prepare() {
+        var factory = new org.springframework.http.client.JdkClientHttpRequestFactory(
+                java.net.http.HttpClient.newHttpClient());
+        http.getRestTemplate().setRequestFactory(factory);
         jdbc.update("DELETE FROM notify_message");
         jdbc.update("INSERT INTO notify_template(code,name,subject,body,variables) "
                 + "VALUES ('SECURITY_TEST','安全','通知','正文','[]') ON CONFLICT (code) DO NOTHING");
