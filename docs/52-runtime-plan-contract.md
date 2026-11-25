@@ -63,3 +63,23 @@ D-space已清零；M2 70、Notify14仍在owner治理。
 样例枚举不是任意正则包含证明；后续工具只能对严格受限的锚定顶层
 分支保留形态证明请求兼容，其他pattern变化维持保守报警。
 响应enum扩大、enum收窄和一般pattern改变的门禁保持不变。
+
+## 多版本收尾增量
+
+主 `43e4181` 已完成M2 v1/v2隔离及Notify旧错误域治理；字段比较零breaking、
+零unsupported，仅代表当前工具范围通过。M2 v1保留原pattern，v2使用独立Status。
+本代理不改pattern或enum规则，不用少量样例豁免任意正则。
+
+用户进一步授权本代理独占原contract-smoke.sh：
+同服务遍历数字版本文件，按每文件实际servers探测，v2不能用v1 fallback。
+保留原AWK parser代码定位格式和401/403未验证分类；
+每服务只做一次health探测，操作统计覆盖每个版本。
+v1待实现清单继续使用原service名称，v2使用service.v2避免同路径污染；
+不自动填待实现条目、不发送凭证或构造业务写body。
+先新增真实socket/transport失败测试，再修改smoke；不得改原parser测试预期。
+
+计划生成追加M2 v2 room-bookings的200/401两项，合计16项；
+路径仍为/room-bookings，baseUrl从独立m2-room.v2yaml解析/api/m2/v2。
+源文件结构及凭证安全规则不变。旧raw runtime允许单成功或单错误分阶段计划；
+gate只在contract-schema-acceptance和ct目标环境要求两类body。
+普通工具回归不得继承父Make的全局coverage变量。
