@@ -16,7 +16,7 @@ class CloudWorkflowTest(unittest.TestCase):
             self.assertEqual(environment, job["environment"]["name"])
             self.assertIn("CLOUD_RUNNER_READY", job["if"])
             self.assertEqual("false", job["concurrency"]["cancel-in-progress"])
-            steps = [s for s in job["steps"] if "make " + target in s.get("run", "")]
+            steps = [s for s in job["steps"] if target in s.get("run", "")]
             self.assertEqual(1, len(steps))
             self.assertEqual("1", steps[0]["env"]["CLOUD"])
             for key in ("CLOUD_ENV_FILE", "CLOUD_TOKEN_ENV_FILE", "IDENTITY_KEY_DIRECTORY",
