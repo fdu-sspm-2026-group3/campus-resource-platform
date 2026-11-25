@@ -1,0 +1,24 @@
+"""REQ-P-013: the actual Make graph gates all delivered behavior suites."""
+from pathlib import Path
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class CloseoutMakeTest(unittest.TestCase):
+    def test_req_p_013_verify_graph_runs_delivered_closeout_behavior(self):
+        result = subprocess.run(["make", "-n", "check"], cwd=ROOT, text=True,
+                                capture_output=True, timeout=10)
+        self.assertEqual(0, result.returncode)
+        for script in ("notifications/notifications.test.mjs", "seat/space-management.test.mjs",
+                       "operations/operations.test.mjs", "violations/violations.test.mjs",
+                       "device/checkin-screen.test.mjs", "navigation-closeout.test.mjs",
+                       "room/workflow.test.mjs", "room-booking/workflow.test.mjs",
+                       "ticket/closeout.test.mjs", "identity.test.mjs", "test_checkin_device"):
+            with self.subTest(script=script):
+                self.assertIn(script, result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
