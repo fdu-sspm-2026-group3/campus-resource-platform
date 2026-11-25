@@ -213,6 +213,134 @@ class Workflow:
             require(all(n["status"] == "NOT_STARTED" and not n.get("deadlineAt") for n in nodes[current:]),
                     "Later node activated early")
 
+    def pages(self, service, path, *, role):
+        result = []
+        for page in range(100):
+            response = self.call(service, path + ("&" if "?" in path else "?") +
+                                 urllib.parse.urlencode({"page": page, "size": 100}), role=role)
+            rows = response["items"]
+            require(isinstance(rows, list) and len(rows) <= 100, "Invalid projection page")
+            result.extend(rows)
+            if len(result) >= response["total"]:
+                return result
+            require(bool(rows), "Projection ended before declared total")
+        raise AssertionError("Projection exceeded 100 pages")
+
+    def notification_projection(self, biz_key, role):
+        path = "/messages?" + urllib.parse.urlencode({"bizKey": biz_key})
+        rows = self.wait_for(lambda: self.pages("notify", path, role="admin"),
+                             lambda rows: len(rows) == 1 and rows[0]["status"] == "SENT",
+                             "Notification did not reach exactly one SENT record")
+        message = rows[0]
+        require(message["bizKey"] == biz_key and message["templateCode"] == "M2_WORKFLOW_EVENT",
+                "Notification business identity differs")
+        require(message["recipients"] == [{"userId": self.ids[role]}], "Notification recipient differs")
+        require(isinstance(message["messageId"], str) and bool(message["messageId"].strip()),
+                "Notification messageId must be a nonempty string")
+        message_id = message["messageId"]
+        inbox_path = "/inbox?unreadOnly=false"
+        inbox = self.wait_for(lambda: self.pages("notify", inbox_path, role=role),
+                              lambda rows: any(r["messageId"] == message_id and r["status"] == "SENT" for r in rows),
+                              "Persistent notification absent in recipient inbox")
+        item = next(r for r in inbox if r["messageId"] == message_id)
+        require(bool(item.get("body")), "Inbox has no rendered body")
+        require(not any(r["messageId"] == message_id for r in self.pages("notify", inbox_path, role="maintainer")),
+                "Unrelated user's inbox leaked M2 notification")
+        key = str(uuid.uuid4())
+        read_path = "/inbox/" + urllib.parse.quote(message_id, safe="") + "/read"
+        first = self.call("notify", read_path, role=role, method="PUT", key=key)
+        require(first["messageId"] == message_id and bool(first["readAt"]), "Inbox read not persisted")
+        require(self.call("notify", read_path, role=role, method="PUT", key=key) == first,
+                "Repeated inbox read changed first readAt")
+
+    def audit_projection(self, booking, records):
+        expected = {"m2-room:record:" + str(r["id"]): r for r in records}
+        path = "/audit-events?" + urllib.parse.urlencode({
+            "service": "m2-room", "resourceType": "ROOM_BOOKING", "resourceId": str(booking)})
+        rows = self.wait_for(lambda: self.pages("identity", path, role="admin"),
+                             lambda rows: expected.keys() <= {r["eventId"] for r in rows},
+                             "Centralized audit missing business records")
+        require(len(rows) == len(expected) and len({r["eventId"] for r in rows}) == len(rows),
+                "Audit events duplicated or disconnected from timeline")
+        for event in rows:
+            record = expected[event["eventId"]]
+            require(event["service"] == "m2-room" and event["resourceType"] == "ROOM_BOOKING"
+                    and event["resourceId"] == str(booking), "Audit resource identity differs")
+            require(event["actorId"] == record["actorId"] and event["actorType"] == record["actorType"]
+                    and event["action"] == "ROOM_BOOKING_" + record["action"], "Audit actor/action differs")
+            require(event["before"]["status"] == record["fromStatus"]
+                    and event["after"]["status"] == record["toStatus"]
+                    and event["after"]["details"] == record.get("details", {}), "Audit transition differs")
+            require(dt.datetime.fromisoformat(event["occurredAt"]) == dt.datetime.fromisoformat(record["occurredAt"]),
+                    "Audit occurrence time differs")
+            try:
+                valid_uuid = str(uuid.UUID(event["requestId"])) == event["requestId"]
+            except (ValueError, TypeError):
+                valid_uuid = False
+            require(valid_uuid, "Audit requestId is not UUID")
+
+    def workflow_projections(self, booking):
+        detail = self.detail(booking)
+        records = self.call("m2", f"/room-bookings/{booking}/timeline", role="student")["records"]
+        require(bool(records) and len({r["id"] for r in records}) == len(records), "Timeline empty or duplicated")
+        self.audit_projection(booking, records)
+        roles = {subject: role for role, subject in self.ids.items()}
+        for record in records:
+            key = "m2-room:record:" + str(record["id"])
+            recipients = {detail["applicantId"]}
+            status = record["toStatus"]
+            if status.startswith(("PENDING_L", "CANCEL_PENDING_L")):
+                chain = detail["cancellationChain"] if status.startswith("CANCEL_") else detail["approvalChain"]
+                level = int(status.rsplit("L", 1)[1])
+                node = chain[level - 1]
+                recipients.add(node.get("assignedApproverId", node["approverId"]))
+            for subject in recipients:
+                require(subject in roles, "Notification recipient outside configured actual actors")
+                self.notification_projection(key + ":user:" + str(subject), roles[subject])
+        self.call("notify", "/inbox", role="m2", expected=(403,))
+        self.call("m2", "/compensations", role="approver1", expected=(403,))
+
+        def pending():
+            rows = self.call("m2", "/compensations", role="admin")["items"]
+            require(len(rows) < 200, "Compensation projection limit prevents exhaustive confirmation")
+            return [r for r in rows if r["bookingId"] == booking]
+
+        self.wait_for(pending, lambda rows: not rows, "Business outboxes remain pending or DEAD after projections")
+
+    def wait_expiry(self, booking, terminal, chain, seconds):
+        return self.wait_for(lambda: self.detail(booking),
+                             lambda d: d["status"] == terminal and any(n["status"] == "EXPIRED" for n in d[chain]),
+                             "Real scheduler did not expire active node",
+                             seconds=max(1, seconds + self.settings.get("waitSeconds", 90)))
+
+    def approval_timeout(self):
+        self.load_approvers()
+        self.actual_room_type()
+        interval = self.free_intervals(1)[0]
+        subjects = (self.ids["approver1"], self.ids["approver2"])
+        self.put_rules([self.rule("ANY", 1, subjects, (1, 1))])
+        expired = self.submit(interval)
+        detail = self.detail(expired)
+        deadline = dt.datetime.fromisoformat(detail["approvalChain"][0]["deadlineAt"])
+        seconds = max(0, (deadline - dt.datetime.now(CAMPUS)).total_seconds())
+        print(f"M2_TIMEOUT_WAIT bookingId={expired} deadline={deadline.isoformat()}", flush=True)
+        self.wait_expiry(expired, "EXPIRED", "approvalChain", seconds)
+        require(not self.has_block(expired), "Expired pending booking occupied room")
+        approved = self.submit(interval)
+        self.approve_chain(approved, ("approver1", "approver2"))
+        self.call("m2", f"/room-bookings/{approved}:cancel", role="student", method="POST", body={})
+        detail = self.detail(approved)
+        deadline = dt.datetime.fromisoformat(detail["cancellationChain"][0]["deadlineAt"])
+        print(f"M2_CANCEL_TIMEOUT_WAIT bookingId={approved} deadline={deadline.isoformat()}", flush=True)
+        self.wait_expiry(approved, "APPROVED", "cancellationChain",
+                         max(0, (deadline - dt.datetime.now(CAMPUS)).total_seconds()))
+        require(self.block("M2_APPROVAL", approved)["status"] == "ACTIVE" and not self.seats(interval),
+                "Cancellation timeout released approved occupancy")
+        self.cancel_approved(approved, ("approver1", "approver2"))
+        self.workflow_projections(expired)
+        self.workflow_projections(approved)
+        print(f"M2_REAL_TIMEOUT_PASSED expiredId={expired} cancelTimeoutId={approved}")
+
     def matching_cases(self, interval, purpose, subjects, timeouts):
         room_type = self.actual_room_type()
         winning = self.rule(purpose, 10, subjects, timeouts, room_type=room_type)
