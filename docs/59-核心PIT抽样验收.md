@@ -21,7 +21,8 @@ feature/REQ-P-026-core-mutation。只新增tests/quality工具与本docs59，
 |notify|dnotify.application.InboxService、RetryPolicy、ScheduledDispatcher|dnotify.InboxTest、RetryOutboxTest、ScheduledDispatchTest、ScheduledFailureRecoveryTest|
 
 默认变异算子，不排除方法或行，不修改业务断言，不提高容错阈值。
-每阶段1个PIT worker，阶段预算15分钟，顺序执行，先m3验证基础能力。
+默认每阶段1个PIT worker，阶段预算15分钟，先m3验证基础能力。
+后续完整M2类分区可显式PIT_THREADS=2；每个变异仍独立JVM和真实数据库。
 资源/工具失败、原测试失败、无报告、NO_COVERAGE/TIMED_OUT/RUN_ERROR
 均明确记录；不把超时当“测试杀死”，不能报告伪造100%。
 仅真实KILLED计入严格杀死率，未KILLED/总数也必须≤20%才能宣称本抽样达标。
@@ -74,6 +75,32 @@ BookingTimePolicy与RoomClaimService均实际进入变异；没有无覆盖或�
 补测不以mock调用次数替代事务行为，不改此验收树的业务测试。
 M1上述三条与M3初始化存活均保留原分母，达80%仍需交接缺口。
 
+用户后续授权独立M1行为补测，feature/REQ-P-026-m1-claim-behavior，
+只新增RoomClaimBoundaryHttpTest，不改Carson的completion写集。
+三处调用移除各产生真实HTTP/PG行为failure，原实现新增3项及原6项共9绿。
+test 3b8f518，docs HEAD fa1bd76，详见独立docs60-M1-claim变异缺口行为补测.md。
+相同两类默认算子再实跑：29/29 KILLED，零存活/无覆盖/超时/错误；
+XML原44/45/66行均由RoomClaimBoundaryHttpTest.full-class杀死。
+报告/private/tmp/csp-m1-claim-pit-recheck-v2/report/index.html与mutations.xml，
+基线e172985、测试3b8f518、工具e704ca0分别记录，不冒称整个M1全覆盖。
+
+## M2首次预算退出与完整分区
+
+/private/tmp/csp-core-pit-m2-first实际候选41c81cf，原3类6测试完整范围。
+PIT覆盖扫描后创建130变异；900.39秒退出124，XML未闭合，
+summary为FAILED/PIT_XML_REQUIRED；不能给完整分数或声明80%通过。
+保留原日志与部分HTML，其中已产生BookingApprovalWriter的52 KILLED、
+16 SURVIVED、3 NO_COVERAGE，以及WorkflowNodes的1 KILLED。
+这是部分结果，不把它作为完成报告，不删存活或从分母扣无覆盖。
+已见缺口涉及v1待同步取消边界、接管记录语义、过载入口未覆盖；
+必须等完整类报告再逐条交owner补行为测试。
+
+按原类拆为m2-rule/m2-writer/m2-nodes，各阶段保留原全部6测试，
+不排除任何方法、行或算子，分别保留mutationThreshold80和900秒预算；
+三个阶段全部完成才算原M2范围完成，规则高分不能掩盖writer低分。
+PIT_THREADS仅1或2，实际值记录run.json；2worker只并行独立变异JVM，
+不改变超时/错误不算kill的严格门禁。
+
 ## PIT生命周期问题与工具适配
 
 原identity运行/private/tmp/csp-core-pit-identity-first反复TIMED_OUT，
@@ -113,7 +140,8 @@ make -f Makefile -f tests/quality/core-pit.mk core-pit \
   PIT_EVIDENCE=/private/tmp/csp-core-pit-identity-new-run
 ```
 
-PIT_STAGE固定选m3/identity/m1/m2/notify，每组一个新证据目录，拒绝覆盖旧报告。
+PIT_STAGE固定选m3/identity/m1/m2/notify，或完整分区m2-rule/m2-writer/m2-nodes；
+每组一个新证据目录，拒绝覆盖旧报告。PIT_THREADS默认1，可显式2。
 主可直接第二个-f，无需修改共享Make。PIT core使用真实数据库但不部署，
 不执行SMTP外部发信；测试SMTP夹具若被原通知测试使用仅本地测试收件。
 尚需M2/通知实际报告及存活交接，不把当前工具绿宣称整轮核心全达标。
