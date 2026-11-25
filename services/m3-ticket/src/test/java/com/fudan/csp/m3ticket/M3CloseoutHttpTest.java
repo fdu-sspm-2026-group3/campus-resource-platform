@@ -41,6 +41,8 @@ class M3CloseoutHttpTest {
     static volatile boolean auditAccepted = false;
     static final List<JsonNode> AUDITS = new CopyOnWriteArrayList<>();
     static final List<String> AUDIT_KEYS = new CopyOnWriteArrayList<>();
+    static final List<String> ROOM_REQUESTS = new CopyOnWriteArrayList<>();
+    static volatile boolean roomAccepted = false;
     static {
         IDENTITY.server.removeContext("/authorize");
         IDENTITY.server.createContext("/authorize", exchange -> {
@@ -59,6 +61,17 @@ class M3CloseoutHttpTest {
             assertThat(exchange.getRequestHeaders().getFirst("Authorization")).isEqualTo("Bearer synthetic-service-token");
             respond(exchange, auditAccepted ? 202 : 403, Map.of("code", "CURRENT_AUDIT_SUBMIT_REQUIRED"));
         });
+        IDENTITY.server.createContext("/room-blocks:block", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            ROOM_REQUESTS.add("BLOCK:" + exchange.getRequestHeaders().getFirst("Idempotency-Key") + ":" + body);
+            respond(exchange, roomAccepted ? 200 : 503, Map.of("affectedSeatCount", 2, "alreadyProcessed", false));
+        });
+        IDENTITY.server.createContext("/room-blocks:release", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            ROOM_REQUESTS.add("RELEASE:" + exchange.getRequestHeaders().getFirst("Idempotency-Key") + ":" + body);
+            respond(exchange, roomAccepted ? 200 : 503,
+                    Map.of("restoredSeatCount", 2, "stillBlockedSeats", List.of(), "alreadyProcessed", false));
+        });
     }
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -73,6 +86,8 @@ class M3CloseoutHttpTest {
         registry.add("m3.outbox.initial-delay-ms", () -> "3600000");
         registry.add("m3.escalation.initial-delay-ms", () -> "3600000");
         registry.add("m3.audit.initial-delay-ms", () -> "3600000");
+        registry.add("m3.downstream.m1.base-url", () -> "http://localhost:" + IDENTITY.server.getAddress().getPort());
+        registry.add("m3.downstream.m1.service-token", () -> "synthetic-service-token");
     }
     @AfterAll static void stop() { IDENTITY.close(); }
     @BeforeEach void prepare() {
@@ -85,6 +100,7 @@ class M3CloseoutHttpTest {
         manager = true; identityAvailable = true; ELIGIBLE.clear(); ELIGIBLE.addAll(Set.of(12L, 41L, 42L));
         AUTHORIZATIONS.clear();
         auditAccepted = false; AUDITS.clear(); AUDIT_KEYS.clear();
+        roomAccepted = false; ROOM_REQUESTS.clear();
     }
 
     @Test void req_m3_002_coveragePersistsAndRequiresCurrentManagement() throws Exception {
@@ -245,6 +261,44 @@ class M3CloseoutHttpTest {
         auditAccepted = true; runAudit(TicketFixture.NOW.plusSeconds(1));
         assertThat(jdbc.queryForObject("SELECT status FROM m3_audit_outbox WHERE id=?", String.class, id)).isEqualTo("SENT");
         assertThat(AUDITS).hasSize(2);
+    }
+
+    @Test void req_x_007_recoveredDeadHasFreshBudgetAndReleaseWaitsForOriginalBlock() throws Exception {
+        long ticket = report();
+        call("POST", "/tickets/" + ticket + ":dispatch", Map.of("assigneeId", 12), "dispatch");
+        call("POST", "/tickets/" + ticket + ":start", Map.of(), "start");
+        call("POST", "/tickets/" + ticket + ":complete", Map.of("repairNote", "更换照明设备并确认恢复"), "complete");
+        call("POST", "/tickets/" + ticket + ":accept", Map.of(), "accept");
+        long block = jdbc.queryForObject("SELECT id FROM m3_outbox WHERE ticket_id=? AND action='BLOCK_ROOM'", Long.class, ticket);
+        jdbc.update("UPDATE m3_outbox SET status='DEAD',attempts=8 WHERE id=?", block);
+        assertThat(recover("outbox", block, "服务已修复先核对原下架", "budget").getStatusCode().value()).isEqualTo(200);
+        var dispatcher = context.getBean(com.fudan.csp.m3ticket.application.OutboxDispatchService.class);
+        dispatcher.dispatchDue(TicketFixture.NOW.plusSeconds(1));
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_outbox WHERE id=?", String.class, block)).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("SELECT attempts-retry_base FROM m3_outbox WHERE id=?", Integer.class, block)).isEqualTo(1);
+        assertThat(ROOM_REQUESTS).allMatch(request -> request.startsWith("BLOCK:"));
+        roomAccepted = true;
+        dispatcher.dispatchDue(TicketFixture.NOW.plusSeconds(30));
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_outbox WHERE ticket_id=? AND action='RELEASE_ROOM'", String.class, ticket))
+                .isEqualTo("PENDING");
+        dispatcher.dispatchDue(TicketFixture.NOW.plusSeconds(31));
+        assertThat(ROOM_REQUESTS.get(ROOM_REQUESTS.size() - 1)).startsWith("RELEASE:");
+        assertThat(ROOM_REQUESTS.stream().filter(request -> request.startsWith("BLOCK:")).distinct()).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT room_block_active FROM tickets WHERE id=?", Boolean.class, ticket)).isFalse();
+        assertThat(recover("outbox", block, "迟到重试原下架记录", "too-late").getStatusCode().value()).isEqualTo(409);
+    }
+
+    @Test void req_m3_009_recoveryAuditFailureRollsBackDeadStateReceiptAndReason() throws Exception {
+        report();
+        long id = jdbc.queryForObject("SELECT id FROM m3_audit_outbox", Long.class);
+        jdbc.update("UPDATE m3_audit_outbox SET status='DEAD' WHERE id=?", id);
+        jdbc.execute("ALTER TABLE m3_audit_outbox ADD CONSTRAINT test_no_recovery_audit CHECK (false) NOT VALID");
+        try {
+            assertThat(recover("audit-outbox", id, "集中身份当前授权已修复", "rollback").getStatusCode().value()).isEqualTo(500);
+            assertThat(jdbc.queryForObject("SELECT status FROM m3_audit_outbox WHERE id=?", String.class, id)).isEqualTo("DEAD");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_recovery_log", Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_admin_receipts", Integer.class)).isZero();
+        } finally { jdbc.execute("ALTER TABLE m3_audit_outbox DROP CONSTRAINT test_no_recovery_audit"); }
     }
 
     private ResponseEntity<JsonNode> recover(String queue, long id, String reason, String key) throws Exception {
