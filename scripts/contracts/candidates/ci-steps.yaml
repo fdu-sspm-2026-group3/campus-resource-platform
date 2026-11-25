@@ -1,0 +1,27 @@
+# Snippet for owner integration, not a runnable GitHub workflow.
+# Replace the current contract job's steps; keep its existing needs: build.
+contract:
+  - uses: actions/checkout@v4
+    with:
+      fetch-depth: 0
+  - uses: actions/setup-python@v6
+    with:
+      python-version: '3.12'
+  - name: 安装已登记的契约解析依赖
+    run: python -m pip install -r tests/infra/requirements.txt
+  - name: 字段级契约工具回归与真实基线比较
+    run: >-
+      make -f Makefile -f scripts/contracts/gate.mk contract-schema-ci
+      CONTRACT_SCHEMA_BASE=origin/main PYTHON=python
+  - name: 原契约检查与路径回归
+    run: make -f Makefile -f scripts/contracts/gate.mk check-contract PYTHON=python
+
+# Append only to an authorized test acceptance job with Python/PyYAML installed.
+# The operator supplies a 0600 plan in an outside-checkout 0700 directory.
+# Do not expose credentials to PR jobs or upload plans/header files as artifacts.
+runtime:
+  - name: 私有计划的成功与错误HTTP结构验收
+    if: ${{ env.CONTRACT_SCHEMA_RUNTIME_PLAN != '' }}
+    run: >-
+      make -f Makefile -f scripts/contracts/gate.mk contract-schema-acceptance
+      ENV=test PYTHON=python
