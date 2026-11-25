@@ -72,9 +72,7 @@ public class WorkflowEventDispatcher {
                 var response = rest.exchange(base + ("AUDIT".equals(e.channel()) ? "/audit-events" : "/messages"),
                         HttpMethod.POST, new HttpEntity<>(e.payload(), headers), JsonNode.class);
                 return "AUDIT".equals(e.channel()) ? response.getStatusCode().value() == 202
-                        : (response.getStatusCode().value() == 200 || response.getStatusCode().value() == 201
-                        || response.getStatusCode().value() == 202) && response.getBody() != null
-                        && response.getBody().path("messageId").isIntegralNumber() && response.getBody().path("messageId").asLong() > 0;
+                        : notifyAccepted(response, e.key());
             } catch (RestClientResponseException failure) {
                 if (!failure.getStatusCode().is5xxServerError()) return false;
             } catch (RestClientException failure) {
@@ -82,6 +80,15 @@ public class WorkflowEventDispatcher {
             }
         }
         return false;
+    }
+    private boolean notifyAccepted(ResponseEntity<JsonNode> response, String key) {
+        int status = response.getStatusCode().value();
+        JsonNode body = response.getBody();
+        // FAILED and SCHEDULED are durable acceptance; channel retries belong to D-notify.
+        return (status == 200 || status == 202) && body != null
+                && body.path("messageId").isTextual() && !body.path("messageId").asText().isBlank()
+                && body.path("bizKey").isTextual() && key.equals(body.path("bizKey").asText())
+                && Set.of("SENT", "SCHEDULED", "FAILED").contains(body.path("status").asText());
     }
     private JsonNode parse(String s) {
         try { return json.readTree(s); } catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("Invalid event payload"); }
