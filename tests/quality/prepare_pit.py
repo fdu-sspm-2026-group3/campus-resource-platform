@@ -47,7 +47,7 @@ def prepare(root, service, evidence, mvn):
     jar = evidence / "pit-class-lifecycle.jar"
     manifest = evidence / "lifecycle-manifest"
     manifest.write_text("Manifest-Version: 1.0\nImplementation-Title: CSP PIT Class Lifecycle\n"
-                        "Implementation-Version: 0.1-local\n\n")
+                        "Implementation-Version: 0.1-local\nImplementation-Vendor: CSP Quality\n\n")
     subprocess.run(["jar", "cfm", str(jar), str(manifest), "-C", str(classes), "."], check=True)
     subprocess.run(mvn + ["-B", "-ntp", "install:install-file", "-Dfile=" + str(jar),
                           "-DgroupId=com.fudan.csp.quality", "-DartifactId=pit-class-lifecycle",
