@@ -30,7 +30,11 @@ info:
     数据库: db_d_space_<env>
 
     所有接口均需 JWT，使用缓存的 JWKS 公钥本地验签。
-    写操作另需 SPACE_ADMIN 权限，不通过比较角色名称授权。
+    写操作需当前 SPACE_MANAGE，通过 authorize 验证；SPACE_ADMIN 为历史名称。
+    权限验证先于回放，缺权限403；无法确认权限503 UPSTREAM_UNAVAILABLE，不落库。
+    v1 保留整数院系和房间内 seatNo；v2 管理投影使用 nullable 院系和独立全局编号。
+    同键按操作者和操作隔离，资源 ID 纳入指纹；主数据、回执、审计 outbox 同事务。
+    关联需求：REQ-D-007/008/009/010/011。
     所有写操作的 Idempotency-Key 必填：同键同请求返回首次结果，不重复产生副作用；
     同键不同请求体返回 409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
     X-Caller-Service 在服务间调用时必填；终端用户直连可省略。
@@ -78,6 +82,172 @@ tags:
 #   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
 # ==============================================================================
 paths:
+  /v2/rooms:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: listManagedRoomsV2
+      summary: 管理教室列表（含校级）
+      responses:
+        '200':
+          description: 有效教室列表
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ManagedRoom'}}}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+    post:
+      operationId: createManagedRoomV2
+      summary: 登记教室
+      description: 当前 SPACE_MANAGE；departmentId 必填可空，null 必须 CAMPUS；新校级资源仅在 v2 可见。
+      parameters: [{$ref: '#/components/parameters/WriteKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ManagedRoomInput'}}}
+      responses:
+        '201': {$ref: '#/components/responses/ManagedRoomSaved'}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ManageForbidden'}
+        '409': {$ref: '#/components/responses/WriteConflict'}
+        '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
+  /v2/rooms/{roomId}:
+    servers: [{url: '/api/d/space'}]
+    parameters: [{$ref: '#/components/parameters/RoomId'}]
+    get:
+      operationId: getManagedRoomV2
+      summary: 管理教室详情
+      responses:
+        '200': {$ref: '#/components/responses/ManagedRoomSaved'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+    put:
+      operationId: updateManagedRoomV2
+      summary: 修改教室和开放规则
+      description: |
+        当前 SPACE_MANAGE。floor/visibility 省略保留；规则数组省略保留、提供完整替换、空数组清空。
+        同教室写入串行。既有 v1 可见资源改为 null 院系返回409 CONFLICT；新校级资源可在 v2 维护。
+      parameters: [{$ref: '#/components/parameters/WriteKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ManagedRoomInput'}}}
+      responses:
+        '200': {$ref: '#/components/responses/ManagedRoomSaved'}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ManageForbidden'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '409': {$ref: '#/components/responses/WriteConflict'}
+        '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
+    delete:
+      operationId: deleteManagedRoomV2
+      summary: 注销教室
+      description: 当前 SPACE_MANAGE；启用座位存在时409 ROOM_HAS_ACTIVE_SEATS；软删除保留历史；回放仍204。
+      parameters: [{$ref: '#/components/parameters/WriteKey'}]
+      responses:
+        '204': {description: 已注销，无响应体}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ManageForbidden'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '409': {$ref: '#/components/responses/WriteConflict'}
+        '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
+  /v2/rooms/{roomId}/seats:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: listManagedSeatsV2
+      summary: 查询座位全局编号登记状态
+      parameters: [{$ref: '#/components/parameters/RoomId'}]
+      responses:
+        '200':
+          description: seatNo=null 表示 v1 座位尚未登记全局号
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ManagedSeat'}}}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+  /v2/rooms/{roomId}/seats:batch:
+    servers: [{url: '/api/d/space'}]
+    post:
+      operationId: batchCreateManagedSeatsV2
+      summary: 批量登记全局座位编号
+      description: |
+        当前 SPACE_MANAGE；全局号大小写敏感，禁止首尾空格，不隐式转换；注销及改号后旧号不复用。
+        旧房间内编号冲突也返回 SEAT_NO_DUPLICATED。整批事务成功或回滚；active 默认 true。
+        v1 后续新增仍允许房间间重号，不自动登记全局号。
+      parameters: [{$ref: '#/components/parameters/RoomId'}, {$ref: '#/components/parameters/WriteKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [seats]
+              properties: {seats: {type: array, minItems: 1, items: {$ref: '#/components/schemas/CreateSeatItem'}}}
+      responses:
+        '201':
+          description: 整批已登记；同键重放返回首次结果
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ManagedSeat'}}}}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ManageForbidden'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '409': {$ref: '#/components/responses/WriteConflict'}
+        '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
+  /v2/seats/{seatId}:
+    servers: [{url: '/api/d/space'}]
+    put:
+      operationId: updateManagedSeatV2
+      summary: 修改全局编号、插座和启用状态
+      description: 当前 SPACE_MANAGE；seatId/legacySeatNo 不变；注销教室的座位不可维护。
+      parameters:
+        - {name: seatId, in: path, required: true, schema: {type: integer, minimum: 1}}
+        - {$ref: '#/components/parameters/WriteKey'}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/UpdateSeatRequest'}}}
+      responses:
+        '200':
+          description: 已保存
+          content: {application/json: {schema: {$ref: '#/components/schemas/ManagedSeat'}}}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ManageForbidden'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '409': {$ref: '#/components/responses/WriteConflict'}
+        '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
+  /rooms/{roomId}/opening-rules:
+    get:
+      operationId: getRoomOpeningRules
+      summary: 查询完整周规则和日期例外配置
+      parameters: [{$ref: '#/components/parameters/RoomId'}]
+      responses:
+        '200': {$ref: '#/components/responses/OpeningRules'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+  /v2/rooms/{roomId}/opening-rules:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: getManagedOpeningRulesV2
+      summary: 查询含校级教室的完整开放配置
+      parameters: [{$ref: '#/components/parameters/RoomId'}]
+      responses:
+        '200': {$ref: '#/components/responses/OpeningRules'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+  /v2/rooms/{roomId}/availability:
+    servers: [{url: '/api/d/space'}]
+    put:
+      operationId: updateManagedRoomAvailabilityV2
+      summary: 即时启停管理教室
+      description: 当前 SPACE_MANAGE；原因必填；不修改 M1/M3 阻断；回放不重复审计。
+      parameters: [{$ref: '#/components/parameters/RoomId'}, {$ref: '#/components/parameters/WriteKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/UpdateRoomAvailabilityRequest'}}}
+      responses:
+        '200': {$ref: '#/components/responses/ManagedRoomSaved'}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/ManageForbidden'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '409': {$ref: '#/components/responses/WriteConflict'}
+        '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
   /rooms:
     parameters:
       - $ref: '#/components/parameters/RequestId'
@@ -140,7 +310,7 @@ paths:
       summary: 创建自习室
       description: |
         登记新的自习室。
-        需要 SPACE_ADMIN 权限。
+        需要当前 SPACE_MANAGE 权限。
         必须提供 Idempotency-Key。
         关联需求：REQ-D-007。
       operationId: createRoom
@@ -187,7 +357,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_ADMIN 权限
+          description: 缺少 SPACE_MANAGE 权限
           content:
             application/json:
               schema:
@@ -340,7 +510,7 @@ paths:
       description: |
         修改座位编号、插座类型及启用状态。
         同一房间内座位编号必须唯一。
-        需要 SPACE_ADMIN 权限与 Idempotency-Key。
+        需要当前 SPACE_MANAGE 权限与 Idempotency-Key。
         关联需求：REQ-D-008、REQ-D-009。
       operationId: updateSeat
 
@@ -388,7 +558,7 @@ paths:
 
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_ADMIN 权限
+          description: 缺少 SPACE_MANAGE 权限
           content:
             application/json:
               schema:
@@ -424,7 +594,7 @@ paths:
         为指定自习室批量登记座位。
         同一房间内的座位编号不得重复。
         重复编号返回 SEAT_NO_DUPLICATED。
-        需要 SPACE_ADMIN 权限与 Idempotency-Key。
+        需要当前 SPACE_MANAGE 权限与 Idempotency-Key。
         关联需求：REQ-D-008、REQ-D-009。
       operationId: batchCreateSeats
 
@@ -490,7 +660,7 @@ paths:
 
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_ADMIN 权限
+          description: 缺少 SPACE_MANAGE 权限
           content:
             application/json:
               schema:
@@ -578,7 +748,7 @@ paths:
       summary: 修改自习室
       description: |
         更新指定自习室的基础信息。
-        需要 SPACE_ADMIN 权限。
+        需要当前 SPACE_MANAGE 权限。
         必须提供 Idempotency-Key。
         房间可用性由独立接口维护。
         关联需求：REQ-D-007。
@@ -625,7 +795,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_ADMIN 权限
+          description: 缺少 SPACE_MANAGE 权限
           content:
             application/json:
               schema:
@@ -653,7 +823,7 @@ paths:
         注销指定自习室，使其不再出现在可预约列表中。
         必须保留历史预约记录。
         若仍存在在用座位，返回 ROOM_HAS_ACTIVE_SEATS。
-        需要 SPACE_ADMIN 权限。
+        需要当前 SPACE_MANAGE 权限。
         必须提供 Idempotency-Key。
         关联需求：REQ-D-007。
       operationId: deleteRoom
@@ -687,7 +857,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_ADMIN 权限
+          description: 缺少 SPACE_MANAGE 权限
           content:
             application/json:
               schema:
@@ -771,7 +941,7 @@ paths:
       summary: 维护教室主数据级可用性
       operationId: updateRoomAvailability
       description: |
-        关联需求：REQ-D-011。需要 SPACE_ADMIN 权限。
+        关联需求：REQ-D-011。需要当前 SPACE_MANAGE 权限。
         仅维护管理员控制的主数据级可用性，与 M1 预约状态及 M3 维修阻断分别追溯。
         恢复主数据可用性不释放 M1 中的 M2/M3 阻断，也不代表座位一定可预约。
         同一 Idempotency-Key 和相同请求重复提交返回首次结果，不产生第二条副作用。
@@ -824,7 +994,7 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_ADMIN 权限，错误码 FORBIDDEN_MISSING_PERMISSION
+          description: 缺少 SPACE_MANAGE 权限，错误码 FORBIDDEN_MISSING_PERMISSION
           content:
             application/json:
               schema:
@@ -845,7 +1015,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: 使用 JWT 认证；SPACE_ADMIN 权限由服务端另行校验
+      description: 使用 JWT 认证；当前 SPACE_MANAGE 权限由服务端另行校验
   headers:
     RequestId:
       description: 回传请求追踪 ID；请求未提供时由服务端生成
@@ -854,6 +1024,11 @@ components:
       description: 被调方服务名称及版本，例如 d-space/1.0.0
       schema: {type: string}
   parameters:
+    WriteKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128}
     RequestId:
       name: X-Request-Id
       in: header
@@ -876,6 +1051,21 @@ components:
         format: int64
         minimum: 1
   responses:
+    ManagedRoomSaved:
+      description: 教室信息；同键重放返回首次结果
+      content: {application/json: {schema: {$ref: '#/components/schemas/ManagedRoom'}}}
+    OpeningRules:
+      description: 完整有效配置，非单日解析
+      content: {application/json: {schema: {$ref: '#/components/schemas/OpeningRules'}}}
+    ManageForbidden:
+      description: 当前缺少 SPACE_MANAGE，FORBIDDEN_MISSING_PERMISSION
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    WriteConflict:
+      description: SEAT_NO_DUPLICATED、ROOM_HAS_ACTIVE_SEATS、CONFLICT 或 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    AuthorizationUnavailable:
+      description: UPSTREAM_UNAVAILABLE；未确认权限，不落库
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     InvalidArgument:
       headers:
         X-Request-Id: {$ref: '#/components/headers/RequestId'}
@@ -904,6 +1094,47 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    OpeningRules:
+      type: object
+      required: [weeklyOpenWindows, openWindowExceptions]
+      properties:
+        weeklyOpenWindows: {$ref: '#/components/schemas/WeeklyOpenWindows'}
+        openWindowExceptions: {$ref: '#/components/schemas/OpenWindowExceptions'}
+    ManagedRoomInput:
+      type: object
+      additionalProperties: false
+      required: [name, location, departmentId, capacity]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        location: {type: string, minLength: 1, maxLength: 255}
+        departmentId: {type: [integer, 'null'], minimum: 1, description: null=校级，字段不可省略}
+        capacity: {type: integer, minimum: 1}
+        floor: {type: [integer, 'null'], minimum: 1}
+        visibility: {type: string, enum: [CAMPUS, DEPARTMENT]}
+        weeklyOpenWindows: {$ref: '#/components/schemas/WeeklyOpenWindows'}
+        openWindowExceptions: {$ref: '#/components/schemas/OpenWindowExceptions'}
+    ManagedRoom:
+      type: object
+      required: [roomId, name, location, departmentId, capacity, active, floor, visibility]
+      properties:
+        roomId: {type: integer, format: int64, minimum: 1}
+        name: {type: string}
+        location: {type: string}
+        departmentId: {type: [integer, 'null'], minimum: 1}
+        capacity: {type: integer, minimum: 1}
+        active: {type: boolean}
+        floor: {type: [integer, 'null'], minimum: 1}
+        visibility: {type: string, enum: [CAMPUS, DEPARTMENT]}
+    ManagedSeat:
+      type: object
+      required: [seatId, roomId, seatNo, legacySeatNo, powerSocketType, active]
+      properties:
+        seatId: {type: integer, minimum: 1}
+        roomId: {type: integer, minimum: 1}
+        seatNo: {type: [string, 'null'], description: 全局号；null=待登记；注销和改号后的旧号不复用}
+        legacySeatNo: {type: string, description: v1 房间内编号}
+        powerSocketType: {$ref: '#/components/schemas/PowerSocketType'}
+        active: {type: boolean}
     RoomOpenWindows:
       type: object
       description: |
@@ -1237,6 +1468,7 @@ components:
         - RESOURCE_NOT_FOUND
         - CONFLICT
         - INTERNAL_ERROR
+        - UPSTREAM_UNAVAILABLE
         - SEAT_NO_DUPLICATED
         - ROOM_HAS_ACTIVE_SEATS
         - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
