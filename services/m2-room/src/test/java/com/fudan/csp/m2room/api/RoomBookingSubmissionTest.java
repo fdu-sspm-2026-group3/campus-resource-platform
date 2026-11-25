@@ -69,6 +69,8 @@ class RoomBookingSubmissionTest {
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.fudan.csp.m2room.application.BookingApprovalWriter approvalWriter;
+    @Autowired com.fudan.csp.m2room.application.BookingWritebackDispatcher writebacks;
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Time {
@@ -301,6 +303,55 @@ class RoomBookingSubmissionTest {
         JsonNode stored = JSON.readTree(jdbc.queryForObject("SELECT payload::text FROM m2_writeback_outbox", String.class));
         assertThat(stored.path("requestedBy").asLong()).isEqualTo(2048);
         assertThat(stored.path("sourceRef").asText()).isEqualTo(String.valueOf(id));
+        blockStatus = 200;
+        assertThat(writebacks.dispatchDue(NOW.plusSeconds(1))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM m2_writeback_outbox", String.class)).isEqualTo("SENT");
+        var replay = operation(id, "approve", "pending-block", 2048, Map.of());
+        assertThat(replay.getStatusCode().value()).isEqualTo(202);
+        assertThat(JSON.readTree(replay.getBody())).isEqualTo(JSON.readTree(result.getBody()));
+        assertThat(JSON.readTree(get("/room-bookings/" + id, 1024).getBody())
+                .path("syncStatus").asText()).isEqualTo("SYNCED");
+    }
+
+    @Test void req_x_007_committedApprovalRecoversWithoutFirstHttp() throws Exception {
+        long id = createBooking("crash-approval");
+        CALLS.clear();
+        approvalWriter.apply(id, 2048, "approve", "crash", "a".repeat(64), null,
+                "11111111-1111-4111-8111-111111111111");
+        assertThat(CALLS).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id))
+                .isEqualTo("APPROVED");
+        assertThat(writebacks.dispatchDue(NOW.plusSeconds(1))).isEqualTo(1);
+        assertThat(CALLS.stream().filter(c -> c.startsWith("block:")).count()).isEqualTo(1);
+    }
+
+    @Test void req_x_007_outboxFailureRollsBackApprovalAndTimeline() throws Exception {
+        long id = createBooking("approval-rollback");
+        jdbc.execute("ALTER TABLE m2_writeback_outbox ADD CONSTRAINT test_no_writeback CHECK(false)");
+        try {
+            reject(operation(id, "approve", "rollback", 2048, Map.of()), 500, "INTERNAL_ERROR");
+            assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id))
+                    .isEqualTo("PENDING_L1");
+            assertThat(jdbc.queryForObject("SELECT status FROM approval_node WHERE booking_id=?", String.class, id))
+                    .isEqualTo("PENDING");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
+                    .isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_operation_receipt", Integer.class)).isZero();
+        } finally { jdbc.execute("ALTER TABLE m2_writeback_outbox DROP CONSTRAINT test_no_writeback"); }
+    }
+
+    @Test void req_m2_003_concurrentApprovalAndRejectionHaveOneWinner() throws Exception {
+        long id = createBooking("approval-race");
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var approve = executor.submit(() -> operation(id, "approve", "race-approve", 2048, Map.of()));
+            var reject = executor.submit(() -> operation(id, "reject", "race-reject", 2048, Map.of("reason", "申请用途不合要求")));
+            var statuses = List.of(approve.get(20, TimeUnit.SECONDS).getStatusCode().value(),
+                    reject.get(20, TimeUnit.SECONDS).getStatusCode().value());
+            assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
+                    .isEqualTo(2);
+        } finally { executor.shutdownNow(); }
     }
 
     @Test void req_m2_007_queriesAreScopedAndTimelineContainsBusinessActionsOnly() throws Exception {
