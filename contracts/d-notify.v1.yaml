@@ -120,6 +120,16 @@ x-identity-config:
   D_IDENTITY_JWT_ISSUER: 可信签发方，默认 csp-d-identity
   timeouts: 连接 1s、读 3s，只读身份请求最多重试两次
 
+x-smtp-config:
+  SMTP_HOST: SMTP主机，空值时EMAIL不可用
+  SMTP_PORT: SMTP端口，默认587
+  SMTP_FROM: 合法发件人邮箱，空值时EMAIL不可用
+  SMTP_USERNAME: 可选SMTP用户名，非空时必须同时配置密码
+  SMTP_PASSWORD: SMTP密码，仅环境注入、禁止落库或日志
+  SMTP_STARTTLS: 是否强制STARTTLS，默认true；测试SMTP可关闭
+  timeouts: 连接1s、读及写3s
+  availability: enabled为配置开关与完整SMTP配置交集，不代表外部服务器实时健康
+
 x-notification-templates:
   TICKET_ASSIGNED:
     caller: m3-ticket
@@ -141,6 +151,85 @@ x-notification-templates:
 #   例：/api/d/notify/v1/messages  →  /messages
 # ==============================================================================
 paths:
+  /preferences:
+    get:
+      tags: [Channels]
+      summary: 读取本人AUTO渠道顺序
+      operationId: getNotifyPreferences
+      responses:
+        '200':
+          description: 本人顺序；空数组表示使用渠道配置顺序
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotifyPreferences' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+    put:
+      tags: [Channels]
+      summary: 保存本人AUTO渠道顺序
+      description: |
+        仅用户（含管理员本人），服务返回403。Idempotency-Key必填。
+        同用户同键同顺序返回首次结果，不重写偏好；同键不同顺序返回409。
+        channels仅LOG/EMAIL，无重复；空数组恢复默认，不允许AUTO/WECHAT。
+        偏好不关闭基线LOG，仅排序AUTO，显式指定渠道不变。
+      operationId: putNotifyPreferences
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotifyPreferences' }
+      responses:
+        '200':
+          description: 首次或重放偏好回执
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotifyPreferences' }
+        '400': { $ref: '#/components/responses/InboxInvalid' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+
+  /messages/{messageId}/attempts:
+    get:
+      tags: [Messages]
+      summary: 查询渠道尝试轨迹
+      description: |
+        沿用单条消息当前权限及来源边界；本人可读但无收件地址。
+        仅新版本投递留轨迹，不编造历史尝试。序号、渠道、成功与脱敏失败原因可追踪。
+        AUTO按所有收件人偏好排序位置之和、配置优先级、渠道名排序；
+        无地址或无配置EMAIL跳过。失败继续下一渠道，显式渠道不后备。
+        外部SMTP在事务外，先持久认领后发送；SMTP成功后进程崩溃可能重复。
+      operationId: getMessageAttempts
+      parameters:
+        - { name: messageId, in: path, required: true, schema: { type: string, maxLength: 64 } }
+      responses:
+        '200':
+          description: 有序尝试列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [sequence, channel, success, attemptedAt]
+                  properties:
+                    sequence: { type: integer }
+                    channel: { $ref: '#/components/schemas/Channel' }
+                    success: { type: boolean }
+                    attemptedAt: { type: string, format: date-time }
+                    error: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/InboxNotFound' }
+        '503': { $ref: '#/components/responses/IdentityUnavailable' }
   /inbox:
     get:
       tags: [Messages]
@@ -808,6 +897,15 @@ components:
       schema: { type: string }
 
   schemas:
+    NotifyPreferences:
+      type: object
+      required: [channels]
+      properties:
+        channels:
+          type: array
+          maxItems: 2
+          uniqueItems: true
+          items: { type: string, enum: [LOG, EMAIL] }
     InboxMessage:
       type: object
       required: [messageId, subject, body, status, channel, createdAt]
