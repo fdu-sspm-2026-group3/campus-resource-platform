@@ -52,7 +52,7 @@ def prepare(root, service, evidence, mvn):
     module = root / "services" / service
     tree = ET.parse(module / "pom.xml")
     project = tree.getroot()
-    child(child(project, "parent"), "relativePath", str(root / "pom.xml"))
+    child(child(project, "parent"), "relativePath", os.path.relpath(root / "pom.xml", evidence))
     build = child(project, "build")
     child(build, "sourceDirectory", str(module / "src/main/java"))
     child(build, "testSourceDirectory", str(module / "src/test/java"))
