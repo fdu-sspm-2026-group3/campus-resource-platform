@@ -329,6 +329,12 @@ e2e-down: ## 清理 E2E 环境
 test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状态
 	@node --test tests/web/identity.test.mjs
 
+.PHONY: test-web-room-booking
+test-web-room-booking: ## 验证教室申请审批页面的Vue行为与请求意图
+	@node --test tests/web/room-booking.test.mjs tests/web/room-approval.test.mjs
+
+check: test-web-room-booking
+
 check-web: ## 检查前端 TypeScript 类型
 	@cd web && npm run type-check
 
