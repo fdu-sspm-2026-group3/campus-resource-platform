@@ -62,6 +62,12 @@ class RepoReadinessTest(unittest.TestCase):
         self.responses[prefix + "/contents/CODEOWNERS?ref=develop"] = (200, {
             "encoding": "base64", "content": b64encode(b"* @real-owner\n").decode()})
         workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
+        # The integration branch already uses this adapter; this worktree's workflow is older.
+        self.test_step = next(step for step in workflow["jobs"]["deploy-test"]["steps"]
+                              if "cloud-deploy-test" in step.get("run", ""))
+        self.test_step["env"].update(ENV="test", CLOUD="1")
+        self.test_step["run"] = "make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-test-ci ENV=test CLOUD=1"
+        self.workflow_fixture = workflow
         self.responses[prefix + "/contents/.github/workflows/ci.yml?ref=develop"] = (200, {
             "encoding": "base64", "content": b64encode(yaml.safe_dump(workflow).encode()).decode()})
         self.responses[prefix + "/contents/.github/workflows/ci.yml?ref=main"] = self.responses[
@@ -132,6 +138,26 @@ class RepoReadinessTest(unittest.TestCase):
         self.responses[prefix + "/actions/variables?per_page=100&page=1"][1]["variables"] = [
             {"name": "CLOUD_RUNNER_READY", "value": "true"}]
         self.assertEqual("blocked", self.inspect()["checks"]["testVariables"]["state"])
+
+    def test_req_p_014_environment_cannot_enable_repository_job_condition(self):
+        prefix = self.module.PREFIX
+        rows = self.responses[prefix + "/actions/variables?per_page=100&page=1"][1]["variables"]
+        rows[:] = [row for row in rows if row["name"] != "CLOUD_RUNNER_READY"]
+        for environment in ("test", "production"):
+            self.responses[prefix + "/environments/" + environment + "/variables?per_page=100&page=1"] = (
+                200, {"variables": [{"name": "CLOUD_RUNNER_READY", "value": "true"}]})
+        value = self.inspect()
+        self.assertEqual("blocked", value["checks"]["testVariables"]["state"])
+        self.assertEqual("blocked", value["checks"]["productionVariables"]["state"])
+
+    def test_req_p_014_wrong_test_environment_and_malformed_response_are_not_ready(self):
+        prefix = self.module.PREFIX
+        self.test_step["env"]["ENV"] = "dev"
+        self.responses[prefix + "/contents/.github/workflows/ci.yml?ref=develop"] = (200, {
+            "encoding": "base64", "content": b64encode(yaml.safe_dump(self.workflow_fixture).encode()).decode()})
+        self.assertEqual("blocked", self.inspect()["checks"]["workflow"]["state"])
+        self.responses[prefix + "/actions/runners?per_page=100&page=1"] = (200, {"runners": [None]})
+        self.assertEqual("unknown", self.inspect()["checks"]["runner"]["state"])
 
     def test_req_p_013_make_without_auth_and_private_token_file_never_echo_secret(self):
         child = {key: value for key, value in os.environ.items() if key not in ("GH_TOKEN", "GITHUB_TOKEN")}
