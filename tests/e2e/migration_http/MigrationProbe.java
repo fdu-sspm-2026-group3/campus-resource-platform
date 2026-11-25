@@ -17,9 +17,13 @@ public class MigrationProbe {
             throw new IllegalArgumentException("Only isolated local test databases are supported");
         Map<String, Object> result;
         if (args[0].equals("migrate")) {
+            var callbacks = new ArrayList<org.flywaydb.core.api.callback.Callback>();
+            for (int i=2; i<args.length; i++)
+                callbacks.add((org.flywaydb.core.api.callback.Callback)Class.forName(args[i]).getConstructor().newInstance());
             var flyway = Flyway.configure().dataSource(url, "csp", password)
                     .locations("filesystem:" + Path.of(args[1]).toAbsolutePath())
                     .placeholderReplacement(!database.equals("db_d_notify_test"))
+                    .callbacks(callbacks.toArray(org.flywaydb.core.api.callback.Callback[]::new))
                     .placeholders(Map.of("m2DemoRoomId", "0")).cleanDisabled(true).load();
             var migration = flyway.migrate();
             var info = flyway.info();
@@ -28,6 +32,7 @@ public class MigrationProbe {
             result.put("version", info.current() == null ? null : info.current().getVersion().toString());
             result.put("pending", info.pending().length);
             result.put("flywayVersion", "10.10.0");
+            result.put("callbacks", callbacks.stream().map(cb -> cb.getClass().getName()).toList());
         } else {
             try (var c = DriverManager.getConnection(url, "csp", password)) {
                 result = switch (args[0]) {
