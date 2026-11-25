@@ -57,6 +57,11 @@ def host_checked(child):
         raise Failure("DOCKER_AMD64_REQUIRED")
 
 
+def source_metadata(child):
+    return {"GIT_COMMIT_ID": run(["git", "rev-parse", "HEAD"], child).strip(),
+            "GIT_COMMIT_BRANCH": run(["git", "rev-parse", "--abbrev-ref", "HEAD"], child).strip()}
+
+
 def execute(operation, environment):
     if os.getenv("CLOUD") != "1":
         raise Failure("CLOUD_OPT_IN_REQUIRED")
@@ -76,8 +81,7 @@ def execute(operation, environment):
     with deployment_lock(state / "deploy.lock"):
         if environment == "test":
             # Always derive runtime source from this checked out commit.
-            child["GIT_COMMIT_ID"] = run(["git", "rev-parse", "HEAD"], child).strip()
-            child["GIT_COMMIT_BRANCH"] = "develop"
+            child.update(source_metadata(child))
             model = render(environment, child, files, env_file)
             command = ["docker", "compose", "--env-file", str(env_file), "-p", "csp-test"]
             for path in files:
