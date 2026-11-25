@@ -14,13 +14,15 @@ SHELL := /bin/bash
 ENV          ?= dev
 PROJECT      := csp-$(ENV)
 COMPOSE_DIR  := infra/compose
-COMPOSE_FILES ?= -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml
+CLOUD        ?= 0
+CLOUD_FILES  = $(if $(filter 1,$(CLOUD)),-f $(COMPOSE_DIR)/docker-compose.cloud.yml,)
+COMPOSE_FILES ?= -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(ENV).yml $(CLOUD_FILES)
 ENV_FILE     ?= $(COMPOSE_DIR)/.env.$(ENV)
 COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES)
 
 # Re-select only Make's default files when changing ENV in a recursive deployment.
 # Explicit command-line/environment overlays remain the caller's selected configuration.
-ENV_COMPOSE_OVERRIDE = $(if $(filter file,$(origin COMPOSE_FILES)),COMPOSE_FILES="-f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(1).yml")
+ENV_COMPOSE_OVERRIDE = $(if $(filter file,$(origin COMPOSE_FILES)),COMPOSE_FILES="-f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(1).yml $(CLOUD_FILES)")
 
 
 include scripts/identity-tools.mk
@@ -47,7 +49,7 @@ C_DIM   := \033[2m
         migrate seed test it ct test-contract-parser pit mutation-report \
         check check-commits check-commits-full check-contract check-cross-db check-fake-tests check-traceability \
         verify verify-strict build build-java build-web package run-svc \
-        deploy-test deploy-prod rollback info e2e e2e-down \
+        deploy-test deploy-prod check-deploy-version test-deploy-version rollback info e2e e2e-down \
         db-shell psql sql clean
 
 # ==============================================================================
@@ -85,7 +87,13 @@ up: env-init ## 起全栈（6 服务 + PostgreSQL + 前端，共 8 个容器）E
 ifeq ($(ENV),prod)
 	@$(PYTHON) -B scripts/production.py up
 else
-	$(COMPOSE) up -d --build
+	@# 版本元信息：未显式提供时取当前 HEAD。compose 的 shell 环境优先于
+	@# --env-file，所以这里注入的会覆盖 .env.* 里写死的 unknown ——
+	@# 否则 /actuator/info 的提交列恒为 unknown，REQ-P-015 当场不成立。
+	@# CI 通过 step 的 env 传入 github.sha 时，下面的 :- 不会覆盖它。
+	@GIT_COMMIT_ID="$${GIT_COMMIT_ID:-$$(git rev-parse HEAD 2>/dev/null || echo unknown)}" \
+	 GIT_COMMIT_BRANCH="$${GIT_COMMIT_BRANCH:-$$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}" \
+	 $(COMPOSE) up -d --build $(UP_FLAGS)
 	@$(MAKE) --no-print-directory ps
 endif
 
@@ -190,12 +198,23 @@ ct: ## 契约测试（实现是否符合 contracts/*.yaml）
 test-contract-parser: ## 契约路径解析器回归测试（REQ-X-013 / REQ-P-013）
 	@$(PYTHON) tests/scripts/test_contract_paths.py
 
+.PHONY: test-contract-smoke
+test-contract-smoke: ## 契约冒烟结果分类回归测试（REQ-X-013）
+	@$(PYTHON) tests/scripts/test_contract_smoke.py -v
+
 .PHONY: test-fake-test-scanner test-traceability
 test-fake-test-scanner: ## 伪测试扫描器回归（REQ-P-026）
 	@$(PYTHON) tests/scripts/test_fake_tests.py
 
 test-traceability: ## 需求追踪脚本回归（REQ-P-025）
 	@$(PYTHON) tests/scripts/test_traceability.py
+
+test-deploy-version: ## 部署健康和版本检查回归（REQ-P-014 / REQ-P-015）
+	@$(PYTHON) tests/scripts/test_deploy_version.py -v
+
+.PHONY: test-e2e-entrypoint
+test-e2e-entrypoint: ## E2E 入口门禁回归（REQ-X-011，无需容器）
+	@$(PYTHON) tests/scripts/test_e2e_entrypoint.py -v
 
 pit: ## 变异测试（阈值：存活率 ≤ 20%）
 	$(MVN) -B -ntp org.pitest:pitest-maven:mutationCoverage
@@ -207,7 +226,7 @@ mutation-report: ## 打开最近一次变异测试报告
 # 静态检查与门禁
 # ==============================================================================
 
-check: check-contract check-cross-db check-fake-tests check-traceability ## 全部静态检查
+check: check-contract check-cross-db check-fake-tests check-traceability test-deploy-version test-e2e-entrypoint ## 全部静态检查
 	@echo "静态检查完成。"
 
 check-commits: ## 提交规范检查 C-01 ~ C-09（分支范围：只看本分支新增的提交）
@@ -216,7 +235,7 @@ check-commits: ## 提交规范检查 C-01 ~ C-09（分支范围：只看本分�
 check-commits-full: ## 提交规范检查（全量历史：C-05/C-06/C-07 生效，发布前用）
 	@bash scripts/check-commits.sh --full
 
-check-contract: test-contract-parser ## 契约检查：OpenAPI 合法性 + 破坏性变更（openapi-diff）
+check-contract: test-contract-parser test-contract-smoke ## 契约检查：OpenAPI 骨架 + 破坏性变更检测
 	@bash scripts/check-contract.sh
 
 check-cross-db: ## 跨库访问扫描（AGENTS.md R-05）
@@ -260,8 +279,17 @@ run-svc: ## 在宿主机跑单个服务（快速迭代，不走容器）SVC=m1-s
 # 部署与发布
 # ==============================================================================
 
-deploy-test: ## 部署到测试环境（等价于 CI 中该阶段）
-	@$(MAKE) --no-print-directory ENV=test $(call ENV_COMPOSE_OVERRIDE,test) up
+deploy-test: ## 部署到测试环境，等待全栈健康并验证运行提交
+	@set -e; \
+	  commit="$$(git rev-parse HEAD)"; \
+	  branch="$${GIT_COMMIT_BRANCH:-$$(git rev-parse --abbrev-ref HEAD)}"; \
+	  SPRING_PROFILES_ACTIVE=test POSTGRES_DB_SUFFIX=test \
+	    GIT_COMMIT_ID="$$commit" GIT_COMMIT_BRANCH="$$branch" \
+	    $(MAKE) --no-print-directory ENV=test $(call ENV_COMPOSE_OVERRIDE,test) up UP_FLAGS='--wait --wait-timeout 240'; \
+	  $(MAKE) --no-print-directory ENV=test check-deploy-version
+
+check-deploy-version: ## 校验当前环境六服务报告本次检出的完整提交号
+	@$(PYTHON) scripts/check-deploy-version.py "$(ENV)" "$$(git rev-parse HEAD)"
 
 deploy-prod: ## 部署到生产环境（需人工审批，见 docs/06）
 	@if [ "$(APPROVED)" != "yes" ]; then \
@@ -286,7 +314,13 @@ info: ## 打印各服务当前版本与提交号（REQ-P-015）
 # ==============================================================================
 
 e2e: ## 起全栈并跑 E2E（含 REQ-X-013 契约可用性冒烟）
-	@bash tests/e2e/run.sh
+	@ENV="$(ENV)" PYTHON="$(PYTHON)" bash tests/e2e/run.sh
+
+.PHONY: e2e-business
+e2e e2e-business: ENV = test
+e2e-business: ## 在既有隔离test环境运行真实业务链路（私有E2E_ACTORS_FILE）
+	@$(PYTHON) tests/e2e/workflow_http.py m2 "$(ENV)"
+	@$(PYTHON) tests/e2e/workflow_http.py m3 "$(ENV)"
 
 e2e-down: ## 清理 E2E 环境
 	@$(MAKE) --no-print-directory ENV=test clean
@@ -294,6 +328,16 @@ e2e-down: ## 清理 E2E 环境
 .PHONY: test-web-identity check-web
 test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状态
 	@node --test tests/web/identity.test.mjs
+
+.PHONY: test-web-room-booking
+test-web-room-booking: ## 验证教室申请审批页面的Vue行为与请求意图
+	@node --test tests/web/room-booking.test.mjs tests/web/room-approval.test.mjs
+
+.PHONY: test-web-ticket
+test-web-ticket: ## 验证工单相关方操作与当前权限页面行为
+	@node --test tests/web/ticket-workflow.test.mjs
+
+check: test-web-room-booking test-web-ticket
 
 check-web: ## 检查前端 TypeScript 类型
 	@cd web && npm run type-check

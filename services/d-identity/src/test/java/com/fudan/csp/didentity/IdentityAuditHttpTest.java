@@ -182,7 +182,8 @@ class IdentityAuditHttpTest {
             assertThat(jdbc.queryForObject("SELECT attempts FROM audit_inbox WHERE event_id='event-retry'",
                     Integer.class)).isEqualTo(1);
         } finally { jdbc.execute("ALTER TABLE audit_event DROP CONSTRAINT audit_test_failure"); }
-        jdbc.update("UPDATE audit_inbox SET next_attempt_at=CURRENT_TIMESTAMP WHERE event_id='event-retry'");
+        jdbc.update("UPDATE audit_inbox SET next_attempt_at=? WHERE event_id='event-retry'",
+                java.time.OffsetDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC));
         var recovered=new AuditProjection(jdbc,transactions,clock);
         assertThat(recovered.drain()).isEqualTo(1);
         assertThat(new AuditProjection(jdbc,transactions,clock).drain()).isZero();

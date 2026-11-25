@@ -59,6 +59,12 @@ class ComposeIsolationTest(unittest.TestCase):
                     self.assertEqual(database + "_" + environment,
                                      config["services"][service]["environment"]["DB_NAME"])
 
+    def test_req_x_007_m3_current_authorization_has_a_reachable_identity_address(self):
+        for environment, config in self.configs.items():
+            with self.subTest(environment=environment):
+                self.assertEqual("http://d-identity:8080/api/d/identity/v1",
+                                 config["services"]["m3-ticket"]["environment"].get("D_IDENTITY_BASE_URL"))
+
     def test_req_p_032_env_init_generates_matching_profiles(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)

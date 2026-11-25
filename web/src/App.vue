@@ -20,6 +20,8 @@ const isAdmin = computed(() => route.path.startsWith('/admin'))
       <router-link to="/" class="app-header__brand">校园资源服务平台</router-link>
       <nav class="app-header__nav">
         <router-link to="/student/seat">学生端</router-link>
+        <router-link to="/student/room-booking">教室申请</router-link>
+        <router-link to="/student/repair">报修与工单</router-link>
         <router-link to="/admin/room">教室审批</router-link>
         <router-link to="/admin/identity">身份与权限</router-link>
       </nav>

@@ -59,12 +59,23 @@ info:
     | `COMPLETED → ACCEPTED` | 调 M1 `POST /api/m1/v1/room-blocks:release` | `M3_MAINTENANCE:{ticketId}:release` |
     | `REPORTED/DISPATCHED → CANCELLED` | 若此前已下架则 release；未下架则不调用 | 同上 |
 
-    **下架失败语义**：本地状态已变更但下游写回失败时，返回 `202 DOWNSTREAM_SYNC_PENDING`
-    （不是 5xx），并把写回任务写入本地 outbox 补偿队列（指数退避重试）。
+    **下架待确认语义**：状态与原始写回请求在同一事务提交，提交后才调用 M1。
+    尚未确认写回时返回 `202 DOWNSTREAM_SYNC_PENDING`，由 outbox 继续重试。
+    M1可能已经提交而响应丢失；连接在响应读取期间关闭、响应无法解析等客户端异常
+    同样按未确认写回处理，不能泄漏为500 INTERNAL_ERROR或撤销本地状态。
+    最多两次幂等HTTP重试均须复用同键与原始请求；仍未确认则保留PENDING，
+    后台重放后只确认一次，不新增第二条座位状态变更。
     管理端可通过待补偿列表查看。**不得静默丢弃，也不得回滚已成功的本地状态变更**
     —— docs/02 §9.3 规定"先提交本地事务，再调用外部服务"。
 
     > 维修下架是**无限期**阻断，不随时段自动恢复。恢复只由 `:release` 触发。
+
+    派单/改派与该流转日志在同一事务入队 `TICKET_ASSIGNED`，收件人快照为本次指定维修人员；
+    `COMPLETED → ACCEPTED/IN_REPAIR` 同事务入队 `TICKET_ACCEPTANCE_RESULT`，
+    收件人为上报人，变量为 ticketNo/result/reason（无原因写“无”）。
+    两类新通知的 bizKey 为 `M3_NOTIFY:{ticketId}:assigned|acceptance-result:{transitionId}`，
+    transitionId 取本次持久流转日志 ID。同事件重放不重复，改派与再次验收各自保留通知。
+    旧上报人派单、升级和评价通知的模板及幂等键保持兼容；外发失败不回滚业务，进入待补偿。
 
     ## 3. 幂等（R-12 / REQ-X-006）
 
@@ -85,9 +96,46 @@ info:
 
     ## 5. 权限
 
-    本契约用 `x-required-permission` 标注所需权限。权限码清单尚未冻结
-    （docs/05 GAP-003，由 G2 在第一次 Review 前产出），因此当前标注的是**语义名**；
-    冻结后统一切换为正式权限码常量，各服务**禁止硬编码角色名**（docs/11 §5.6）。
+    鉴权分两层，缺一不可：
+
+    **第一层：身份。** 全部操作都要求有效 JWT（见顶层 `security`）。用户身份只取
+    令牌 `sub`，**不接受**请求体/查询参数传入 `reporterId`、`operatorId`、`assigneeId`。
+
+    **第二层：权限码 + 资源关系。** 用 `x-required-permission` 标注权限码
+    （在本地验签后，使用用户原始令牌经 d-identity `/authorize` 查询当前权限，
+    **禁止硬编码角色名或凭旧权限声明放行**，ADR-0015）：
+
+    | 权限码 | 覆盖操作 | 使用者 |
+    |---|---|---|
+    | `TICKET_REPORT` | 上报、取消、验收、驳回验收、评价 | 学生（上报人） |
+    | `TICKET_READ` | 列表、详情、时间线 | 全部登录用户（服务端按角色裁剪） |
+    | `TICKET_DISPATCH` | 派单、改派 | 后勤管理员 |
+    | `TICKET_REPAIR` | 开工、完工 | 维修人员 |
+    | `TICKET_MANAGE` | 全部工单视图、待补偿列表 | 经明确授权的管理账号 |
+
+    五个权限码由身份目录独立登记，既有 FACILITY_ADMIN 不自动等价于这些操作权限。
+    权限撤销后旧令牌不能写入；身份依赖不可用返回 503 UPSTREAM_UNAVAILABLE。
+    管理权限不替代上报人/维修人员关系；查询仍由本模块裁剪。
+
+    ## 5.1 网页消费
+
+    `/student/repair` 的相关工单工作区消费列表、详情、时间线及原有操作。
+    列表只取当前主体后端可见工单，页面不传任意 reporterId/assigneeId 扩大范围。
+    开工/完工需当前 TICKET_REPAIR 且 assigneeId 为本人；取消、验收、退回、评价需
+    当前 TICKET_REPORT 且 reporterId 为本人。TICKET_MANAGE 不替代上述关系。
+    页面仅在对应状态显示操作，说明/原因按原 schema 校验，服务端继续独立校验。
+    成功 202 显示已保存待同步并刷新详情，不自动重发业务动作；
+    roomBlockActive 为本地已确认标记，false 不证明不存在待确认写回。
+    网络失败保留同一工单/动作/载荷的幂等键，修改意图后换键。
+    `/admin/ticket` 入口接受 TICKET_DISPATCH 或 TICKET_MANAGE；派单控件仍需
+    TICKET_DISPATCH，待补偿控件仍需 TICKET_MANAGE。角色名称不授予控件。
+    五个 TICKET 权限已登记，403 展示后端原因，不提示缺少不存在的权限目录。
+
+    `x-required-relation` 标注**权限码判不出来的资源级关系**，必须由本服务按
+    `assigneeId === 当前用户` / `reporterId === 当前用户` 自行校验，不满足时返回 `403`：
+    维修人错配用 `NOT_ASSIGNEE`，上报人错配用通用码 `FORBIDDEN_MISSING_PERMISSION`
+    （两者都已在 §6 登记，不新增错误码）。不能用 d-identity 的 `/authorize` 代替：
+    它只接受 `permission + resource`，判不出"是不是我这单"。
 
   contact:
     name: G3 / P5
@@ -107,6 +155,11 @@ tags:
     description: 评价
   - name: timeline
     description: 流转审计与时间线
+
+# 全部操作都要求有效 JWT（无匿名可访问的业务接口）。
+# 模块内的权限粒度由各操作的 x-required-permission 追加说明。
+security:
+  - bearerAuth: []
 
 # ==============================================================================
 # 接口定义
@@ -128,7 +181,7 @@ paths:
 
         联系方式为**必填**：`d-identity` 的 `GET /me` 明确不返回手机号或邮箱
         （最小暴露原则），服务端无法代替用户补齐，因此由上报人自己填写。
-      x-required-permission: authenticated
+      x-required-permission: TICKET_REPORT
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/RequestId'
@@ -196,7 +249,7 @@ paths:
         - 管理员：看全部
 
         分页用 `page`（从 0 开始）+ `size`（默认 20，上限 100）。
-      x-required-permission: authenticated
+      x-required-permission: TICKET_READ
       parameters:
         - $ref: '#/components/parameters/RequestId'
         - name: status
@@ -275,7 +328,7 @@ paths:
       description: |
         仅"相关方"可见：上报人、被派维修人员、管理员。
         非相关方返回 `403 FORBIDDEN_MISSING_PERMISSION`（不返回 404，避免掩盖存在性）。
-      x-required-permission: authenticated
+      x-required-permission: TICKET_READ
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/RequestId'
@@ -306,7 +359,7 @@ paths:
 
         派单成功后向被派维修人员发送 `TICKET_DISPATCHED` 通知（REQ-X-010）。
         通知失败不阻断派单（R-33 降级），进本地待发队列。
-      x-required-permission: facility_admin
+      x-required-permission: TICKET_DISPATCH
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -352,10 +405,10 @@ paths:
         `POST /api/m1/v1/room-blocks:block`，`source=M3_MAINTENANCE`、
         `sourceRef=<ticketId>`、`timeFrom=null` + `timeTo=null`（无限期）。
 
-        执行顺序（docs/02 §9.3）：**先提交本地事务（状态 → IN_REPAIR），再调用 M1**。
-        M1 调用失败时返回 `202 DOWNSTREAM_SYNC_PENDING` 并写入 outbox，
-        绝不出现"工单已维修中但座位仍可预约"的最终状态（REQ-M3-003）。
-      x-required-permission: assignee
+        执行顺序（docs/02 §9.3）：同一事务提交 `IN_REPAIR` 和原始下架请求，
+        再调用 M1。未确认下架时返回 `202 DOWNSTREAM_SYNC_PENDING`（REQ-M3-003）。
+      x-required-permission: TICKET_REPAIR
+      x-required-relation: assignee
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -398,7 +451,8 @@ paths:
         `repairNote` **必填**，缺失或空白返回 `400 REPAIR_NOTE_REQUIRED`。
 
         本迁移**不触发** M1 调用 —— 恢复发生在验收通过时（`COMPLETED → ACCEPTED`）。
-      x-required-permission: assignee
+      x-required-permission: TICKET_REPAIR
+      x-required-relation: assignee
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -446,8 +500,12 @@ paths:
         （如 M2 审批占用）被阻断，响应中的 `stillBlockedSeats` 会列出，
         **不得覆盖已有预约**。
 
+        下架尚未确认时，验收也须在同一事务记录释放请求，待本工单下架确认后才发送。
+        下架进入 `DEAD` 时需人工介入，释放不得抢跑。
+
         成功后发送 `TICKET_ACCEPTED` 通知。
-      x-required-permission: reporter
+      x-required-permission: TICKET_REPORT
+      x-required-relation: reporter
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -488,7 +546,8 @@ paths:
 
         退回后**不做任何 M1 调用** —— 座位仍处于维修下架状态。
         阻断由 `:start` 发起、`:accept` 释放，退回不影响它。
-      x-required-permission: reporter
+      x-required-permission: TICKET_REPORT
+      x-required-relation: reporter
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -530,10 +589,10 @@ paths:
         仅 `REPORTED` / `DISPATCHED` 可取消（`CANCELLED` 为终态）。
         其他状态返回 `409 ILLEGAL_STATE_TRANSITION`。
 
-        若此前已下架座位，取消时必须触发 `release`（REQ-X-002）；
-        未下架则不调用 M1。判据是"本地是否存在生效中的 block 记录"
-        （`TicketDetail.roomBlockActive`），不靠状态推断。
-      x-required-permission: reporter
+        若存在已生效的阻断（`TicketDetail.roomBlockActive`）或尚未确认的下架请求，
+        取消时必须记录 `release`（REQ-X-002）；否则不调用 M1。释放与验收采用同一顺序。
+      x-required-permission: TICKET_REPORT
+      x-required-relation: reporter
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -575,7 +634,8 @@ paths:
         **同一工单只可评价一次**：重复提交返回 `409 TICKET_ALREADY_RATED`
         （业务冲突，与幂等键冲突是两个概念）。
         非 `ACCEPTED` 状态评价返回 `409 ILLEGAL_STATE_TRANSITION`。
-      x-required-permission: reporter
+      x-required-permission: TICKET_REPORT
+      x-required-relation: reporter
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -620,7 +680,7 @@ paths:
 
         每条记录必须含：操作人、前后状态、动作、时间、备注。
         `source` 区分变更来源（`USER` / `SYSTEM`：超时升级由定时任务产生）。
-      x-required-permission: authenticated
+      x-required-permission: TICKET_READ
       parameters:
         - $ref: '#/components/parameters/TicketId'
         - $ref: '#/components/parameters/RequestId'
@@ -685,7 +745,102 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  # ===========================================================================
+  #  待补偿列表（REQ-X-007 / docs/05 GAP-053）
+  #
+  #  为什么这个端点在 M3 而不是"运维平台"：补偿记录只有产生它的服务知道怎么解释
+  #  （哪张工单、哪个动作、最后错误是什么）。让它以运维可见的只读视图暴露，
+  #  比让人直接连库查 m3_outbox 更安全，也不用把数据库账号发给运维。
+  #
+  #  只读：没有"重试一次"或"删除"这类动作。人工介入应当先判断根因
+  #  （服务身份没配？下游真的挂了？数据被改坏了？），一个按钮盖过去只会
+  #  把 DEAD 变成"看起来处理过了"。真要清理，走迁移或 DBA 流程并留审。
+  # ===========================================================================
+  /outbox:
+    get:
+      tags: [timeline]
+      operationId: listPendingOutbox
+      summary: 待补偿的外发记录（REQ-X-007）
+      description: |
+        返回 `m3_outbox` 中尚未成功外发的记录，供管理端"待补偿"视图使用。
+
+        - 默认只返回 `PENDING`（待重试）与 `DEAD`（重试用尽、需人工介入）；
+          显式传 `status=SENT` 才看已发送历史
+        - `DEAD` 排在最前：它已经不会自愈，需要人处理
+        - 每行带工单编号与最后一次失败原因，便于直接定位找人
+
+        `PENDING` 会自愈（后台按 5s→15s→45s→5min→15min→1h 退避重试），
+        `DEAD` **不会** —— 它是"这条外发已经放弃了"的唯一可见出口，不能被静默忽略。
+      x-required-permission: TICKET_MANAGE
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: 状态筛选，可重复；省略等价于 `PENDING` + `DEAD`
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/OutboxStatus'
+        - name: limit
+          in: query
+          required: false
+          description: 最多返回多少条（1~200，默认 50）
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 待补偿列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OutboxPage'
+              example:
+                items:
+                  - outboxId: 31
+                    ticketId: 5521
+                    ticketNo: T20261020001
+                    action: BLOCK_ROOM
+                    status: DEAD
+                    attempts: 8
+                    nextRetryAt: "2026-10-20T10:12:00+08:00"
+                    lastError: M3 服务身份未配置（M3_SERVICE_TOKEN 为空，GAP-036）
+                    recipientId: null
+                    createdAt: "2026-10-20T09:40:00+08:00"
+                    sentAt: null
+                total: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
+  # ---------------------------------------------------------------------------
+  # 鉴权（与其余五个服务一致）
+  #
+  # d-identity 是 JWT 的唯一签发方，本服务只做本地验签（启动拉 JWKS 后缓存），
+  # 不逐次回源。此前本文件只有 x-required-permission 这个自定义扩展，
+  # 没有标准声明，后果是：Swagger UI 没有 Authorize 按钮、生成的客户端不带
+  # Authorization 头（第一个请求就 401）、契约测试无法验证"未认证返回 401"。
+  # ---------------------------------------------------------------------------
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        d-identity 签发的访问令牌。用户身份取自令牌 `sub`，
+        **不接受**请求体或查询参数传入上报人/操作人。
+
   # ---------------------------------------------------------------------------
   # 可复用参数
   # ---------------------------------------------------------------------------
@@ -806,8 +961,8 @@ components:
                   ticketId: 5521
     DownstreamSyncPending:
       description: |
-        本地状态已成功变更，但对 M1 的写回调用失败，任务已进入 outbox 补偿队列
-        （REQ-X-007）。调用方**不应**重试本接口，而应查询工单状态或等待补偿完成。
+        本地状态与写回任务已提交，M1 写回尚未确认（REQ-X-007）。
+        调用方**不应**重试本接口，而应查询工单状态或等待补偿完成。
 
         管理端可通过"待补偿"列表查看 PENDING / DEAD 条目。
       content:
@@ -1004,9 +1159,8 @@ components:
           type: integer
           format: int64
         seatId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
         category:
           $ref: '#/components/schemas/FaultCategory'
         createdAt:
@@ -1039,9 +1193,8 @@ components:
           description: 是否为幂等键重复提交
 
     DownstreamEffect:
-      type: object
+      type: ["object", "null"]
       description: 本次迁移引发的跨模块副作用（M1 写回），无副作用时为 null。
-      nullable: true
       properties:
         action:
           type: string
@@ -1078,9 +1231,8 @@ components:
           type: integer
           format: int64
         seatId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
         category:
           $ref: '#/components/schemas/FaultCategory'
         description:
@@ -1100,40 +1252,32 @@ components:
           readOnly: true
           description: 已脱敏的联系方式，形如 `138****0000`（R-07）
         assigneeId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
         assigneeName:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         repairNote:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         rating:
           $ref: '#/components/schemas/Rating'
         createdAt:
           type: string
           format: date-time
         dispatchedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         startedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         completedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         acceptedAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         cancelledAt:
-          type: string
+          type: ["string", "null"]
           format: date-time
-          nullable: true
         roomBlockActive:
           type: boolean
           description: |
@@ -1155,17 +1299,15 @@ components:
           type: integer
           format: int64
         seatId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
         category:
           $ref: '#/components/schemas/FaultCategory'
         description:
           type: string
           description: 描述摘要（列表场景可截断）
         assigneeName:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         createdAt:
           type: string
           format: date-time
@@ -1190,6 +1332,80 @@ components:
           format: int64
           description: 满足筛选条件的总数
 
+    OutboxStatus:
+      type: string
+      description: |
+        - `PENDING`：待重试（后台会自动重试，尚未放弃）
+        - `SENT`：已成功外发（历史记录，默认不返回）
+        - `DEAD`：重试次数用尽，需人工介入
+      enum: [PENDING, SENT, DEAD]
+
+    OutboxAction:
+      type: string
+      description: |
+        待外发的动作。前两项是写回 M1，其余是通知 d-notify；
+        两类共用同一条退避通道，区别只在补偿时调用哪个下游。
+      enum:
+        - BLOCK_ROOM
+        - RELEASE_ROOM
+        - NOTIFY_DISPATCHED
+        - NOTIFY_DISPATCH_TIMEOUT
+        - NOTIFY_REPAIR_TIMEOUT
+        - NOTIFY_ACCEPTED
+        - NOTIFY_ASSIGNED
+        - NOTIFY_ACCEPTANCE_RESULT
+
+    OutboxEntry:
+      type: object
+      required: [outboxId, ticketId, ticketNo, action, status, attempts, createdAt]
+      properties:
+        outboxId:
+          type: integer
+          format: int64
+        ticketId:
+          type: integer
+          format: int64
+        ticketNo:
+          type: string
+          description: 对外工单编号，便于人工直接定位
+        action:
+          $ref: '#/components/schemas/OutboxAction'
+        status:
+          $ref: '#/components/schemas/OutboxStatus'
+        attempts:
+          type: integer
+          description: 已尝试次数（含首次）
+        nextRetryAt:
+          type: ["string", "null"]
+          format: date-time
+          description: 下次重试时间；`DEAD` 时停在最后一次失败时间
+        lastError:
+          type: ["string", "null"]
+          description: 最后一次失败原因；`DEAD` 必须非空，否则无法判断找谁
+        recipientId:
+          type: ["integer", "null"]
+          format: int64
+          description: 通知收件人；写回动作为 `null`
+        createdAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: ["string", "null"]
+          format: date-time
+
+    OutboxPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutboxEntry'
+        total:
+          type: integer
+          format: int64
+          description: 满足筛选条件的总数（与 items 长度可能不同，受 limit 限制）
+
     Rating:
       type: object
       required: [score, createdAt]
@@ -1199,8 +1415,7 @@ components:
           minimum: 1
           maximum: 5
         comment:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         createdAt:
           type: string
           format: date-time
@@ -1241,10 +1456,10 @@ components:
           type: string
           format: date-time
         fromStatus:
-          allOf:
-            - $ref: '#/components/schemas/TicketStatus'
-          nullable: true
           description: 首次记录（创建）时为 null
+          oneOf:
+            - $ref: '#/components/schemas/TicketStatus'
+            - type: "null"
         toStatus:
           $ref: '#/components/schemas/TicketStatus'
         action:
@@ -1254,16 +1469,13 @@ components:
         source:
           $ref: '#/components/schemas/TimelineSource'
         operatorId:
-          type: integer
+          type: ["integer", "null"]
           format: int64
-          nullable: true
           description: 操作人 ID；`source=SYSTEM` 时为 null
         operatorName:
-          type: string
-          nullable: true
+          type: ["string", "null"]
         note:
-          type: string
-          nullable: true
+          type: ["string", "null"]
 
     DownstreamSyncPendingResponse:
       type: object

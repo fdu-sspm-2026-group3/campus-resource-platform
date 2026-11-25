@@ -4,8 +4,8 @@
 #
 #  依据：ADR-0008 §6.2、docs/08 §2 第 ④ 层
 #
-#  作用：遍历 contracts/*.yaml 中登记的接口，逐个发起一次真实调用，
-#        断言 ① HTTP 状态码符合契约 ② 响应结构符合契约 schema。
+#  作用：遍历 contracts/*.yaml 中登记的接口，探测路由可达性。
+#        不校验响应 schema，也不把未经鉴权的探测当作业务验收。
 #
 #  ★ 这是「附加项推迟后保留集成诊断能力」的替代手段（ADR-0008 §6.2）。
 #    它属阶段 1 的 P0 工作，**不随附加项一并推迟**。
@@ -18,7 +18,8 @@
 #    - 登记项返回 404/405/连接失败 → 记为 PENDING（黄色），不算通过
 #    - 未登记项返回 404/405        → 记为 FAIL（红色）
 #    - 未登记项返回 404 且契约本身声明了 404 → 视为路由存在（详情类接口的正常结果）
-#    - 登记项已能返回 2xx/4xx      → 提示从清单移除（避免清单腐化）
+#    - 401/403                   → 清单内保持 PENDING；清单外记未验证
+#    - 登记项返回 2xx/其他 4xx    → 提示复核清单
 #
 #  用法：bash tests/e2e/contract-smoke.sh [dev|test|prod]
 #        make ct            # 等价于 make check-contract --runtime
@@ -123,6 +124,7 @@ total_ops=0
 checked=0
 failed=0
 pending=0
+unverified=0
 probed=0
 unreachable=0
 down_services=""
@@ -190,7 +192,9 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
 
     # 只读接口直接 GET；写接口需要合法请求体，此处仅探测「路由是否存在」
     # （完整校验见 docs/10 的 I-01 块，需配合测试数据隔离方案，GAP-018）
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X "${method}" "${url}" 2>/dev/null || echo 000)"
+    if ! code="$(curl -gs -o /dev/null -w '%{http_code}' --max-time 5 -X "${method}" "${url}" 2>/dev/null)"; then
+      code=000
+    fi
 
     entry="$(pending_line "${svc}" "${method}" "${path}" || true)"
 
@@ -224,16 +228,28 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
           failed=$((failed + 1))
         fi
         ;;
+      401|403)
+        if [ -n "${entry}" ]; then
+          pending=$((pending + 1))
+          info "待实现（鉴权拒绝）${svc} ${method} ${path} —— ${entry#*#}"
+        else
+          unverified=$((unverified + 1))
+          info "未验证 ${svc} ${method} ${path} → ${code}（鉴权拒绝）"
+        fi
+        ;;
       5*)
         fail "${svc} ${method} ${path} → ${code}（服务端错误）"
         failed=$((failed + 1))
         ;;
-      *)
-        # 2xx / 4xx（业务校验拒绝）都说明路由存在且契约与实现一致
+      2*|4*)
         checked=$((checked + 1))
         if [ -n "${entry}" ]; then
-          warn "${svc} ${method} ${path} 已可访问，请从 ${PENDING_FILE} 移除该条"
+          warn "${svc} ${method} ${path} 返回 ${code}，请复核 ${PENDING_FILE} 的登记"
         fi
+        ;;
+      *)
+        unverified=$((unverified + 1))
+        info "未验证 ${svc} ${method} ${path} → ${code}（非预期状态）"
         ;;
     esac
   done <<< "${ops}"
@@ -260,13 +276,18 @@ if [ "${total_ops}" -eq 0 ]; then
 fi
 
 if [ "${failed}" -eq 0 ]; then
-  pass "契约登记的 ${checked} 个接口全部可达且与实现一致"
-  if [ "${pending}" -gt 0 ]; then
-    warn "${pending} 个接口按开发阶段待实现（已登记 ${PENDING_FILE}，非通过）"
+  if [ "${checked}" -gt 0 ]; then
+    pass "${checked} 个契约操作的路由探测收到预期类别的响应"
   fi
 else
   fail "${failed} 个接口不可用（共 ${total_ops} 个）"
   detail "常见原因：契约先行但实现未跟进且未登记待实现清单，或路由前缀与契约不一致"
+fi
+if [ "${pending}" -gt 0 ]; then
+  warn "${pending} 个接口按开发阶段待实现（已登记 ${PENDING_FILE}，非通过）"
+fi
+if [ "${unverified}" -gt 0 ]; then
+  warn "${unverified} 个接口因鉴权拒绝未验证或收到非预期状态，不计入通过"
 fi
 
 summary "contract-smoke"

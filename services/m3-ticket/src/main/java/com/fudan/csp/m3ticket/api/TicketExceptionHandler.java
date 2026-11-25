@@ -16,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * 把异常翻译成契约的错误结构（R-13）。
@@ -59,6 +60,21 @@ public class TicketExceptionHandler {
             HttpServletRequest request) {
         return invalidArgument(request, "缺少必填请求头：" + exception.getHeaderName(),
                 Map.of("header", exception.getHeaderName()));
+    }
+
+    /**
+     * 路径参数类型不符（如 {@code /tickets/abc:dispatch}）。
+     *
+     * <p>不处理的话会落到 {@link #handleUnexpected} 变成 500 —— 而这是调用方传错了参数，
+     * 契约 {@code TicketId} 声明的是 {@code int64}，非数字应当是 400。</p>
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException exception,
+            HttpServletRequest request) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("parameter", exception.getName());
+        details.put("value", String.valueOf(exception.getValue()));
+        return invalidArgument(request, "参数类型不合法：" + exception.getName(), details);
     }
 
     @ExceptionHandler(Exception.class)

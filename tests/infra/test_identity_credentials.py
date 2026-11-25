@@ -52,7 +52,7 @@ class TransportStub(BaseHTTPRequestHandler):
                 self.reply(401, {"code": "BAD_CREDENTIALS"})
             else:
                 subject = 999 if state["bad_subject"] else 101
-                issued = token(subject, "m1-seat", state["ttl"])
+                issued = token(subject, state.get("service", "m1-seat"), state["ttl"])
                 state["service_tokens"].append(issued)
                 self.reply(200, {"accessToken": issued, "expiresIn": state["ttl"], "user": {"id": subject}})
         elif path == "service-accounts":
@@ -343,6 +343,26 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertEqual("", values["D_IDENTITY_AUDIT_TOKEN"])
         self.assertEqual("", values["M1_CHECKIN_CONFIG_TOKEN"])
         self.assertEqual("other.fixture.token", values["D_SPACE_AUDIT_TOKEN"])
+
+    def test_req_x_006_m2_and_m3_renew_and_revoke_their_business_slots(self):
+        for service, names in (
+                ("m2-room", {"M2_SERVICE_TOKEN"}),
+                ("m3-ticket", {"M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN"})):
+            with self.subTest(service=service):
+                for path in (self.credentials, self.tokens, self.env_file):
+                    if path.exists():
+                        path.unlink()
+                self.environment["IDENTITY_SERVICE"] = service
+                self.state["service"] = service
+                self.issue()
+                self.assertEqual(0, self.run_client("renew").returncode)
+                values = dict(line.split("=", 1) for line in self.env_file.read_text().splitlines())
+                self.assertEqual(names, set(values))
+                self.assertEqual({json.loads(self.tokens.read_text())["accessToken"]}, set(values.values()))
+                self.assertEqual(0, self.run_client("revoke").returncode)
+                values = dict(line.split("=", 1) for line in self.env_file.read_text().splitlines())
+                self.assertEqual(names, set(values))
+                self.assertEqual({""}, set(values.values()))
 
 
 if __name__ == "__main__":

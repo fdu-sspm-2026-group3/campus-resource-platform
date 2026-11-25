@@ -80,6 +80,24 @@ x-pending-decisions:
   - "U-06：M2 确认采用配置中心按教室设置分钟上限，初值 60；提供方契约登记、种子和真实联调尚未完成。"
   - "U-07/U-08：按级超时、截止边界及跨服务竞争后续确认；预校验不是资源锁。"
   - "分页、时间筛选、响应裁剪及幂等作用域为草案提出的接口细节，待消费方评审后冻结。"
+x-approval-recheck-task:
+  id: "TASK-M2-APPROVAL-RECHECK"
+  block: "G2-22-C2/T2/F2/D2"
+  requirements: ["REQ-M2-006", "REQ-X-003", "REQ-X-007"]
+  sequence: "contract(m2-room) → test(m2-room) 真实红测试 → fix(m2-room) → docs"
+  decision: "采用事务外 HTTP 复查并在提交事务中重新校验状态；不在数据库锁内等待上游。"
+  limitation: "availability-check 不是资源锁；检查与阻断之间的跨服务竞争仍待 U-08 冻结。"
+x-web-consumption:
+  requirements: ["REQ-M2-002", "REQ-M2-007", "REQ-M1-013"]
+  routes: ["/student/room-booking", "/admin/room"]
+  policy: |
+    学生列表显式按当前申请人筛选，详情和时间线仍由后端校验归属。
+    管理列表只显示后端当前主体可见结果；只有当前指定审批人且有当前审批权限才展示操作。
+    写请求的一次意图使用固定幂等键，重复点击共用请求；网络失败保留表单和键，编辑形成新意图。
+    202 DOWNSTREAM_SYNC_PENDING 表示状态已保存，不能当作失败重新创建审批；刷新详情查看 syncStatus。
+    待审批申请允许本人撤销，APPROVED 不展示直接取消；不推测尚未确认的撤销审批流程。
+    时区显式采用 Asia/Shanghai，起止整点；时长限制由服务端读取教室配置并执行，不在网页硬编码60。
+    学生界面在375px下可用；手机号只在提交输入，不放入列表、详情或缓存。
 servers:
   - { url: "http://localhost:18082/api/m2/v1", description: "dev" }
   - { url: "http://localhost:28082/api/m2/v1", description: "test" }
@@ -89,6 +107,44 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /approval-flows/{roomId}:
+    parameters:
+      - { $ref: "#/components/parameters/RequestId" }
+      - { $ref: "#/components/parameters/CallerService" }
+      - { name: roomId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    put:
+      operationId: configureRoomApprovalFlow
+      summary: "管理员绑定教室单级审批人"
+      x-requirements: ["REQ-M2-003"]
+      description: |
+        当前 IDENTITY_MANAGE 权限；通过 D-space 确认教室存在，并由 M2 受控服务
+        经 D-identity 查询指定真实用户当前 ROOM_BOOKING_APPROVE。调用服务还须
+        IDENTITY_AUTHORIZE_ANY；不能猜审批人 ID 或只信角色名。
+        body 仅 approverId；原子新增不可变流程版本和一级节点，停用旧版本。
+        在途申请快照保持不变。相同主体、教室、键、body 回放首次结果；异体 409。
+        首次配置无需手工 SQL；生产同样使用受控接口，不提供 demo 默认审批人。
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [approverId], additionalProperties: false, properties: { approverId: { $ref: "#/components/schemas/Id" } } }
+      responses:
+        "200":
+          description: "教室审批流程版本及指定一级审批人"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roomId, version, approverId]
+                properties: { roomId: { $ref: "#/components/schemas/Id" }, version: { type: integer, minimum: 1 }, approverId: { $ref: "#/components/schemas/Id" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /room-bookings:
     parameters:
       - { $ref: "#/components/parameters/RequestId" }
@@ -177,11 +233,20 @@ paths:
       tags: ["RoomBookings"]
       operationId: "approveRoomBooking"
       summary: "当前节点审批通过"
-      x-requirements: ["REQ-M2-003", "REQ-X-003", "REQ-X-007"]
+      x-requirements: ["REQ-M2-003", "REQ-M2-006", "REQ-X-003", "REQ-X-007"]
       description: |
         需 ROOM_BOOKING_APPROVE，并满足当前节点审批资格及资源范围；不能越级。
+        新的通过动作在资格及状态检查后，以 M2 服务身份重新调用 M1 availability-check，
+        使用申请保存的教室和原始时段；不能仅依赖提交时的可用性快照。
+        冲突返回 409 ROOM_TIME_CONFLICT，查询失败返回 503 UPSTREAM_UNAVAILABLE；
+        均保持申请、节点及时间线不变，不创建操作回执或阻断待发记录。
+        HTTP 预校验在本地事务外执行，提交事务持锁后再次检查资格、状态和幂等回执。
+        既有成功或已受理的同键回放仍检查当前权限与归属，返回首次结果，不重新查询 M1。
         只处理 PENDING_Ln；有下一节点时进入 PENDING_L(n+1)，最后节点通过才进入 APPROVED。
         申请状态、节点及业务审批记录原子更新，并发竞争只能一个结果成功，其余返回 409。
+        终审的原始 M1 写回请求与审批状态、业务记录及操作回执必须同事务保存。
+        首次 HTTP 在事务外执行；进程在提交后中断，后台仍可恢复同一幂等请求。
+        回放返回首次业务响应和 HTTP 状态；详情的 syncStatus 展示当前同步进展。
         终审后调用 M1 room-blocks:block，仅占用申请时段，幂等键 M2_APPROVAL:{id}:block。
         先提交本地状态，再调用外部服务；M1 超时/5xx 等失败返回 202，待补偿可见，不能宣称已同步。
         终态再次操作返回 BOOKING_ALREADY_FINALIZED；同键重试返回首次结果，不重复审批。

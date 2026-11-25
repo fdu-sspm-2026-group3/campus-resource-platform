@@ -69,7 +69,7 @@ class IdentityMeHttpTest {
         assertThat(user.path("departmentId").asLong()).isEqualTo(student.departmentId());
         assertThat(json.convertValue(user.path("roles"), String[].class)).containsExactly("STUDENT");
         assertThat(json.convertValue(user.path("permissions"), String[].class))
-                .containsExactlyInAnyOrder("ROOM_BOOKING_SUBMIT", "SEAT_BOOK");
+                .containsExactlyInAnyOrder("ROOM_BOOKING_SUBMIT", "SEAT_BOOK", "TICKET_READ", "TICKET_REPORT");
     }
 
     @Test

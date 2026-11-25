@@ -5,14 +5,16 @@
  * Owner: G3（P6）｜ 路由: /student/repair
  * 后端：m3-ticket `POST /api/m3/v1/tickets`（契约 reportTicket）
  *
- * 只做上报这一个动作。M3 的其余 9 个操作（列表/详情/流转/评价等）归 P5，
- * 未实现前本页不展示工单历史——查不到的后端接口不要在前端假装存在。
+ * 上报表单与相关工单工作区复用当前会话；工作区只展示后端裁剪的结果，
+ * 维修人员与上报人动作由各自的当前权限和工单关系控制。
  *
  * 教室与座位选项来自 d-space 的查询接口；座位可选（整间教室的公共设施故障
  * 不指向具体座位），教室必选（契约 required: [roomId, category, description, contactPhone]）。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { authToken, setAuthToken } from '@/shared/auth/token'
+import { identitySession } from '@/shared/auth/session'
+import TicketWorkspace from './TicketWorkspace.vue'
 import { ApiError, http } from '@/shared/api/http'
 import {
   categoryLabels,
@@ -45,6 +47,8 @@ let seatsVersion = 0
  * 令牌仍写 {@code csp.token}，与其它学生页共享会话。</p>
  */
 const signedIn = computed(() => Boolean(authToken.value))
+const canReport = computed(() => identitySession.profile.value?.permissions.includes('TICKET_REPORT') ?? false)
+const workspace = ref<InstanceType<typeof TicketWorkspace> | null>(null)
 let disposed = false
 onBeforeUnmount(() => { disposed = true; roomsVersion++; seatsVersion++ })
 const loginName = ref('')
@@ -65,6 +69,7 @@ async function login() {
     )
     setAuthToken(result.accessToken)
     loginPassword.value = ''
+    await identitySession.refresh()
     await loadRooms()
   } catch (e) {
     loginError.value = describe(e)
@@ -128,6 +133,7 @@ const canSubmit = computed(
     descriptionValid.value &&
     phoneValid.value &&
     signedIn.value &&
+    canReport.value &&
     !loadingRooms.value &&
     !loadingSeats.value &&
     !roomsError.value &&
@@ -204,6 +210,8 @@ async function submit() {
     )
     // 成功后才丢弃键：失败时保留，用户重试仍是同一意图，不会建出第二张工单
     intentKey = ''
+    contactPhone.value = ''
+    void workspace.value?.refresh()
   } catch (e) {
     if (!recoverLogin(e)) error.value = describe(e)
   } finally {
@@ -274,7 +282,7 @@ onMounted(() => {
       <button class="repair__button" type="button" @click="reportAgain">再上报一处</button>
     </div>
 
-    <form v-else class="repair__card" @submit.prevent="submit">
+    <form v-else-if="canReport" class="repair__card" @submit.prevent="submit">
       <fieldset :disabled="submitting" style="border: 0; padding: 0; margin: 0; min-width: 0">
       <label class="repair__field">
         <span>教室 <b aria-hidden="true">*</b></span>
@@ -363,5 +371,7 @@ onMounted(() => {
       </p>
       </fieldset>
     </form>
+    <p v-else class="repair__card">当前账号没有故障上报权限，可查看与处理相关工单。</p>
+    <TicketWorkspace v-if="signedIn" ref="workspace" />
   </section>
 </template>

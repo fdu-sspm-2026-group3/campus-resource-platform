@@ -86,6 +86,7 @@ class ProductionEntrypointTest(unittest.TestCase):
         self.assertFalse(self.capture.exists())
 
     def test_req_p_032_default_test_deployment_cannot_inherit_developer_compose_files(self):
+        self.version_transport_fixture()
         result = self.make("deploy-test")
         self.assertEqual(0, result.returncode)
         calls = [json.loads(line) for line in self.capture.read_text().splitlines()]
@@ -96,6 +97,7 @@ class ProductionEntrypointTest(unittest.TestCase):
         self.assertFalse(any(any(path.endswith("docker-compose.dev.yml") for path in call) for call in starts))
 
     def test_req_p_032_recursive_deploy_preserves_an_explicit_target_environment_override(self):
+        self.version_transport_fixture()
         override = self.folder / "runtime.json"
         override.write_text('{"services":{}}')
         self.env["COMPOSE_FILES"] = ("-f " + str(self.repo / "infra/compose/docker-compose.base.yml")
@@ -105,6 +107,15 @@ class ProductionEntrypointTest(unittest.TestCase):
         calls = [json.loads(line) for line in self.capture.read_text().splitlines()]
         self.assertTrue(all(str(override) in call for call in calls))
         self.assertFalse(any(any(path.endswith("docker-compose.dev.yml") for path in call) for call in calls))
+
+    def version_transport_fixture(self):
+        # Compose selection is tested here; real version HTTP/rejection tests are
+        # in test_deploy_version.py. Never query host ports from a disposable repo.
+        (self.repo / "scripts/check-deploy-version.py").write_text(
+            "import sys\n"
+            "assert sys.argv[1] == 'test'\n"
+            "assert len(sys.argv[2]) == 40\n"
+            "print('VERSION_TRANSPORT_FIXTURE')\n")
 
     def test_req_p_032_default_production_launcher_and_rollback_select_production_files(self):
         for target in ("deploy-prod", "rollback"):

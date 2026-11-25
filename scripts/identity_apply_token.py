@@ -9,7 +9,10 @@ from identity_secret_files import Failure, TOKEN_NAMES, path_checked, read_envir
 from release_manifest import ReleaseError
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = {"m1-seat": ("D_IDENTITY_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN"), "d-space": ("D_SPACE_AUDIT_TOKEN",)}
+NAMES = {"m1-seat": ("D_IDENTITY_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN"),
+         "d-space": ("D_SPACE_AUDIT_TOKEN",),
+         "m2-room": ("M2_SERVICE_TOKEN",),
+         "m3-ticket": ("M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN")}
 
 
 def main():

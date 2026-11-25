@@ -1,0 +1,15 @@
+.m2-page { max-width: 1000px; margin: auto; display: grid; gap: 1rem; }
+.m2-page h1, .m2-page h2 { margin: 0 0 .6rem; }
+.m2-panel { border: 1px solid var(--csp-border); border-radius: var(--csp-radius); padding: 1rem; background: var(--csp-surface); overflow-wrap: anywhere; min-width: 0; }
+.m2-form fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; min-width: 0; }
+.m2-form label { display: grid; gap: .25rem; min-width: 0; }
+.m2-form input, .m2-form select, .m2-form textarea, .m2-page select { width: 100%; min-width: 0; padding: .55rem; border: 1px solid var(--csp-border); border-radius: 6px; background: white; font: inherit; }
+.m2-form textarea { resize: vertical; min-height: 70px; }
+.m2-wide { grid-column: 1 / -1; }
+.m2-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.m2-error { color: var(--csp-danger); }
+.m2-notice { color: var(--csp-success); }
+.m2-list { display: grid; gap: .75rem; list-style: none; padding: 0; }
+.m2-list li { border-bottom: 1px solid var(--csp-border); padding-bottom: .75rem; }
+.m2-page button:disabled { cursor: wait; opacity: .6; }
+@media (max-width: 480px) { .m2-form fieldset { grid-template-columns: minmax(0, 1fr); } .m2-panel { padding: .75rem; } }

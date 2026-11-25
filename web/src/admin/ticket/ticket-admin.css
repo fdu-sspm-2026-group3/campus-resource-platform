@@ -1,0 +1,370 @@
+/* ==============================================================================
+   管理端工单页样式（G3-33）
+
+   只用 base.css 的变量，不新增全局 token：这个页面属于 P5，改全局样式
+   需要三个组一起 review（docs/03 B-05），而它并不需要。
+   ============================================================================== */
+
+.ta {
+  padding: 1.25rem;
+}
+
+.ta__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.ta__title {
+  margin: 0 0 0.25rem;
+  font-size: 1.15rem;
+}
+
+.ta__hint {
+  margin: 0;
+  color: var(--csp-text-muted);
+  font-size: 13px;
+}
+
+.ta__notice {
+  padding: 0.75rem 1rem;
+  border-radius: var(--csp-radius);
+  background: var(--csp-danger-weak);
+  color: var(--csp-danger);
+}
+
+.ta__error {
+  margin: 0.5rem 0;
+  color: var(--csp-danger);
+  font-size: 13px;
+}
+
+.ta__ok {
+  margin: 0.5rem 0;
+  color: var(--csp-success);
+  font-size: 13px;
+}
+
+/* ---- 按钮与表单 ---------------------------------------------------------- */
+
+.ta__button {
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--csp-border);
+  border-radius: var(--csp-radius);
+  background: var(--csp-bg);
+  color: var(--csp-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ta__button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ta__button--primary {
+  border-color: var(--csp-accent);
+  background: var(--csp-accent);
+  color: #fff;
+}
+
+.ta__link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--csp-accent);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.ta__select,
+.ta__form input {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--csp-border);
+  border-radius: 8px;
+  background: var(--csp-bg);
+  color: var(--csp-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+/* ---- 筛选 ---------------------------------------------------------------- */
+
+.ta__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--csp-border);
+  border-bottom: 1px solid var(--csp-border);
+}
+
+.ta__filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.ta__filter-label {
+  color: var(--csp-text-muted);
+  font-size: 13px;
+}
+
+.ta__chip {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--csp-border);
+  border-radius: 999px;
+  background: var(--csp-surface);
+  color: var(--csp-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ta__chip--on {
+  border-color: var(--csp-accent);
+  background: var(--csp-accent-weak);
+  color: var(--csp-accent);
+}
+
+.ta__count {
+  margin-left: auto;
+  color: var(--csp-text-muted);
+  font-size: 13px;
+}
+
+/* ---- 表格 ---------------------------------------------------------------- */
+
+.ta__table-wrap {
+  overflow-x: auto;
+}
+
+.ta__table {
+  width: 100%;
+  margin-top: 0.75rem;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ta__table th,
+.ta__table td {
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--csp-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ta__table th {
+  color: var(--csp-text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ta__mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ta__ellipsis {
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ta__empty {
+  padding: 1.5rem 0.6rem;
+  color: var(--csp-text-muted);
+  text-align: center;
+}
+
+/* ---- 状态徽标 ------------------------------------------------------------ */
+
+.ta__badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--csp-surface);
+  color: var(--csp-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ta__badge--REPORTED {
+  background: var(--csp-accent-weak);
+  color: var(--csp-accent);
+}
+
+.ta__badge--DISPATCHED,
+.ta__badge--IN_REPAIR {
+  background: #fff4e5;
+  color: #8a5a00;
+}
+
+.ta__badge--COMPLETED {
+  background: #eef6ec;
+  color: #2f6b3a;
+}
+
+.ta__badge--ACCEPTED {
+  background: var(--csp-success-weak);
+  color: var(--csp-success);
+}
+
+.ta__badge--CANCELLED {
+  background: var(--csp-danger-weak);
+  color: var(--csp-danger);
+}
+
+.ta__badge--DEAD {
+  background: var(--csp-danger-weak);
+  color: var(--csp-danger);
+}
+
+.ta__badge--PENDING {
+  background: #fff4e5;
+  color: #8a5a00;
+}
+
+.ta__badge--SENT {
+  background: var(--csp-success-weak);
+  color: var(--csp-success);
+}
+
+.ta__badge--system {
+  background: var(--csp-surface);
+  color: var(--csp-text-muted);
+}
+
+/* ---- 详情面板 ------------------------------------------------------------ */
+
+.ta__panel {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--csp-border);
+}
+
+.ta__panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ta__panel-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ta__panel-head h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+.ta__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.ta__grid dt {
+  color: var(--csp-text-muted);
+  font-size: 12px;
+}
+
+.ta__grid dd {
+  margin: 0;
+}
+
+.ta__desc {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--csp-radius);
+  background: var(--csp-surface);
+}
+
+.ta__note {
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.75rem;
+  border-left: 3px solid var(--csp-success);
+  background: var(--csp-success-weak);
+  font-size: 13px;
+}
+
+/* ---- 派单 ---------------------------------------------------------------- */
+
+.ta__dispatch {
+  margin: 1.25rem 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--csp-border);
+  border-radius: var(--csp-radius);
+}
+
+.ta__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.ta__form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 12px;
+  color: var(--csp-text-muted);
+}
+
+.ta__form-wide {
+  flex: 1 1 16rem;
+}
+
+.ta__form-wide input {
+  width: 100%;
+}
+
+/* ---- 时间线 -------------------------------------------------------------- */
+
+.ta__timeline ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.ta__timeline li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  font-size: 13px;
+}
+
+/* 375px 下表格会挤成一列：让关键列不再强制单行，避免横向滚动整页 */
+@media (max-width: 480px) {
+  .ta {
+    padding: 0.75rem;
+  }
+
+  .ta__head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ta__mono {
+    white-space: normal;
+  }
+
+  .ta__ellipsis {
+    max-width: none;
+    white-space: normal;
+  }
+}
