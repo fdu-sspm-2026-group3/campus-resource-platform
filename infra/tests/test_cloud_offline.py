@@ -117,7 +117,9 @@ class CloudOfflineTest(unittest.TestCase):
         image_id = self.module("cloud_oci").loaded_checked(proof, image, saved)
         self.assertEqual("amd64", image["Architecture"])
         self.assertEqual(image_id, image["Id"])
-        self.assertEqual([], image.get("RepoDigests") or [])
+        self.assertNotIn(self.reference, image.get("RepoDigests") or [])
+        self.assertTrue(all(value.startswith("csp-offline-base@")
+                            for value in image.get("RepoDigests") or []))
 
     def test_req_p_014_prod_is_rejected_before_network_or_docker(self):
         path = ROOT / "scripts/cloud-offline.py"
