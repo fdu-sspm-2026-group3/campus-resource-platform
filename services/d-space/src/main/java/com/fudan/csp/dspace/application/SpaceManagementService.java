@@ -17,8 +17,10 @@ public class SpaceManagementService {
     private final SpaceManagementRepository repository;
     private final ObjectMapper json;
     private final Clock clock;
-    public SpaceManagementService(SpaceManagementRepository repository, ObjectMapper json, Clock clock) {
-        this.repository=repository; this.json=json; this.clock=clock;
+    private final org.springframework.beans.factory.ObjectProvider<SpaceRulesService> rules;
+    public SpaceManagementService(SpaceManagementRepository repository, ObjectMapper json, Clock clock,
+            org.springframework.beans.factory.ObjectProvider<SpaceRulesService> rules) {
+        this.repository=repository; this.json=json; this.clock=clock; this.rules=rules;
     }
     public record Reply(int status, JsonNode body) {}
     public JsonNode room(long id, boolean v2) { return roomReply(requireRoom(id,v2,false)); }
@@ -87,6 +89,8 @@ public class SpaceManagementService {
             } else {
                 SpaceManagementRepository.RoomRow previous=operation.equals("ROOM_CREATE")?null:requireRoom(roomId,v2,true);
                 if(previous!=null) before=roomReply(previous);
+                if(before!=null && (operation.equals("ROOM_UPDATE") || operation.equals("ROOM_DELETE")))
+                    ((ObjectNode)before).set("openingRules",rules.getObject().configuration(roomId));
                 switch(operation) {
                     case "ROOM_CREATE", "ROOM_UPDATE" -> {
                         if(!body.isObject()) throw new AvailabilityFailure.Invalid();
@@ -129,6 +133,8 @@ public class SpaceManagementService {
         if(before!=null) event.set("before",before);
         // Audit accepts objects; batch details are wrapped without changing the response.
         if(after!=null) { if(after.isArray()) event.putObject("after").set("seats",after); else event.set("after",after.deepCopy()); }
+        if(operation.equals("ROOM_UPDATE") || operation.equals("ROOM_CREATE"))
+            ((ObjectNode)event.get("after")).set("openingRules",rules.getObject().configuration(roomId));
         if(operation.equals("ROOM_AVAILABILITY")) ((ObjectNode)event.get("after")).set("reason",body.get("reason"));
         repository.save(actor,op,key,roomId,hash,status,after,eventId,event,now);
         return new Reply(status,after);

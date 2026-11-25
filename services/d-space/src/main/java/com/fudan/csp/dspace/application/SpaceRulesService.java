@@ -19,6 +19,9 @@ public class SpaceRulesService {
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public JsonNode rules(long room, boolean v2) {
         management.room(room,v2);
+        return configuration(room);
+    }
+    public JsonNode configuration(long room) {
         var result=json.createObjectNode(); var weekly=result.putArray("weeklyOpenWindows");
         var groups=new TreeMap<Integer,ArrayNode>();
         for(var row:repository.weekly(room)) {
