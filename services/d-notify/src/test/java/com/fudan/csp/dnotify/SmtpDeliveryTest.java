@@ -93,6 +93,52 @@ class SmtpDeliveryTest {
         assertThat(SMTP.messages).isEmpty();
         assertThat(attempts((String) result.getBody().get("messageId"), 54)).hasSize(1);
     }
+    @Test void req_d_017_smtpRetryUsesDurableClaimAndCannotDuplicateConcurrentWorkers() throws Exception {
+        SMTP.reject = true;
+        var failed = post("smtp-retry", "EMAIL", 65, true);
+        String id = (String) failed.getBody().get("messageId");
+        jdbc.update("UPDATE notify_message SET next_retry_at=now()-interval '1 second' WHERE message_id=?", id);
+        SMTP.reject = false;
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        SMTP.onData = () -> {
+            entered.countDown();
+            try { assertThat(release.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue(); }
+            catch (InterruptedException e) { throw new IllegalStateException(e); }
+        };
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> external.deliver(id));
+            assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            pool.submit(() -> external.deliver(id)).get(2, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(jdbc.queryForObject("SELECT attempt_count FROM notify_message WHERE message_id=?",
+                    Integer.class, id)).isEqualTo(2);
+            release.countDown();
+            first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(SMTP.messages).hasSize(1);
+            assertThat(jdbc.queryForObject("SELECT status FROM notify_message WHERE message_id=?",
+                    String.class, id)).isEqualTo("SENT");
+            assertThat(attempts(id, 65)).hasSize(2);
+        } finally { release.countDown(); pool.shutdownNow(); }
+    }
+    @Test void req_d_015_scheduledSmtpNeverSendsBeforeDueAndThenDelivers() {
+        var h = new HttpHeaders(); h.setBearerAuth(ID.token(71, "m1-seat"));
+        h.set("X-Caller-Service", "m1-seat"); h.set("Idempotency-Key", "smtp-scheduled");
+        var response = http.exchange("/api/d/notify/v1/messages", HttpMethod.POST,
+                new HttpEntity<>(Map.of("bizKey", "smtp-scheduled", "templateCode", "SMTP_TEST", "channel", "EMAIL",
+                        "scheduledAt", "2099-01-01T00:00:00Z",
+                        "recipients", List.of(Map.of("userId", 76, "email", "recipient76@example.invalid")),
+                        "variables", Map.of()), h), Map.class);
+        assertThat(response.getBody().get("status")).isEqualTo("SCHEDULED");
+        String id = (String) response.getBody().get("messageId");
+        external.deliver(id);
+        assertThat(SMTP.messages).isEmpty();
+        jdbc.update("UPDATE notify_message SET scheduled_at=now()-interval '1 second' WHERE message_id=?", id);
+        external.deliver(id);
+        assertThat(SMTP.messages).hasSize(1);
+        assertThat(attempts(id, 76)).hasSize(1);
+    }
+    @Autowired com.fudan.csp.dnotify.application.ExternalDelivery external;
     private ResponseEntity<Map> post(String key, String channel, int user, boolean email) {
         var h = new HttpHeaders(); h.setBearerAuth(ID.token(71, "m1-seat"));
         h.set("X-Caller-Service", "m1-seat"); h.set("Idempotency-Key", key);
