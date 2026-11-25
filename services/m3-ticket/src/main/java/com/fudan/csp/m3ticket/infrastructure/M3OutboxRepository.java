@@ -53,6 +53,16 @@ public class M3OutboxRepository {
      */
     public long enqueue(long ticketId, OutboxAction action, Long recipientId,
             Map<String, String> payload, String lastError, Instant now) {
+        return enqueueKey(ticketId, action, recipientId, payload, lastError, now, action.idempotencyKeyFor(ticketId));
+    }
+
+    public long enqueueEvent(long ticketId, OutboxAction action, long transitionId, long recipientId,
+            Map<String, String> payload, Instant now) {
+        return enqueueKey(ticketId, action, recipientId, payload, null, now, action.eventKey(ticketId, transitionId));
+    }
+
+    private long enqueueKey(long ticketId, OutboxAction action, Long recipientId,
+            Map<String, String> payload, String lastError, Instant now, String key) {
         Object payloadJson = payload == null ? null : toJson(payload);
         Long id = named.queryForObject(
                 "INSERT INTO m3_outbox (ticket_id, action, idempotency_key, status, attempts,"
@@ -64,7 +74,7 @@ public class M3OutboxRepository {
                         + " RETURNING id",
                 new MapSqlParameterSource("ticketId", ticketId)
                         .addValue("action", action.name())
-                        .addValue("key", action.idempotencyKeyFor(ticketId))
+                        .addValue("key", key)
                         .addValue("error", lastError)
                         .addValue("recipientId", recipientId)
                         .addValue("payload", payloadJson)
@@ -95,7 +105,7 @@ public class M3OutboxRepository {
                 OutboxAction.valueOf(rs.getString("action")),
                 rs.getInt("attempts"),
                 rs.getObject("recipient_id", Long.class),
-                rs.getString("payload"));
+                rs.getString("payload"), rs.getString("idempotency_key"));
         List<OutboxRow> rows = named.query(
                 "UPDATE m3_outbox SET next_retry_at = :claimedUntil, attempts = attempts"
                         + (id == null ? " + 1," : ",")
@@ -108,7 +118,7 @@ public class M3OutboxRepository {
                         + " (SELECT 1 FROM m3_outbox b WHERE b.ticket_id = o.ticket_id"
                         + " AND b.action = 'BLOCK_ROOM' AND b.status <> 'SENT'))"
                         + " ORDER BY o.next_retry_at, o.id LIMIT :limit FOR UPDATE OF o SKIP LOCKED)"
-                        + " RETURNING id, ticket_id, action, attempts, recipient_id, payload",
+                        + " RETURNING id, ticket_id, action, attempts, recipient_id, payload, idempotency_key",
                 new MapSqlParameterSource("now", at(now))
                         .addValue("claimedUntil", at(now.plus(CLAIM_WINDOW)))
                         .addValue("id", id)
@@ -267,7 +277,7 @@ public class M3OutboxRepository {
      * @param payloadJson 通知模板变量或 M1 写回参数快照；历史写回记录可为空
      */
     public record OutboxRow(long id, long ticketId, OutboxAction action, int attempts,
-            Long recipientId, String payloadJson) {
+            Long recipientId, String payloadJson, String idempotencyKey) {
     }
 
     /** 待补偿列表的一行（含工单编号，便于人工直接定位）。 */

@@ -158,7 +158,7 @@ public class OutboxDispatchService {
     /** 按动作分流：写回 → M1，通知 → d-notify。 */
     private DownstreamEffect retryOnce(OutboxRow row) {
         if (!row.action().isRoomAction()) {
-            notifications.send(row.action().idempotencyKeyFor(row.ticketId()),
+            notifications.send(row.idempotencyKey(),
                     row.action().templateCode(),
                     row.recipientId() == null ? 0L : row.recipientId(),
                     payload(row));

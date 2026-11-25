@@ -29,7 +29,10 @@ public enum OutboxAction {
     NOTIFY_REPAIR_TIMEOUT(false, "M3_NOTIFY", "repair-timeout"),
 
     /** 评价完成通知（REQ-M3-006），发模板 {@code TICKET_ACCEPTED}（需要评分，故在评价时发）。 */
-    NOTIFY_ACCEPTED(false, "M3_NOTIFY", "accepted");
+    NOTIFY_ACCEPTED(false, "M3_NOTIFY", "accepted"),
+
+    NOTIFY_ASSIGNED(false, "M3_NOTIFY", "assigned"),
+    NOTIFY_ACCEPTANCE_RESULT(false, "M3_NOTIFY", "acceptance-result");
 
     /** 升级时写进模板变量的级别：第一次升级是 1，维修阶段再升级是 2。 */
     public static final String LEVEL_FIRST = "1";
@@ -62,6 +65,13 @@ public enum OutboxAction {
         return keyPrefix + ":" + ticketId + ":" + keySuffix;
     }
 
+    public String eventKey(long ticketId, long transitionId) {
+        if (this != NOTIFY_ASSIGNED && this != NOTIFY_ACCEPTANCE_RESULT || transitionId < 1) {
+            throw new IllegalArgumentException("Only committed event notifications have transition keys");
+        }
+        return idempotencyKeyFor(ticketId) + ":" + transitionId;
+    }
+
     /**
      * 通知动作对应的模板码（{@code d-notify} 已登记的模板，见 docs/02 §5.3）。
      *
@@ -73,6 +83,8 @@ public enum OutboxAction {
             case NOTIFY_DISPATCHED -> "TICKET_DISPATCHED";
             case NOTIFY_DISPATCH_TIMEOUT, NOTIFY_REPAIR_TIMEOUT -> "TICKET_ESCALATED";
             case NOTIFY_ACCEPTED -> "TICKET_ACCEPTED";
+            case NOTIFY_ASSIGNED -> "TICKET_ASSIGNED";
+            case NOTIFY_ACCEPTANCE_RESULT -> "TICKET_ACCEPTANCE_RESULT";
             case BLOCK_ROOM, RELEASE_ROOM -> throw new IllegalStateException(
                     "写回动作没有模板：" + this);
         };
