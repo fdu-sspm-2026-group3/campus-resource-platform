@@ -76,14 +76,14 @@ class Api:
         except (URLError, OSError, ValueError):
             raise Unavailable("GITHUB_RESPONSE_UNAVAILABLE") from None
 
-    def listed(self, path, key):
+    def listed(self, path, key, per_page=100):
         result = []
         for page in range(1, 11):
-            value = self.get(path + "?per_page=100&page=" + str(page)).get(key)
+            value = self.get(path + "?per_page=" + str(per_page) + "&page=" + str(page)).get(key)
             if not isinstance(value, list):
                 raise Unavailable("INVALID_GITHUB_LIST")
             result.extend(value)
-            if len(value) < 100:
+            if len(value) < per_page:
                 return result
         raise Unavailable("GITHUB_PAGE_LIMIT")
 
@@ -161,10 +161,10 @@ def runners(api):
 
 
 def variables(api, environment):
-    rows = api.listed(PREFIX + "/actions/variables", "variables")
+    rows = api.listed(PREFIX + "/actions/variables", "variables", 30)
     repository_ready = any(row.get("name") == "CLOUD_RUNNER_READY" and row.get("value") == "true"
                            for row in rows)
-    rows += api.listed(PREFIX + "/environments/" + environment + "/variables", "variables")
+    rows += api.listed(PREFIX + "/environments/" + environment + "/variables", "variables", 30)
     values = {row["name"]: row.get("value", "") for row in rows}
     required = TEST_PATHS if environment == "test" else PROD_PATHS
     present = {name for name in required if bool(values.get(name))}
