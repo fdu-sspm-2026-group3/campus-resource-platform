@@ -206,7 +206,7 @@ class ApprovalScriptTests(unittest.TestCase):
     def test_req_m2_003_two_levels_do_not_claim_before_final_and_replay_receipt(self):
         def dispatch(request):
             if "/room-blocks?" in request["path"]:
-                return 200, {"items": []}
+                return 200, {"items": [], "total": 0}
             if request["method"] == "GET":
                 return 200, {"status": "APPROVED", "syncStatus": "SYNCED"}
             role = request["headers"]["Authorization"]
@@ -239,7 +239,7 @@ class ApprovalScriptTests(unittest.TestCase):
             if "/availability-check?" in request["path"]:
                 return 200, {"bookable": True}
             if "/room-blocks?" in request["path"]:
-                return 200, {"items": []}
+                return 200, {"items": [], "total": 0}
             return 200, {}
 
         with http_fixture(dispatch) as (origin, requests):
@@ -321,7 +321,7 @@ class ApprovalScriptTests(unittest.TestCase):
             if request["path"].endswith(":approve"):
                 return 200, {"status": "CANCELLED", "syncStatus": "SYNCED"}
             if "/room-blocks?" in request["path"]:
-                return 200, {"items": [{"source": "M2_APPROVAL", "sourceRef": "101",
+                return 200, {"total": 1, "items": [{"source": "M2_APPROVAL", "sourceRef": "101",
                                        "status": "RELEASED" if any(
                                            r["path"].endswith(":approve") for r in requests) else "ACTIVE"}]}
             return 200, {"status": "CANCELLED", "syncStatus": "SYNCED"}
