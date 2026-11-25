@@ -81,7 +81,8 @@ def write_json(path, data):
     write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
-TOKEN_NAMES = {"D_IDENTITY_AUDIT_TOKEN", "D_SPACE_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN"}
+TOKEN_NAMES = {"D_IDENTITY_AUDIT_TOKEN", "D_SPACE_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN",
+               "M2_SERVICE_TOKEN", "M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN"}
 TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\Z")
 
 
