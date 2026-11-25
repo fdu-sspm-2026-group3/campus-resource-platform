@@ -1167,12 +1167,21 @@ components:
       description: UPSTREAM_UNAVAILABLE；未确认权限，不落库
       content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
     CurrentInvalidArgument:
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+        X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}
       description: 请求参数错误，INVALID_ARGUMENT
       content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
     CurrentUnauthenticated:
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+        X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}
       description: 未登录或 JWT 无效，UNAUTHENTICATED
       content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
     CurrentRoomNotFound:
+      headers:
+        X-Request-Id: {$ref: '#/components/headers/RequestId'}
+        X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}
       description: 资源不存在，RESOURCE_NOT_FOUND
       content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
     InvalidArgument:
