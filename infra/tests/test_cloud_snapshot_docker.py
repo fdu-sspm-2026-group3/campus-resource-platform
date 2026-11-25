@@ -21,7 +21,7 @@ class SnapshotDockerTest(unittest.TestCase):
         network = project + "_csp"
         name = project + "-m1-seat-1"
         command = ["docker", "run", "-d", "--pull=never", "--name", name, "--network", network,
-                   "--memory", "128m", "--memory-swap", "256m", "--cpus", "0.25", "--pids-limit", "64",
+                   "--memory", "128m", "--memory-swap", "384m", "--cpus", "0.25", "--pids-limit", "64",
                    "--log-driver", "json-file", "--log-opt", "max-size=10m", "--log-opt", "max-file=3",
                    "--restart", "unless-stopped", "--health-cmd", "true", "--health-interval", "1s",
                    "-e", "D_NOTIFY_M1_TOKEN=old.fixture.token", "-e", "LITERAL_VALUE=dollar$fixture",
