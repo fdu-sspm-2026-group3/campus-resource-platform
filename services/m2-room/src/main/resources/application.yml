@@ -86,3 +86,5 @@ csp:
     space-base-url: ${D_SPACE_BASE_URL:}
     m1-base-url: ${M1_BASE_URL:}
     service-token: ${M2_SERVICE_TOKEN:}
+    outbox-scheduling-enabled: ${M2_OUTBOX_SCHEDULING_ENABLED:true}
+    outbox-poll-ms: ${M2_OUTBOX_POLL_MS:30000}
