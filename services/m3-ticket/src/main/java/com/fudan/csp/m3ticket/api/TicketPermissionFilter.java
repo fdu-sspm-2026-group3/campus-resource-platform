@@ -42,7 +42,16 @@ public class TicketPermissionFilter extends OncePerRequestFilter {
         }
         switch (decision) {
             case ALLOW -> chain.doFilter(request, response);
-            case DENY -> ApiError.write(json, request, response, 403, "FORBIDDEN_MISSING_PERMISSION", "缺少工单操作权限");
+            case DENY -> {
+                response.setStatus(403);
+                response.setContentType("application/json");
+                response.setCharacterEncoding("UTF-8");
+                var details = path.endsWith("/outbox")
+                        ? java.util.Map.<String, Object>of("requiredPermission", "TICKET_MANAGE", "operation", "listOutbox")
+                        : java.util.Map.<String, Object>of();
+                json.writeValue(response.getOutputStream(), ApiError.of(
+                        "FORBIDDEN_MISSING_PERMISSION", "缺少工单操作权限", request, details));
+            }
             case UNAUTHENTICATED -> ApiError.write(json, request, response, 401, "UNAUTHENTICATED", "登录身份已失效");
             case UNAVAILABLE -> ApiError.write(json, request, response, 503, "UPSTREAM_UNAVAILABLE", "当前权限暂无法确认");
         }
