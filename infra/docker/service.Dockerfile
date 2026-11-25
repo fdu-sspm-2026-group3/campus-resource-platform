@@ -27,7 +27,7 @@ ARG CSP_MAVEN_PHASE_TIMEOUT_SECONDS=600
 ARG CSP_MAVEN_CACHE_SCOPE=csp-maven-local-official
 ARG CSP_MAVEN_POLICY_SHA256=official-default
 
-# 先复制全部 POM，让依赖下载层可被缓存
+# 全部 POM 与源码来自同一候选；repository cache 复用实际 package 所需依赖。
 COPY pom.xml ./
 COPY services/d-identity/pom.xml services/d-identity/
 COPY services/d-space/pom.xml    services/d-space/
@@ -35,11 +35,6 @@ COPY services/d-notify/pom.xml   services/d-notify/
 COPY services/m1-seat/pom.xml    services/m1-seat/
 COPY services/m2-room/pom.xml    services/m2-room/
 COPY services/m3-ticket/pom.xml  services/m3-ticket/
-
-# Dependency download failure is a build failure; never mask unavailable repositories.
-RUN --mount=type=secret,id=csp_maven_settings \
-    --mount=type=cache,id=${CSP_MAVEN_CACHE_SCOPE},target=/root/.m2/repository,sharing=locked \
-    bash /opt/csp/maven-build.sh go-offline
 
 # 复制源码并整体打包（一次构建产出 6 个 jar）
 COPY services/ services/
