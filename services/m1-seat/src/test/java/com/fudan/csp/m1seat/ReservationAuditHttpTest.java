@@ -258,4 +258,21 @@ class ReservationAuditHttpTest {
         assertThat(event(id,"created")).isEqualTo(original); dispatcher.dispatch();
         assertThat(HTTP.deliveries).singleElement().satisfies(delivery->assertThat(delivery.trace()).isEqualTo(canonical));
     }
+    @Test void req_x_001_originalRoomBlockSystemEventAlsoMeetsExactNullableActorContract() throws Exception {
+        var payload=JSON.readTree(block("M3_MAINTENANCE","shared-audit",null,null));
+        var response=CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:"+port+"/api/m1/v1/room-blocks:block"))
+                .timeout(Duration.ofSeconds(10)).header("Authorization","Bearer "+HTTP.token("300",100000))
+                .header("X-Caller-Service","m3-ticket").header("Idempotency-Key","M3_MAINTENANCE:shared-audit:block")
+                .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(payload.toString())).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        dispatcher.dispatch();
+        assertThat(HTTP.accepted).hasSize(1);
+        assertThat(HTTP.accepted.values()).singleElement().satisfies(event->{
+            assertThat(event.path("actorType").asText()).isEqualTo("SYSTEM");
+            assertThat(event.has("actorId") && event.path("actorId").isNull()).isTrue();
+            assertThat(event.path("resourceType").asText()).isEqualTo("ROOM_BLOCK");
+            assertThat(event.path("action").asText()).isEqualTo("ROOM_BLOCKED");
+        });
+    }
 }
