@@ -30,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 @Import(CompleteWorkflowFixture.Time.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 abstract class CompleteWorkflowFixture {
     static final Instant NOW = Instant.parse("2026-11-25T02:00:00Z");
     static final ObjectMapper JSON = new ObjectMapper();
