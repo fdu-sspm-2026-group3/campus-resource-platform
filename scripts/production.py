@@ -8,7 +8,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import tempfile
-from release_artifact import GitHub, trusted
+from release_artifact import GitHub, PREFIX, trusted
 from release_manifest import SERVICES, ReleaseError, operator_checked, refresh, validate_image, version_checked
 from production_model import render
 
@@ -59,6 +59,11 @@ def execute(operation, services=None, extra_env_files=(), api=None, refresh_sour
     (refresh_source or refresh)(ROOT, version)
     operator_checked(ROOT)
     api = api or GitHub()
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        policy = api.request(PREFIX + "/environments/production")
+        if not any(rule.get("type") == "required_reviewers" and rule.get("reviewers")
+                   for rule in policy.get("protection_rules", [])):
+            raise ReleaseError("PRODUCTION_REVIEWERS_NOT_CONFIGURED")
     raw_run_id = os.getenv("RELEASE_RUN_ID")
     try:
         run_id = int(raw_run_id) if raw_run_id else None
