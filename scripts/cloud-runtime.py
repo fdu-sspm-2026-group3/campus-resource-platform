@@ -10,7 +10,8 @@ import shutil
 import stat
 import subprocess
 import sys
-from cloud_config import (ROOT, Failure, checked, configuration, image_checked,
+import tempfile
+from cloud_config import (ROOT, Failure, build_contexts, checked, configuration, image_checked,
                           outside_checkout, render, run, secret_file)
 
 
@@ -91,7 +92,18 @@ def execute(operation, environment):
             for path in files:
                 command += ["-f", str(path)]
             # Compose build parallelism is one; limits apply to runtime, not build stages.
-            run(command + ["up", "-d", "--build", "--wait", "--wait-timeout", "300"], child, timeout=3600)
+            contexts = json.loads(child.get("CLOUD_OFFLINE_CONTEXTS", "{}"))
+            if contexts:
+                model = build_contexts(model, contexts)
+                with tempfile.TemporaryDirectory(prefix=".csp-cloud-build-", dir=state) as temporary:
+                    frozen = Path(temporary) / "compose.json"
+                    with frozen.open("x") as stream:
+                        os.chmod(frozen, 0o600)
+                        json.dump(model, stream)
+                    run(["docker", "compose", "-p", "csp-test", "-f", str(frozen), "up", "-d",
+                         "--build", "--wait", "--wait-timeout", "300"], child, timeout=3600)
+            else:
+                run(command + ["up", "-d", "--build", "--wait", "--wait-timeout", "300"], child, timeout=3600)
             run([sys.executable, "-B", str(ROOT / "scripts/check-deploy-version.py"), "test",
                  child["GIT_COMMIT_ID"]], child, timeout=60)
         else:

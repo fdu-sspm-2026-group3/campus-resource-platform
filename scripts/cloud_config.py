@@ -81,7 +81,7 @@ def values_checked(values):
         raise Failure("INVALID_CLOUD_ENV_FILE")
 
 
-def offline_values(environment, registries):
+def offline_values(environment, registries, context_output=None):
     raw = os.getenv("CLOUD_OFFLINE_ENV_FILE")
     if not raw:
         return {}
@@ -109,7 +109,28 @@ def offline_values(environment, registries):
         reference = image_checked(proof.get("reference"), registries)
         if not re.fullmatch(r".+@sha256:[a-f0-9]{64}", reference):
             raise Failure("OFFLINE_MANIFEST_DIGEST_REQUIRED")
+        if context_output is not None and key != "POSTGRES_IMAGE":
+            layout = outside_checkout(receipt.parent / proof.get("layoutDirectory", ""))
+            manifest_hash = reference.split("@")[1]
+            raw = layout / "blobs/sha256" / manifest_hash.split(":")[1]
+            if (not layout.is_dir() or layout.stat().st_mode & 0o077 or not raw.is_file()
+                    or "sha256:" + __import__("cloud_oci").file_digest(raw) != manifest_hash):
+                raise Failure("OFFLINE_BUILD_LAYOUT_REQUIRED")
+            context_output[key] = "oci-layout://" + str(layout) + "@" + manifest_hash
     return values
+
+
+def build_contexts(model, contexts):
+    for service in model["services"].values():
+        build = service.get("build")
+        if not build:
+            continue
+        for key, context in contexts.items():
+            if key in build.get("args", {}):
+                name = "csp-offline-" + key.lower().replace("_", "-")
+                build["args"][key] = name
+                build.setdefault("additional_contexts", {})[name] = context
+    return model
 
 
 def key_directories(environment):
@@ -159,7 +180,8 @@ def configuration(environment):
     registries = set(values.get("CLOUD_TRUSTED_REGISTRIES", "").split(","))
     if not registries or "" in registries:
         raise Failure("CLOUD_TRUSTED_REGISTRIES_REQUIRED")
-    offline = offline_values(environment, registries)
+    contexts = {}
+    offline = offline_values(environment, registries, contexts)
     for key in ("POSTGRES_IMAGE", *(() if environment == "prod" else
                                    ("MAVEN_IMAGE", "JRE_IMAGE", "NODE_IMAGE", "NGINX_IMAGE"))):
         if key not in offline:
@@ -179,6 +201,7 @@ def configuration(environment):
     if offline:
         child["CLOUD_OFFLINE_TEST"] = "yes"
         child["CLOUD_OFFLINE_KEYS"] = ",".join(sorted(offline))
+        child["CLOUD_OFFLINE_CONTEXTS"] = json.dumps(contexts)
     for key in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "LD_PRELOAD", "BASH_ENV", "PYTHONPATH",
                 "COMPOSE_FILE", "DOCKER_CONFIG", "RELEASE_COMPOSE_FILES", "RELEASE_ENV_FILE"):
         if key in values:

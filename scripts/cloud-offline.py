@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -102,9 +103,16 @@ def execute(operation):
                     os.fsync(stream.fileno())
                 os.replace(temporary_path, output)
                 receipt = output.with_name(output.name + "." + key + ".proof.json")
+                layout_name = "." + key + "-" + proof["imageId"].split(":")[1]
+                layout = output.parent / layout_name
+                if layout.exists():
+                    raise Failure("OFFLINE_LAYOUT_ALREADY_EXISTS")
+                # Retain original compressed blobs for BuildKit's verified OCI context.
+                shutil.copytree(folder / "verified", layout)
+                os.chmod(layout, 0o700)
                 receipt.write_text(json.dumps({name: proof[name] for name in
                                   ("reference", "platform", "imageId", "archiveSha256")} | {
-                                      "loadedImageId": actual_id}, indent=2) + "\n")
+                                      "loadedImageId": actual_id, "layoutDirectory": layout_name}, indent=2) + "\n")
                 receipt.chmod(0o600)
             finally:
                 Path(temporary_path).unlink(missing_ok=True)
