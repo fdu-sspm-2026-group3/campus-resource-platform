@@ -116,6 +116,36 @@ class ProductionEntrypointTest(unittest.TestCase):
                 self.assertNotIn("docker-compose.dev.yml", result.stdout)
                 self.assertFalse(self.capture.exists())
 
+    def host_runner(self):
+        for service in ("d-identity", "m1-seat"):
+            (self.repo / "services" / service).mkdir(parents=True, exist_ok=True)
+        capture = self.folder / "maven.json"
+        binary = self.folder / "bin/mvn"
+        binary.write_text("#!/usr/bin/env python3\nimport json,os,sys\nfrom pathlib import Path\n"
+                          "Path(os.environ['CAPTURE_MAVEN']).write_text(json.dumps({"
+                          "'port':os.environ.get('SERVER_PORT'),'profile':os.environ.get('SPRING_PROFILES_ACTIVE'),"
+                          "'args':sys.argv[1:]}))\n")
+        binary.chmod(0o700)
+        self.env["CAPTURE_MAVEN"] = str(capture)
+        return capture
+
+    def test_req_p_032_host_runner_cannot_bypass_production_tag_images(self):
+        capture = self.host_runner()
+        result = self.make("run-svc", "ENV=prod", "SVC=d-identity", "APPROVED=yes")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("PRODUCTION_REQUIRES_TAG_IMAGES", result.stdout + result.stderr)
+        self.assertFalse(capture.exists())
+
+    def test_req_p_032_host_development_runner_uses_the_documented_environment_port_segment(self):
+        capture = self.host_runner()
+        for environment, prefix in (("dev", 18000), ("test", 28000)):
+            for service, offset in (("d-identity", 84), ("m1-seat", 81)):
+                with self.subTest(environment=environment, service=service):
+                    self.assertEqual(0, self.make("run-svc", "ENV=" + environment, "SVC=" + service).returncode)
+                    data = json.loads(capture.read_text())
+                    self.assertEqual(str(prefix + offset), data["port"])
+                    self.assertEqual(environment, data["profile"])
+
     def test_req_p_032_read_only_status_and_developer_build_flow_remain_available(self):
         self.assertEqual(0, self.make("ps", "ENV=prod").returncode)
         calls = [json.loads(line) for line in self.capture.read_text().splitlines()]
