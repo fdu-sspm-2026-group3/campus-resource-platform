@@ -94,6 +94,19 @@ class CheckinDeviceTest(unittest.TestCase):
         self.run_cli("issue", ok=False, CHECKIN_OPERATION_ID="")
         self.run_cli("rotate", ok=False, CHECKIN_ROOM_ID="0")
 
+    def test_req_m1_005_completed_journal_replay_clears_crash_reservation(self):
+        self.run_cli("issue")
+        # Durable state after journal fsync but before clearing the configuration lock.
+        lock = self.folder / "hashes.json.lock"
+        lock.write_text(json.dumps([self.env["CHECKIN_STATE_FILE"], "issue-7", "issue", "7"]))
+        original = (self.folder / "device").read_bytes()
+        self.run_cli("issue")
+        self.assertEqual(original, (self.folder / "device").read_bytes())
+        self.run_cli("issue", CHECKIN_ROOM_ID="9", CHECKIN_OPERATION_ID="issue-9",
+                     CHECKIN_BEARER_FILE=str(self.folder / "device-9"),
+                     CHECKIN_STATE_FILE=str(self.folder / "state-9.json"))
+        self.assertEqual(set(json.loads(self.hashes.read_text())), {"7", "8", "9"})
+
 
 if __name__ == "__main__":
     unittest.main()
