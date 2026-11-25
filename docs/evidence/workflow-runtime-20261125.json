@@ -1,0 +1,140 @@
+{
+  "date": "2026-11-25",
+  "timezone": "Asia/Shanghai",
+  "environment": "test",
+  "remoteMainCommit": "479309e504acc5cef0392b6ae64c2e4223d89a89",
+  "branch": "feature/REQ-X-007-workflow-integration",
+  "remotePublished": true,
+  "productionAccepted": false,
+  "runtime": {
+    "commit": "fbbf309b46d58ee058d12f8e4a563d2031d6a31d",
+    "healthyContainers": 8,
+    "matchingServiceVersions": 6,
+    "web": "http://localhost:28080",
+    "immutableLocalArtifactSnapshot": true,
+    "databasePreserved": true,
+    "deploymentLog": "/private/tmp/csp-response-fixed-direct.log"
+  },
+  "verification": {
+    "completedVerifyLog": "/private/tmp/csp-ticket-workflow-final-verify.log",
+    "completedJavaTests": 719,
+    "credentialToolTests": 32,
+    "productionToolTests": 43,
+    "composeTests": 7,
+    "webBehaviorTests": 34,
+    "webTypecheck": true,
+    "webBuild": true,
+    "responseLossRegressionTests": 2,
+    "responseLossRegressionLog": "/tmp/csp-m3-response-loss-green-valid.log",
+    "latestFullVerifyLog": "/private/tmp/csp-ticket-workflow-final-verify.log",
+    "latestFullVerifyComplete": true,
+    "completedVerifySourceCommit": "8d9d55e110bf033f2a1eec1e651b374ce56c3d0e",
+    "javaFailures": 0,
+    "javaErrors": 0,
+    "javaSkipped": 0,
+    "webIdentityBehaviorTests": 13,
+    "webRoomBookingBehaviorTests": 11,
+    "webTicketBehaviorTests": 10,
+    "contractSmokeAuthenticationRejectionsCountAsPassed": false
+  },
+  "businessChains": {
+    "m2ApprovalBlock": true,
+    "m2PendingRejectionAndCancellation": true,
+    "m2OtherIntervalUnaffected": true,
+    "m3BlockRepairReturnAcceptanceRelease": true,
+    "m3ReleasePreservesIndependentM2Source": true,
+    "newAssignedNotifications": 1,
+    "newAcceptanceResultNotifications": 2,
+    "notificationRecipientAndEventKeysVerified": true,
+    "notificationChannel": "LOG",
+    "userVisibleDeliveryAccepted": false,
+    "log": "/tmp/csp-m2-web-real-validation.log"
+  },
+  "approvalRecheck": {
+    "reservationCreatedAfterApplication": true,
+    "approvalRejectedWith409": true,
+    "pendingStateUnchanged": true,
+    "noBlockSideEffect": true,
+    "sameKeyRetryAfterReservationCancellationSucceeded": true,
+    "checkBlockCrossServiceRaceResolved": false
+  },
+  "outageRestart": {
+    "runtimeCommit": "2ac0767af2ef5bfd1c5c973e14abd0452ca9e0e0",
+    "m1Stopped": true,
+    "m2AndM3Restarted": true,
+    "m2BlockRecovered": true,
+    "m3BlockThenReleaseRecovered": true,
+    "first202ReceiptPreserved": true,
+    "sourceIsolationPreserved": true,
+    "initialWaitTooShort": true,
+    "log": "/tmp/csp-workflow-fault-final.log"
+  },
+  "testVersionRollback": {
+    "from": "a2b00b506e5611144e38e2f3dd6aad0599531c7a",
+    "to": "2ac0767af2ef5bfd1c5c973e14abd0452ca9e0e0",
+    "returnedToFrom": true,
+    "businessHistoryPreserved": true,
+    "jwtPublicKeyPreserved": true,
+    "first202ReceiptPreserved": true,
+    "logs": [
+      "/tmp/csp-test-version-revert-corrected.log",
+      "/tmp/csp-test-version-revert-verify.log",
+      "/tmp/csp-test-version-restored.log",
+      "/tmp/csp-test-version-restored-verify.log"
+    ]
+  },
+  "responseLoss": {
+    "oldRuntimeFailureReproduced": true,
+    "oldRuntimeReturned500AfterRealM1Commit": true,
+    "regressionValidRedFailures": 2,
+    "regressionValidRedErrors": 0,
+    "regressionFirstFixtureErrorCorrected": true,
+    "newRuntimeAccepted": true,
+    "runtimeCommit": "fbbf309b46d58ee058d12f8e4a563d2031d6a31d",
+    "initialHttpStatus": 202,
+    "realM1BlockBeforeLocalConfirmation": "ACTIVE",
+    "blockRepliesDropped": 3,
+    "releaseRepliesDropped": 3,
+    "replayKeyAndPayloadPreserved": true,
+    "historyEntriesPerSeat": 2,
+    "finalPending": 0,
+    "log": "/private/tmp/csp-response-fixed-real.log"
+  },
+  "browser": {
+    "hostAvailable": false,
+    "realPageActionsAccepted": false,
+    "mobile375Accepted": false
+  },
+  "review": {
+    "overallReviewComplete": false,
+    "nonAuthorApprovalRecorded": false,
+    "m2AgentMentorFindingsFixed": 2,
+    "m2FixReportAccepted": true,
+    "m3AgentMentorFindings": 0,
+    "m3AgentMentorState": "unconfirmed",
+    "m3AgentMentorAuthState": "unconfirmed",
+    "m3AgentMentorManifestAvailable": false
+  },
+  "remaining": [
+    "M2 configurable multilevel matching",
+    "M2 per-level timeout and post-approval cancellation/release",
+    "M2 centralized audit and result notifications",
+    "Student notification center and real delivery",
+    "D-notify authentication and authorization",
+    "Four D-space management write operations",
+    "Full contract response schema acceptance",
+    "Trusted production CI release and production rollback",
+    "M3 category/region assignee matching",
+    "M3 ticket workspace deployment and browser acceptance",
+    "Process interruption before local downstream confirmation"
+  ],
+  "evidenceLocation": "Local operator logs; this is not a trusted CI release archive.",
+  "remotePublishedSourceCommit": "8d9d55e110bf033f2a1eec1e651b374ce56c3d0e",
+  "mergedIntoMain": false,
+  "webTicketWorkspace": {
+    "implemented": true,
+    "behaviorTests": 10,
+    "deployedToTest": false,
+    "browserAccepted": false
+  }
+}
