@@ -65,6 +65,9 @@ cloud-rollback: ## 加锁复用生产回滚门禁，保留数据库
 	@$(PYTHON) -B scripts/cloud-runtime.py rollback prod
 
 .PHONY: cloud-runner-download cloud-runner-register cloud-runner-service
+.PHONY: cloud-runner-probe
+cloud-runner-probe: ## 仅官方下载校验并解包预检，可在非Linux宿主准备，不注册
+	@$(PYTHON) -B scripts/cloud-runner.py probe
 cloud-runner-download: ## 下载指定版本runner并核对独立SHA256
 	@$(PYTHON) -B scripts/cloud-runner.py download
 cloud-runner-register: ## 显式注册csp-cloud runner，令牌来自受限文件

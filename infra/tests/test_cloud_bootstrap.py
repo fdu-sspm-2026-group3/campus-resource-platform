@@ -12,6 +12,13 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 
 class CloudBootstrapTest(unittest.TestCase):
+    def test_req_p_014_runner_probe_does_not_require_linux_or_register(self):
+        script = ROOT / "scripts/cloud-runner.py"
+        spec = importlib.util.spec_from_file_location("cloud_runner_probe", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertTrue(callable(getattr(module, "probe", None)), "prepare-only runner probe missing")
+
     def test_req_p_014_bootstrap_has_signed_source_and_real_compose_probe(self):
         script = ROOT / "scripts/cloud-bootstrap.sh"
         self.assertTrue(script.is_file(), "bootstrap implementation missing")
