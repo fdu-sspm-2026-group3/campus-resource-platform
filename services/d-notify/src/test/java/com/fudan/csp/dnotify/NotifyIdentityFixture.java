@@ -23,6 +23,7 @@ class NotifyIdentityFixture {
     final AtomicBoolean admin = new AtomicBoolean(true);
     final AtomicBoolean serviceEnabled = new AtomicBoolean(true);
     final AtomicInteger identityStatus = new AtomicInteger(200);
+    final AtomicBoolean malformedIdentity = new AtomicBoolean(false);
     final AtomicInteger jwksRequests = new AtomicInteger();
     final KeyPair key;
     final HttpServer server;
@@ -47,7 +48,7 @@ class NotifyIdentityFixture {
                 var claims = claims(exchange.getRequestHeaders().getFirst("Authorization"));
                 int status = identityStatus.get();
                 long id = Long.parseLong(claims.path("sub").asText());
-                byte[] body = JSON.writeValueAsBytes(Map.of("id", id,
+                byte[] body = JSON.writeValueAsBytes(Map.of("id", malformedIdentity.get() ? -1 : id,
                         "permissions", id == 90 && admin.get() ? List.of("NOTIFY_ADMIN") : List.of()));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, body.length);
@@ -60,7 +61,7 @@ class NotifyIdentityFixture {
                         && "AUDIT_SUBMIT".equals(request.path("permission").asText())
                         && claims.path("service").asText().equals(
                                 exchange.getRequestHeaders().getFirst("X-Caller-Service"));
-                byte[] body = JSON.writeValueAsBytes(Map.of("allowed", allowed, "reason", "FIXTURE",
+                byte[] body = JSON.writeValueAsBytes(Map.of("allowed", malformedIdentity.get() ? "invalid" : allowed, "reason", "FIXTURE",
                         "matchedRoles", List.of()));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(identityStatus.get(), body.length);

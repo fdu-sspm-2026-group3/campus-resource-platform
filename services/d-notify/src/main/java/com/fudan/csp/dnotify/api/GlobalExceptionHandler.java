@@ -37,7 +37,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NotifyException.class)
     public ResponseEntity<ErrorResponse> handleNotify(NotifyException e, HttpServletRequest request) {
         return ResponseEntity.status(e.httpStatus())
-                .body(new ErrorResponse(e.code().name(), e.getMessage(), traceId(request), e.details()));
+                .body(new ErrorResponse(NotifyErrorProjection.code(request, e.code().name()),
+                        e.getMessage(), traceId(request), e.details()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -2,6 +2,7 @@ package com.fudan.csp.dnotify.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fudan.csp.dnotify.api.NotifyAccessFilter;
+import com.fudan.csp.dnotify.api.NotifyErrorProjection;
 import com.fudan.csp.dnotify.api.dto.ErrorResponse;
 import com.fudan.csp.dnotify.infrastructure.NotifyIdentityClient;
 import java.time.Clock;
@@ -62,6 +63,7 @@ public class NotifySecurityConfig {
             throws java.io.IOException {
         response.setStatus(status); response.setContentType("application/json");
         json.writeValue(response.getOutputStream(),
-                ErrorResponse.of(code, message, (String) request.getAttribute("traceId")));
+                ErrorResponse.of(NotifyErrorProjection.code(request, code), message,
+                        (String) request.getAttribute("traceId")));
     }
 }
