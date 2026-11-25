@@ -83,6 +83,37 @@ class ProductionEntrypointTest(unittest.TestCase):
         self.assertIn("RELEASE_VERSION_REQUIRED", result.stdout + result.stderr)
         self.assertFalse(self.capture.exists())
 
+    def test_req_p_032_default_test_deployment_cannot_inherit_developer_compose_files(self):
+        result = self.make("deploy-test")
+        self.assertEqual(0, result.returncode)
+        calls = [json.loads(line) for line in self.capture.read_text().splitlines()]
+        starts = [call for call in calls if "up" in call]
+        self.assertTrue(starts)
+        self.assertTrue(all("csp-test" in call for call in starts))
+        self.assertTrue(all(any(path.endswith("docker-compose.test.yml") for path in call) for call in starts))
+        self.assertFalse(any(any(path.endswith("docker-compose.dev.yml") for path in call) for call in starts))
+
+    def test_req_p_032_recursive_deploy_preserves_an_explicit_target_environment_override(self):
+        override = self.folder / "runtime.json"
+        override.write_text('{"services":{}}')
+        self.env["COMPOSE_FILES"] = ("-f " + str(self.repo / "infra/compose/docker-compose.base.yml")
+                                     + " -f " + str(self.repo / "infra/compose/docker-compose.test.yml")
+                                     + " -f " + str(override))
+        self.assertEqual(0, self.make("deploy-test").returncode)
+        calls = [json.loads(line) for line in self.capture.read_text().splitlines()]
+        self.assertTrue(all(str(override) in call for call in calls))
+        self.assertFalse(any(any(path.endswith("docker-compose.dev.yml") for path in call) for call in calls))
+
+    def test_req_p_032_default_production_launcher_and_rollback_select_production_files(self):
+        for target in ("deploy-prod", "rollback"):
+            with self.subTest(target=target):
+                result = self.make("-n", target, "APPROVED=yes", "VERSION=v1.2.3")
+                self.assertEqual(0, result.returncode)
+                self.assertIn("ENV=prod", result.stdout)
+                self.assertIn("docker-compose.prod.yml", result.stdout)
+                self.assertNotIn("docker-compose.dev.yml", result.stdout)
+                self.assertFalse(self.capture.exists())
+
     def test_req_p_032_read_only_status_and_developer_build_flow_remain_available(self):
         self.assertEqual(0, self.make("ps", "ENV=prod").returncode)
         calls = [json.loads(line) for line in self.capture.read_text().splitlines()]
