@@ -55,7 +55,7 @@ class IdentityApplyTest(unittest.TestCase):
         self.assertFalse(data["leaked"])
 
     def test_req_d_004_apply_rejects_unwired_service_without_docker_call(self):
-        result = self.run_apply(service="m2-room")
+        result = self.run_apply(service="d-notify")
         self.assertNotEqual(0, result.returncode)
         self.assertIn("UNWIRED_CONSUMER", result.stderr)
         self.assertFalse(self.capture.exists())
@@ -115,6 +115,16 @@ class IdentityApplyTest(unittest.TestCase):
         self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\n")
         self.assertEqual(0, self.run_apply().returncode)
         self.assertTrue(self.capture.exists())
+
+    def test_req_x_006_apply_m2_and_m3_recreates_only_business_consumer(self):
+        for service, values in (
+                ("m2-room", "M2_SERVICE_TOKEN=a.b.c\n"),
+                ("m3-ticket", "M3_SERVICE_TOKEN=a.b.c\nD_NOTIFY_M3_TOKEN=a.b.c\n")):
+            with self.subTest(service=service):
+                self.token_file.write_text(values)
+                result = self.run_apply(service=service)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(service, json.loads(self.capture.read_text())["args"][-1])
 
 
 if __name__ == "__main__":
