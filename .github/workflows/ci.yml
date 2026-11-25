@@ -315,6 +315,12 @@ jobs:
           TEST_CLOUD_KEY_PROBE_IMAGE: ${{ vars.TEST_CLOUD_KEY_PROBE_IMAGE }}
           TEST_CLOUD_BUILD_LOG_FILE: ${{ vars.TEST_CLOUD_BUILD_LOG_FILE }}
           TEST_CLOUD_WATCH_DEPLOY_FILE: ${{ vars.TEST_CLOUD_WATCH_DEPLOY_FILE }}
+          TEST_CLOUD_MAVEN_MIRROR_URL: ${{ vars.TEST_CLOUD_MAVEN_MIRROR_URL }}
+          TEST_CLOUD_MAVEN_TRUSTED_URLS: ${{ vars.TEST_CLOUD_MAVEN_TRUSTED_URLS }}
+          TEST_CLOUD_MAVEN_SETTINGS_FILE: ${{ vars.TEST_CLOUD_MAVEN_SETTINGS_FILE }}
+          TEST_CLOUD_MAVEN_CONNECT_TIMEOUT_MS: ${{ vars.TEST_CLOUD_MAVEN_CONNECT_TIMEOUT_MS }}
+          TEST_CLOUD_MAVEN_READ_TIMEOUT_MS: ${{ vars.TEST_CLOUD_MAVEN_READ_TIMEOUT_MS }}
+          TEST_CLOUD_MAVEN_PHASE_TIMEOUT_SECONDS: ${{ vars.TEST_CLOUD_MAVEN_PHASE_TIMEOUT_SECONDS }}
         run: make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-test-ci ENV=test CLOUD=1
 
   # ============================================================================
