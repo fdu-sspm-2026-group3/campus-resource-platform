@@ -45,8 +45,8 @@ def student_headers(value):
         raise ContractError("STUDENT_BEARER_REQUIRED")
 
 
-def read_case(root, service, path, test_origin, case_id, status, headers=None):
-    contract = root / "contracts" / (service + ".v1.yaml")
+def read_case(root, service, path, test_origin, case_id, status, headers=None, version="v1"):
+    contract = root / "contracts" / (service + "." + version + ".yaml")
     document = load(contract)
     operation = operations(document).get((path, "get"))
     if operation is None:
@@ -101,6 +101,9 @@ def prepare():
         cases.append(read_case(root, service, path, origins[service], service + "-unauthenticated", 401))
     cases.append(read_case(root, "d-identity", "/.well-known/jwks.json", origins["d-identity"], "public-jwks", 200))
     cases.append(read_case(root, "d-space", "/v2/consumer/rooms", origins["d-space"], "d-space-v2-success", 200, headers))
+    for status, suffix in ((200, "success"), (401, "unauthenticated")):
+        cases.append(read_case(root, "m2-room", "/room-bookings", origins["m2-room"],
+                               "m2-room-v2-" + suffix, status, headers if status == 200 else None, "v2"))
     return {"version": 1, "cases": cases}
 
 
