@@ -14,6 +14,10 @@ cloud-maven-prepare: ## test专用生成受审精确mirror的私有BuildKit sett
 test-cloud: test-cloud-maven
 test-cloud-maven:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_maven.py' -v
+.PHONY: test-cloud-maven-transport
+export CLOUD_MAVEN_TEST_HOME
+test-cloud-maven-transport: ## 实际Maven3.9连接本地无响应HTTP服务验证native读取超时
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_maven_transport.py' -v
 export CLOUD_APPLY_COMMIT
 export CLOUD_SNAPSHOT_PROBE_IMAGE
 export CLOUD_KEY_PROBE_IMAGE
