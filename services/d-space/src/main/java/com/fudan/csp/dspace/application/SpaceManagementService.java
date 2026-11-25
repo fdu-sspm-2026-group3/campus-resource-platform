@@ -62,7 +62,8 @@ public class SpaceManagementService {
         var now=clock.instant(); JsonNode before=null, after; long roomId=resource; int status=200;
         try {
             if(operation.equals("SEAT_UPDATE")) {
-                var s=repository.seat(resource); roomId=s.room(); requireRoom(roomId,v2,true); before=seatReply(s,v2);
+                var s=repository.seat(resource); roomId=s.room(); requireRoom(roomId,v2,true);
+                s=repository.seat(resource); before=seatReply(s,v2);
                 var number=seatInput(body,true,v2);
                 if(v2 && !number.equals(s.globalNumber())) repository.reserveNumber(s.id(),number,now);
                 repository.updateSeat(resource,number,body.path("powerSocketType").textValue(),body.path("active").booleanValue(),v2,now);
@@ -127,7 +128,7 @@ public class SpaceManagementService {
                 .put("occurredAt",now.toString()).put("requestId",trace);
         if(before!=null) event.set("before",before);
         // Audit accepts objects; batch details are wrapped without changing the response.
-        if(after!=null) { if(after.isArray()) event.putObject("after").set("seats",after); else event.set("after",after); }
+        if(after!=null) { if(after.isArray()) event.putObject("after").set("seats",after); else event.set("after",after.deepCopy()); }
         if(operation.equals("ROOM_AVAILABILITY")) ((ObjectNode)event.get("after")).set("reason",body.get("reason"));
         repository.save(actor,op,key,roomId,hash,status,after,eventId,event,now);
         return new Reply(status,after);
