@@ -50,7 +50,8 @@ class ProductionEntrypointTest(unittest.TestCase):
                     "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "COMPOSE_FILES", "ENV_FILE", "ENV"):
             self.env.pop(key, None)
         self.tokens = self.folder / "tokens.env"
-        self.tokens.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=a.b.c\n")
+        self.tokens.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=a.b.c\n"
+                               "D_NOTIFY_M1_TOKEN=a.b.c\n")
         self.tokens.chmod(0o600)
 
     def tearDown(self):
