@@ -15,7 +15,7 @@
  * "谁验收的"这条审计失去意义（REQ-M3-009 要求时间线能还原操作人）。
  */
 import { computed, ref, watch } from 'vue'
-import { ApiError } from '@/shared/api/http'
+import { identitySession } from '@/shared/auth/session'
 import {
   categoryLabels,
   describe,
@@ -93,7 +93,8 @@ watch([assignee, note], () => {
 
 const canDispatch = computed(() => {
   const status = detail.value?.status
-  return status === 'REPORTED' || status === 'DISPATCHED'
+  return (identitySession.profile.value?.permissions.includes('TICKET_DISPATCH') ?? false)
+    && (status === 'REPORTED' || status === 'DISPATCHED')
 })
 
 const isReassign = computed(() => detail.value?.status === 'DISPATCHED')
@@ -103,7 +104,7 @@ const canClose = computed(() => detail.value?.status === 'ACCEPTED' || detail.va
 async function submit() {
   const row = detail.value
   const assigneeId = Number(assignee.value)
-  if (!row || dispatching.value) {
+  if (!row || dispatching.value || !canDispatch.value) {
     return
   }
   if (!Number.isInteger(assigneeId) || assigneeId <= 0) {
@@ -128,10 +129,7 @@ async function submit() {
     emit('changed')
   } catch (e) {
     dispatchError.value = describe(e)
-    if (!(e instanceof ApiError && e.status === 401)) {
-      // 业务失败后丢弃旧键：改了内容再提交属于新的意图
-      dispatchKey = ''
-    }
+    // 失败保留原键；载荷编辑的 watcher 会为新意图换键。
   } finally {
     dispatching.value = false
   }

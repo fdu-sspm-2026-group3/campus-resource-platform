@@ -21,6 +21,8 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError } from '@/shared/api/http'
+import { identitySession } from '@/shared/auth/session'
+import { authToken } from '@/shared/auth/token'
 import TicketDetailPanel from './TicketDetailPanel.vue'
 import {
   categoryLabels,
@@ -57,6 +59,7 @@ const items = ref<TicketSummary[]>([])
 const total = ref(0)
 const loading = ref(false)
 const listError = ref('')
+const canManage = computed(() => identitySession.profile.value?.permissions.includes('TICKET_MANAGE') ?? false)
 
 /** 请求版本：慢响应回来时如果已经是另一次查询，直接丢弃（避免旧结果覆盖新结果）。 */
 let listVersion = 0
@@ -137,6 +140,7 @@ const outboxError = ref('')
 const outboxLoaded = ref(false)
 
 async function loadOutbox() {
+  if (!canManage.value) { outbox.value = []; outboxTotal.value = 0; outboxLoading.value = false; return }
   outboxLoading.value = true
   outboxError.value = ''
   try {
@@ -156,22 +160,20 @@ async function loadOutbox() {
 
 // ---------------------------------------------------------------- 登录态
 
-const tokenKey = 'csp.token'
-const signedIn = ref(Boolean(localStorage.getItem(tokenKey)))
+const signedIn = computed(() => Boolean(authToken.value))
 
 function recoverLogin(e: unknown): boolean {
   if (!(e instanceof ApiError) || e.status !== 401) {
     return false
   }
-  localStorage.removeItem(tokenKey)
-  signedIn.value = false
+  identitySession.clear()
   return true
 }
 
 onMounted(() => {
   if (signedIn.value) {
     void loadTickets()
-    void loadOutbox()
+    if (canManage.value) void loadOutbox()
   }
 })
 </script>
@@ -192,7 +194,7 @@ onMounted(() => {
     </header>
 
     <p v-if="!signedIn" class="ta__notice">
-      未登录。请先在学生端页面完成登录（令牌保存在同一个 <code>csp.token</code> 中）。
+      未登录。请通过页面顶部的登录入口登录。
     </p>
 
     <template v-else>
@@ -290,7 +292,7 @@ onMounted(() => {
       />
 
       <!-- 待补偿 -->
-      <section class="ta__panel">
+      <section v-if="canManage" class="ta__panel">
         <div class="ta__panel-head">
           <h2>待补偿的外发 <span class="ta__count">共 {{ outboxTotal }} 条</span></h2>
           <button class="ta__button" type="button" :disabled="outboxLoading" @click="loadOutbox">

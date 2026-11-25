@@ -191,8 +191,7 @@ export function dispatchTicket(
 /**
  * 待补偿列表（REQ-X-007）。
  *
- * 需要 `TICKET_MANAGE`；该权限码尚未在 d-identity 登记，所以现在一定会拿到 403。
- * 页面据此显示"需要管理员权限"而不是空列表 —— 空列表会被误读成"没有待补偿"。
+ * 需要当前 `TICKET_MANAGE`；403 不能作为“没有待补偿”展示。
  */
 export function listOutbox(status?: string[]): Promise<OutboxPage> {
   const params = new URLSearchParams()
@@ -211,9 +210,6 @@ export function describe(error: unknown): string {
     }
     if (error.status === 401) {
       return '登录已过期，请重新登录。'
-    }
-    if (error.status === 403) {
-      return `${error.message}（需要管理员账号；TICKET_MANAGE 尚未在身份服务登记）`
     }
     return error.message || `请求失败（HTTP ${error.status}，${error.code}）`
   }
