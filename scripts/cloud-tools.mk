@@ -7,6 +7,7 @@ export CLOUD_BUILD_LOG_FILE
 export CLOUD_APPLY_COMMIT
 export CLOUD_SNAPSHOT_PROBE_IMAGE
 export CLOUD_KEY_PROBE_IMAGE
+export CLOUD_KEY_DOCKER_PROBE_IMAGE
 export CLOUD_OFFLINE_TEST CLOUD_OFFLINE_ARCHIVE CLOUD_OFFLINE_SHA256 CLOUD_OFFLINE_ENV_FILE
 export CLOUD_OFFLINE_IMAGE_KEY CLOUD_OFFLINE_SSH_TARGET CLOUD_OFFLINE_REMOTE_ARCHIVE CLOUD_REGISTRY_AUTH_HOST
 export ENV
@@ -31,6 +32,10 @@ test-cloud-key-probe:
 .PHONY: test-cloud-key-nonroot-linux
 test-cloud-key-nonroot-linux:
 	@$(PYTHON) -B infra/tests/cloud_key_nonroot_linux.py -v
+.PHONY: test-cloud-key-docker
+test-cloud-key-docker: ## 已有本地身份镜像的独立UID10001只读Java密钥预检
+	@test -n "$(CLOUD_KEY_DOCKER_PROBE_IMAGE)" || (echo CLOUD_KEY_DOCKER_PROBE_IMAGE_REQUIRED >&2; exit 1)
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_key_docker.py' -v
 .PHONY: test-cloud-snapshot-docker
 test-cloud-snapshot-docker: ## 已有本地镜像的独立真实容器重建验证，不拉取
 	@test -n "$(CLOUD_SNAPSHOT_PROBE_IMAGE)" || (echo CLOUD_SNAPSHOT_PROBE_IMAGE_REQUIRED >&2; exit 1)
