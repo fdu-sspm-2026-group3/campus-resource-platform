@@ -25,6 +25,8 @@ public class ClaimConfirmationWriter {
             // The approved node remains the approval fact; the system records resource confirmation separately.
             if (conflict) nodes.record(b, "SYNC_FAILED", null, "M1确认申请时段资源冲突", target,
                     java.util.UUID.randomUUID().toString(), response, now);
+            else nodes.record(b, "SYNC_CONFIRMED", null, null, target,
+                    java.util.UUID.randomUUID().toString(), null, now);
         }
         return true;
     }

@@ -24,12 +24,14 @@ public class BookingSubmissionWriter {
     private final ObjectMapper json;
     private final Clock clock;
     private final ApprovalRuleSelector selector;
+    private final WorkflowEvents events;
 
     public BookingSubmissionWriter(BookingSubmissionRepository repository, JdbcTemplate jdbc,
-            ObjectMapper json, ObjectProvider<Clock> clocks, ApprovalRuleSelector selector) {
+            ObjectMapper json, ObjectProvider<Clock> clocks, ApprovalRuleSelector selector, WorkflowEvents events) {
         this.repository = repository; this.jdbc = jdbc; this.json = json;
         clock = clocks.getIfAvailable(Clock::systemUTC);
         this.selector = selector;
+        this.events = events;
     }
 
     public Optional<Receipt> replay(long applicant, String key, String hash) {
@@ -65,9 +67,10 @@ public class BookingSubmissionWriter {
                     node.level() == 1 ? "PENDING" : "NOT_STARTED",
                     node.level() == 1 ? BookingSubmissionRepository.at(now.plusSeconds(node.timeout() * 60L)) : null, at, at);
         }
-        jdbc.update("INSERT INTO approval_record(booking_id,level,action,actor_type,actor_id,from_status,"
+        long record = jdbc.queryForObject("INSERT INTO approval_record(booking_id,level,action,actor_type,actor_id,from_status,"
                 + " to_status,trace_id,occurred_at,created_at)"
-                + " VALUES (?,1,'SUBMITTED','USER',?,NULL,'PENDING_L1',?,?,?)", booking, applicant, trace, at, at);
+                + " VALUES (?,1,'SUBMITTED','USER',?,NULL,'PENDING_L1',?,?,?) RETURNING id", Long.class, booking, applicant, trace, at, at);
+        events.record(record, now);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("bookingId", booking); body.put("roomId", request.roomId()); body.put("applicantId", applicant);
         body.put("date", request.date()); body.put("timeFrom", request.from()); body.put("timeTo", request.to());

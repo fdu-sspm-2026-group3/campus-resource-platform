@@ -20,11 +20,13 @@ public class WorkflowNodes {
     private final Clock clock;
     private final TransactionTemplate tx;
     private final boolean scheduled;
+    private final WorkflowEvents events;
     public WorkflowNodes(JdbcTemplate jdbc, BookingWorkflowRepository bookings, ObjectProvider<Clock> clocks,
             org.springframework.transaction.PlatformTransactionManager manager,
-            @Value("${csp.room.workflow-scheduling-enabled:true}") boolean scheduled) {
+            @Value("${csp.room.workflow-scheduling-enabled:true}") boolean scheduled, WorkflowEvents events) {
         this.jdbc = jdbc; this.bookings = bookings; this.clock = clocks.getIfAvailable(Clock::systemUTC);
         this.tx = new TransactionTemplate(manager); this.scheduled = scheduled;
+        this.events = events;
     }
     public String table(BookingWorkflowRepository.Booking b) {
         return cancellation(b) ? "cancellation_node" : "approval_node";
@@ -84,10 +86,11 @@ public class WorkflowNodes {
     public void record(BookingWorkflowRepository.Booking b, String action, Long actor, String opinion,
             String target, String trace, JsonNode details, Instant now) {
         var at = BookingSubmissionRepository.at(now);
-        jdbc.update("INSERT INTO approval_record(booking_id,level,action,actor_type,actor_id,opinion,from_status,to_status,"
-                + "trace_id,details,occurred_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,CAST(? AS jsonb),?,?)",
+        long record = jdbc.queryForObject("INSERT INTO approval_record(booking_id,level,action,actor_type,actor_id,opinion,from_status,to_status,"
+                + "trace_id,details,occurred_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,CAST(? AS jsonb),?,?) RETURNING id", Long.class,
                 b.id(), b.level(), action, actor == null ? "SYSTEM" : "USER", actor, opinion,
                 b.status(), target, trace, details == null ? "{}" : details.toString(), at, at);
+        events.record(record, now);
     }
     public boolean expireLocked(BookingWorkflowRepository.Booking b, Instant now) {
         if (!due(b, now)) return false;
