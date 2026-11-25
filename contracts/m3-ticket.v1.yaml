@@ -117,6 +117,20 @@ info:
     权限撤销后旧令牌不能写入；身份依赖不可用返回 503 UPSTREAM_UNAVAILABLE。
     管理权限不替代上报人/维修人员关系；查询仍由本模块裁剪。
 
+    ## 5.1 网页消费
+
+    `/student/repair` 的相关工单工作区消费列表、详情、时间线及原有操作。
+    列表只取当前主体后端可见工单，页面不传任意 reporterId/assigneeId 扩大范围。
+    开工/完工需当前 TICKET_REPAIR 且 assigneeId 为本人；取消、验收、退回、评价需
+    当前 TICKET_REPORT 且 reporterId 为本人。TICKET_MANAGE 不替代上述关系。
+    页面仅在对应状态显示操作，说明/原因按原 schema 校验，服务端继续独立校验。
+    成功 202 显示已保存待同步并刷新详情，不自动重发业务动作；
+    roomBlockActive 为本地已确认标记，false 不证明不存在待确认写回。
+    网络失败保留同一工单/动作/载荷的幂等键，修改意图后换键。
+    `/admin/ticket` 入口接受 TICKET_DISPATCH 或 TICKET_MANAGE；派单控件仍需
+    TICKET_DISPATCH，待补偿控件仍需 TICKET_MANAGE。角色名称不授予控件。
+    五个 TICKET 权限已登记，403 展示后端原因，不提示缺少不存在的权限目录。
+
     `x-required-relation` 标注**权限码判不出来的资源级关系**，必须由本服务按
     `assigneeId === 当前用户` / `reporterId === 当前用户` 自行校验，不满足时返回 `403`：
     维修人错配用 `NOT_ASSIGNEE`，上报人错配用通用码 `FORBIDDEN_MISSING_PERMISSION`
