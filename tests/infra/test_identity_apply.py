@@ -14,7 +14,8 @@ class IdentityApplyTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.folder = Path(self.directory.name)
         self.token_file = self.folder / "tokens.env"
-        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=a.b.c\n")
+        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=a.b.c\n"
+                                   "D_NOTIFY_M1_TOKEN=a.b.c\n")
         self.token_file.chmod(0o600)
         self.normal_env = self.folder / "normal.env"
         self.normal_env.write_text("POSTGRES_DB_SUFFIX=dev\n")
@@ -105,21 +106,23 @@ class IdentityApplyTest(unittest.TestCase):
         self.assertFalse(self.capture.exists())
 
     def test_req_d_005_apply_refuses_different_config_and_audit_tokens(self):
-        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=d.e.f\n")
+        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=d.e.f\n"
+                                   "D_NOTIFY_M1_TOKEN=a.b.c\n")
         result = self.run_apply()
         self.assertNotEqual(0, result.returncode)
         self.assertIn("SERVICE_TOKEN_MISMATCH", result.stderr)
         self.assertFalse(self.capture.exists())
 
     def test_req_d_005_apply_allows_explicit_clear_of_both_m1_slots(self):
-        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\n")
+        self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\nD_NOTIFY_M1_TOKEN=\n")
         self.assertEqual(0, self.run_apply().returncode)
         self.assertTrue(self.capture.exists())
 
     def test_req_x_006_apply_m2_and_m3_recreates_only_business_consumer(self):
         for service, values in (
                 ("m2-room", "M2_SERVICE_TOKEN=a.b.c\n"),
-                ("m3-ticket", "M3_SERVICE_TOKEN=a.b.c\nD_NOTIFY_M3_TOKEN=a.b.c\n")):
+                ("m3-ticket", "M3_SERVICE_TOKEN=a.b.c\nD_NOTIFY_M3_TOKEN=a.b.c\n"
+                              "M3_IDENTITY_SERVICE_TOKEN=a.b.c\n")):
             with self.subTest(service=service):
                 self.token_file.write_text(values)
                 result = self.run_apply(service=service)

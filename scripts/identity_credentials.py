@@ -14,10 +14,10 @@ from identity_secret_files import Api, Failure, TOKEN_FORMAT, locked, path_check
 
 SERVICES = {"m1-seat", "m2-room", "m3-ticket", "d-space", "d-notify"}
 GRANTS = {"AUDIT_SUBMIT", "IDENTITY_AUTHORIZE_ANY", "SEAT_STATE_HISTORY_READ"}
-ENV_NAMES = {"m1-seat": ("D_IDENTITY_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN"),
+ENV_NAMES = {"m1-seat": ("D_IDENTITY_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN", "D_NOTIFY_M1_TOKEN"),
              "d-space": ("D_SPACE_AUDIT_TOKEN",),
              "m2-room": ("M2_SERVICE_TOKEN",),
-             "m3-ticket": ("M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN")}
+             "m3-ticket": ("M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN", "M3_IDENTITY_SERVICE_TOKEN")}
 ROOT = Path(__file__).resolve().parents[1]
 
 
