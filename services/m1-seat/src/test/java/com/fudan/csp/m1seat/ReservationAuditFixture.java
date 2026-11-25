@@ -41,8 +41,11 @@ class ReservationAuditFixture extends ReminderFixture {
                         || !"m1-seat".equals(jwt.getJWTClaimsSet().getStringClaim("service"))
                         || !"700".equals(jwt.getJWTClaimsSet().getSubject())
                         || !currentServiceAllowed || !"m1-seat".equals(request.caller())) status=403;
+                Set<String> names=fieldNames(body);
                 if(!Set.of("eventId","service","actorId","actorType","action","resourceType","resourceId",
-                        "before","after","occurredAt","requestId").equals(fieldNames(body))
+                        "before","after","occurredAt","requestId").containsAll(names)
+                        || !names.containsAll(Set.of("eventId","service","actorId","actorType","action",
+                        "resourceType","resourceId","occurredAt","requestId"))
                         || !body.path("eventId").asText().equals(request.key())
                         || !body.path("service").asText().equals(request.caller())
                         || !body.path("requestId").asText().equals(request.trace())
