@@ -23,6 +23,10 @@ test-cloud: test-cloud-python-compat
 test-cloud: test-cloud-log
 .PHONY: test-cloud-safe-apply cloud-identity-apply
 test-cloud: test-cloud-safe-apply
+.PHONY: test-cloud-watch-apply
+test-cloud: test-cloud-watch-apply
+test-cloud-watch-apply:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_watch_apply.py' -v
 test-cloud-safe-apply:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_safe_apply.py' -v
 cloud-identity-apply: ## test专用共享部署锁，同运行提交镜像刷新单服务凭据
