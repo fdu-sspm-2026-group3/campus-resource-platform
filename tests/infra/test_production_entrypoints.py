@@ -19,6 +19,15 @@ class ProductionEntrypointTest(unittest.TestCase):
         for name in ("Makefile", ".gitignore"):
             shutil.copy2(ROOT / name, self.repo / name)
         shutil.copytree(ROOT / "scripts", self.repo / "scripts")
+        # Disposable operator checkouts need the same included Make graph.
+        # Preserve actual helpers; no test replaces the deployment implementation.
+        for relative in ("services/d-space/space-tools.mk",
+                         "web/src/admin/operations/behavior-tools.mk",
+                         "tests/web/navigation-tools.mk",
+                         "tests/infra/closeout-tools.mk"):
+            target = self.repo / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / relative, target)
         compose = self.repo / "infra/compose"
         compose.mkdir(parents=True)
         for path in (ROOT / "infra/compose").glob("docker-compose*.yml"):
