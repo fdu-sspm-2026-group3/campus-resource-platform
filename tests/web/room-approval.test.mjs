@@ -108,3 +108,19 @@ test('req_m2_003_network_retry_reuses_approval_key_and_different_intent_rotates_
   await model.operate({ ...booking, bookingId: 20 }, 'approve')
   assert.notEqual(keys[2], keys[1])
 })
+
+test('req_m2_007_revoked_permission_clears_loading_and_ignores_pending_list_response', async () => {
+  const model = await state()
+  let release
+  globalThis.fetch = () => new Promise(resolve => { release = resolve })
+  const pendingLoad = model.load()
+  assert.equal(model.loading.value, true)
+  session.profile.value = profile([])
+  await model.load()
+  assert.equal(model.loading.value, false)
+  release(json({ items: [booking], total: 1, page: 1, pageSize: 20 }))
+  await pendingLoad
+  assert.deepEqual(model.items.value, [])
+  assert.equal(model.total.value, 0)
+  assert.equal(model.loading.value, false)
+})
