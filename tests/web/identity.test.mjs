@@ -42,6 +42,7 @@ test('req_d_004_audit_reader_does_not_receive_identity_management_controls', asy
 test('req_d_005_configuration_permission_exposes_only_its_panel', async () => {
   const html = await render(['SYSTEM_CONFIG_WRITE'])
   assert.ok(html.includes('系统配置'))
+  assert.ok(html.includes('为新教室启用预约'), '配置页必须传递当前权限以启用初始化入口')
   assert.ok(!html.includes('用户管理'))
   assert.ok(!html.includes('操作审计'))
 })
