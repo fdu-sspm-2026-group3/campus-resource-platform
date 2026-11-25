@@ -68,6 +68,8 @@ public class TicketTransitionWriter {
 
         TicketRow ticket = repository.lockById(command.ticketId())
                 .orElseThrow(() -> new TicketNotFoundException(command.ticketId()));
+        recorded = repository.findTransitionByIdempotencyKey(idempotencyKey);
+        if (recorded.isPresent()) return replay(recorded.get(), command, fingerprint, idempotencyKey);
         TicketStatus current = TicketStatus.valueOf(ticket.status());
 
         requireRelation(ticket, command);

@@ -64,6 +64,9 @@ public class DispatchTicketService {
 
         TicketRow ticket = repository.lockById(command.ticketId())
                 .orElseThrow(() -> new TicketNotFoundException(command.ticketId()));
+        // The first caller can commit while this request waits for the ticket row lock.
+        recorded = repository.findTransitionByIdempotencyKey(idempotencyKey);
+        if (recorded.isPresent()) return replay(recorded.get(), command, fingerprint, idempotencyKey);
         TicketStatus current = TicketStatus.valueOf(ticket.status());
 
         PlannedChange planned = plan(command, current);
