@@ -52,6 +52,7 @@ class EscalationOnlineConfigTest {
         registry.add("m3.escalation.initial-delay-ms", () -> "3600000");
         registry.add("m3.outbox.initial-delay-ms", () -> "3600000");
         registry.add("m3.audit.initial-delay-ms", () -> "3600000");
+        registry.add("spring.datasource.hikari.data-source-properties.ApplicationName", () -> "m3-online-config-test");
     }
     @AfterAll static void stop() { D.close(); }
     @BeforeEach void prepare() {
@@ -174,6 +175,60 @@ class EscalationOnlineConfigTest {
         }
     }
 
+    @Test void req_d_005_invalidNumericOrMissingMetadataNeverReplacesAcceptedThreshold() {
+        D.values(120, 480, 1); escalation.poll(); seed("DISPATCHED", 60 * 60);
+        for (String invalid : List.of("0", "-1", "1.5", "2147483648", "null", "true", "\"30\"")) {
+            D.values(30, 480, 2);
+            ((com.fasterxml.jackson.databind.node.ObjectNode) D.dispatch)
+                    .set("value", uncheckedJson(invalid));
+            assertThat(escalation.escalateDue(D.clock.instant())).isZero();
+            assertThat(info().path("dispatch").path("version").asLong()).isEqualTo(1);
+            assertThat(info().path("dispatch").path("degraded").asBoolean()).isTrue();
+        }
+        for (String field : List.of("version", "updatedAt", "updatedBy")) {
+            D.values(30, 480, 2);
+            ((com.fasterxml.jackson.databind.node.ObjectNode) D.dispatch).remove(field);
+            assertThat(escalation.escalateDue(D.clock.instant())).isZero();
+            assertThat(info().path("dispatch").path("version").asLong()).isEqualTo(1);
+        }
+        D.values(30, 480, 2);
+        assertThat(escalation.escalateDue(D.clock.instant())).isEqualTo(1);
+        assertEffects(1);
+    }
+
+    @Test void req_d_005_positiveIntegerBoundariesRemainMinutesAndUseLongDurationArithmetic() {
+        D.values(1, Integer.MAX_VALUE, 1);
+        seed("DISPATCHED", 60); seed("IN_REPAIR", 300 * 60);
+        assertThat(escalation.escalateDue(D.clock.instant())).isEqualTo(1);
+        assertThat(info().path("dispatch").path("seconds").asLong()).isEqualTo(60);
+        assertThat(info().path("repair").path("seconds").asLong()).isEqualTo(2147483647L * 60);
+        assertEffects(1);
+    }
+
+    @Test void req_d_005_authenticationRejectionDoesNotRetryOrFetchConfigs() {
+        escalation.poll(); D.requests.clear(); D.authStatus = 403;
+        seed("DISPATCHED", 60 * 60);
+        assertThat(escalation.escalateDue(D.clock.instant())).isZero();
+        assertThat(D.requests).hasSize(1);
+        assertThat(D.requests.get(0).path()).isEqualTo("/authorize");
+        assertThat(info().path("dispatch").path("source").asText()).isEqualTo("LAST_GOOD");
+    }
+
+    @Test void req_d_005_parallelOnlinePollsStillCommitOneEffectPerStage() throws Exception {
+        D.values(5, 10, 1); seed("DISPATCHED", 301); seed("IN_REPAIR", 601);
+        var pool = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = pool.submit(() -> { start.await(); escalation.poll(); return null; });
+            var second = pool.submit(() -> { start.await(); escalation.poll(); return null; });
+            start.countDown();
+            first.get(10, TimeUnit.SECONDS); second.get(10, TimeUnit.SECONDS);
+            assertEffects(2);
+            assertThat(jdbc.queryForList("SELECT status FROM tickets ORDER BY id", String.class))
+                    .containsExactly("DISPATCHED", "IN_REPAIR");
+        } finally { pool.shutdownNow(); }
+    }
+
     @Test void req_d_005_httpWaitHoldsNoPostgresTransactionAndBatchStillRollsBack() throws Exception {
         D.values(5, 10, 1); seed("DISPATCHED", 301); seed("IN_REPAIR", 601);
         D.entered = new CountDownLatch(1); D.release = new CountDownLatch(1);
@@ -183,7 +238,8 @@ class EscalationOnlineConfigTest {
             var pending = pool.submit(() -> scheduled().run());
             assertThat(D.entered.await(2, TimeUnit.SECONDS)).isTrue();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"
-                    + " AND pid<>pg_backend_pid() AND xact_start IS NOT NULL", Integer.class)).isZero();
+                    + " AND application_name='m3-online-config-test' AND pid<>pg_backend_pid()"
+                    + " AND xact_start IS NOT NULL", Integer.class)).isZero();
             D.release.countDown(); D.release = null;
             assertThatThrownBy(() -> pending.get(10, TimeUnit.SECONDS))
                     .hasCauseInstanceOf(org.springframework.dao.DataAccessException.class);
@@ -207,6 +263,10 @@ class EscalationOnlineConfigTest {
         var result = http.getForEntity("/actuator/info", JsonNode.class);
         assertThat(result.getStatusCode().value()).isEqualTo(200);
         return result.getBody().path("m3EscalationConfig");
+    }
+    private JsonNode uncheckedJson(String text) {
+        try { return TicketFixture.JSON.readTree(text); }
+        catch (Exception invalid) { throw new IllegalStateException(invalid); }
     }
     private void assertEffects(int count) {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE action='ESCALATE'",
