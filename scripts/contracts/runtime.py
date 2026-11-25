@@ -106,7 +106,8 @@ def case_result(case):
         raise ContractError("EXPLICIT_EXPECTED_STATUS_REQUIRED")
     base, path = endpoint(case)
     headers = private_json(case["headersFile"]) if "headersFile" in case else {}
-    if not isinstance(headers, dict) or any(not isinstance(key, str) or not isinstance(value, str)
+    if not isinstance(headers, dict) or any(not isinstance(key, str) or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", key)
+                                          or not isinstance(value, str)
                                           or "\r" in value or "\n" in value for key, value in headers.items()):
         raise ContractError("INVALID_HEADERS_FILE")
     if any(key.lower() in ("host", "content-length", "transfer-encoding") for key in headers):
@@ -162,7 +163,8 @@ def case_result(case):
                 result["classification"] = "no_body"
             return result
         if issue:
-            result["errors"].append({"location": "$response", "rule": issue})
+            target = result["unsupported"] if issue == "RESPONSE_SCHEMA_REQUIRED" else result["errors"]
+            target.append({"location": "$response", "rule": issue})
             return result
         if media != "application/json" and not media.endswith("+json"):
             result["unsupported"].append({"location": "$response", "rule": "ONLY_JSON_BODY_SUPPORTED"})
