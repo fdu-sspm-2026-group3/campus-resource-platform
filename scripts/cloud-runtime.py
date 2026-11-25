@@ -14,6 +14,7 @@ from cloud_config import (ROOT, Failure, build_contexts, checked, configuration,
 from cloud_log import run_build
 from cloud_lock import deployment_lock
 from cloud_watch_deploy import watch_deployment
+from cloud_maven import policy, apply as maven_apply
 
 
 def host_checked(child):
@@ -52,10 +53,13 @@ def execute(operation, environment):
         raise Failure("INVALID_CLOUD_OPERATION")
     if operation == "rollback" and environment != "prod":
         raise Failure("INVALID_CLOUD_OPERATION")
+    maven = policy(environment)
     child, files, env_file = configuration(environment)
     host_checked(child)
     if operation == "doctor":
-        render(environment, child, files, env_file)
+        model = render(environment, child, files, env_file)
+        if environment == "test":
+            maven_apply(model, maven)
         print("CLOUD_READY environment=" + environment + " configuration=validated")
         return
     state = outside_checkout(os.getenv("CLOUD_STATE_DIR") or "/var/lib/csp")
@@ -76,8 +80,9 @@ def execute(operation, environment):
                 command += ["-f", str(path)]
             # Compose build parallelism is one; limits apply to runtime, not build stages.
             contexts = json.loads(child.get("CLOUD_OFFLINE_CONTEXTS", "{}"))
-            if contexts:
+            if contexts or maven:
                 model = build_contexts(model, contexts)
+                model = maven_apply(model, maven)
                 with tempfile.TemporaryDirectory(prefix=".csp-cloud-build-", dir=state) as temporary:
                     frozen = Path(temporary) / "compose.json"
                     with frozen.open("x") as stream:
