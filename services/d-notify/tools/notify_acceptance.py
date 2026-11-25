@@ -178,6 +178,9 @@ class Runner:
         self.save()
 
     def run(self):
+        if self.state["phase"] == "restore":
+            self.restore()
+            return
         if self.state["phase"] in ("complete", "restored"):
             if "preferences" in self.state:
                 require(self.order() == self.state["preferences"]["original"], "PREFERENCE_CHANGED_EXTERNALLY")
@@ -204,6 +207,10 @@ class Runner:
         self.save()
         message_id = message["messageId"]
         require(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", message_id), "MESSAGE_ID_INVALID")
+        attempts = self.call("/messages/" + message_id + "/attempts", "service",
+                             schema="/messages/{messageId}/attempts")
+        require(attempts and all(item["channel"] == "LOG" and item["success"] is True for item in attempts),
+                "LOG_ATTEMPT_NOT_SUCCESSFUL")
         owned = [row for row in self.inbox() if row["messageId"] == message_id]
         require(len(owned) == 1 and all(owned[0][key] == message[key] for key in ("subject", "body", "status", "channel")),
                 "OWN_INBOX_MISSING")
