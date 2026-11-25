@@ -60,6 +60,27 @@ def image_checked(image, registries):
     return image
 
 
+def web_binding(value):
+    bind = value or ".".join(("127", "0", "0", "1"))
+    try:
+        ipaddress.IPv4Address(bind)
+    except ValueError:
+        raise Failure("INVALID_CLOUD_WEB_BIND") from None
+    return bind
+
+
+def values_checked(values):
+    allowed = {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_IMAGE", "MAVEN_IMAGE", "JRE_IMAGE",
+               "NODE_IMAGE", "NGINX_IMAGE", "CLOUD_TRUSTED_REGISTRIES", "CLOUD_WEB_BIND",
+               "M1_M2_SERVICE_SUBJECT", "M1_M3_SERVICE_SUBJECT", "M1_CHECKIN_DEVICE_HASHES",
+               "M3_SUPERVISOR_USER_ID", "M2_DEMO_ROOM_ID", "M3_ESCALATION_DISPATCH_TIMEOUT",
+               "M3_ESCALATION_REPAIR_TIMEOUT", "M1_CHECKIN_POLL_MS", "M1_REMINDER_POLL_MS",
+               "M1_CHECKIN_SCHEDULING_ENABLED", "M1_REMINDER_SCHEDULING_ENABLED",
+               "M2_OUTBOX_SCHEDULING_ENABLED", "M2_OUTBOX_POLL_MS", "D_SPACE_AUDIT_POLL_MS"}
+    if set(values) - allowed:
+        raise Failure("INVALID_CLOUD_ENV_FILE")
+
+
 def key_directories(environment):
     directories = []
     for variable, filename in (("IDENTITY_KEY_DIRECTORY", "signing.jwk"),
@@ -94,6 +115,7 @@ def configuration(environment):
     if environment not in env_file.parts or environment not in token_file.parts or env_file == token_file:
         raise Failure("CLOUD_SECRET_ENVIRONMENT_MISMATCH")
     values = env_values(env_file)
+    values_checked(values)
     tokens = env_values(token_file)
     if set(tokens) - TOKENS:
         raise Failure("INVALID_CLOUD_TOKEN_FILE")
@@ -109,11 +131,7 @@ def configuration(environment):
     for key in ("POSTGRES_IMAGE", *(() if environment == "prod" else
                                    ("MAVEN_IMAGE", "JRE_IMAGE", "NODE_IMAGE", "NGINX_IMAGE"))):
         image_checked(values.get(key), registries)
-    bind = values.get("CLOUD_WEB_BIND", ".".join(("127", "0", "0", "1")))
-    try:
-        ipaddress.IPv4Address(bind)
-    except ValueError:
-        raise Failure("INVALID_CLOUD_WEB_BIND") from None
+    bind = web_binding(values.get("CLOUD_WEB_BIND"))
     directories = key_directories(environment)
     # Export reviewed literal values; compose shell environment wins over dotenv interpolation.
     child = {key: value for key, value in os.environ.items() if key in (
