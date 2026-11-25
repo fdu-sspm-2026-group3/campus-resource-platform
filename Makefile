@@ -351,3 +351,9 @@ check: test-compose-isolation
 .PHONY: test-production
 test-production: ## 验证生产来源及启动门禁（不会启动真实生产）
 	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_*.py' -v
+
+.PHONY: test-web-ci
+test-web-ci: ## 验证三组网页行为实际接入必需CI门禁
+	@$(PYTHON) -B tests/infra/test_web_workflow.py -v
+
+check: test-web-ci

@@ -25,6 +25,8 @@ class ComposeIsolationTest(unittest.TestCase):
                 fixture = Path(directory) / (environment + ".env")
                 fixture.write_text(template)
                 child_env = dict(os.environ, POSTGRES_DB_SUFFIX=environment, SPRING_PROFILES_ACTIVE="dev", IMAGE_TAG="v1.2.3")
+                child_env.update(M3_SUPERVISOR_USER_ID="912", M3_ESCALATION_DISPATCH_TIMEOUT="10m",
+                                 M3_ESCALATION_REPAIR_TIMEOUT="2h")
                 command = [
                     "docker", "compose", "--env-file", str(fixture), "-p", "csp-" + environment,
                     "-f", str(ROOT / "infra/compose/docker-compose.base.yml"),
@@ -64,6 +66,22 @@ class ComposeIsolationTest(unittest.TestCase):
             with self.subTest(environment=environment):
                 self.assertEqual("http://d-identity:8080/api/d/identity/v1",
                                  config["services"]["m3-ticket"]["environment"].get("D_IDENTITY_BASE_URL"))
+
+    def test_req_m3_004_all_environments_pass_explicit_escalation_configuration(self):
+        for environment, config in self.configs.items():
+            values = config["services"]["m3-ticket"]["environment"]
+            with self.subTest(environment=environment):
+                self.assertEqual("912", values.get("M3_SUPERVISOR_USER_ID"))
+                self.assertEqual("10m", values.get("M3_ESCALATION_DISPATCH_TIMEOUT"))
+                self.assertEqual("2h", values.get("M3_ESCALATION_REPAIR_TIMEOUT"))
+
+    def test_req_d_002_notify_has_reachable_identity_and_jwks_configuration(self):
+        for environment, config in self.configs.items():
+            values = config["services"]["d-notify"]["environment"]
+            with self.subTest(environment=environment):
+                self.assertEqual("http://d-identity:8080/api/d/identity/v1", values.get("D_IDENTITY_BASE_URL"))
+                self.assertEqual("http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json",
+                                 values.get("D_IDENTITY_JWKS_URI"))
 
     def test_req_p_032_env_init_generates_matching_profiles(self):
         with tempfile.TemporaryDirectory() as directory:
