@@ -1189,12 +1189,18 @@ components:
           uniqueItems: true
           items: { type: integer, format: int64, minimum: 1 }
     RepairerCoverage:
-      allOf:
-        - { $ref: '#/components/schemas/CoverageRequest' }
-        - type: object
-          required: [userId]
-          properties:
-            userId: { type: integer, format: int64, minimum: 1 }
+      type: object
+      additionalProperties: false
+      required: [userId, enabled, categories, roomIds]
+      properties:
+        userId: { type: integer, format: int64, minimum: 1 }
+        enabled: { type: boolean }
+        categories:
+          type: array
+          items: { $ref: '#/components/schemas/FaultCategory' }
+        roomIds:
+          type: array
+          items: { type: integer, format: int64, minimum: 1 }
     RecoveryRequest:
       type: object
       additionalProperties: false
