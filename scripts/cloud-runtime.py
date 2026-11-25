@@ -83,6 +83,10 @@ def execute(operation, environment):
             # Always derive runtime source from this checked out commit.
             child.update(source_metadata(child))
             model = render(environment, child, files, env_file)
+            for key in filter(None, child.get("CLOUD_OFFLINE_KEYS", "").split(",")):
+                image = json.loads(run(["docker", "image", "inspect", child[key]], child))[0]
+                if image.get("Id") != child[key] or image.get("Os") != "linux" or image.get("Architecture") != "amd64":
+                    raise Failure("OFFLINE_IMPORTED_IMAGE_MISMATCH")
             command = ["docker", "compose", "--env-file", str(env_file), "-p", "csp-test"]
             for path in files:
                 command += ["-f", str(path)]
