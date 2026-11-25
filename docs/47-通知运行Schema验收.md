@@ -75,3 +75,5 @@ make test MVN='./mvnw -pl services/d-notify -Dtest=RuntimeSchemaAcceptanceTest,E
 主线程合入兼容主体 `67d4f65` 后可增量合 `40ab4bd`、`e06caff` 和最终docs提交。正式test/ECS运行schema计划仍需运行版本与契约一致、受限测试用户/注册服务headers、本人专用测试资源及明确预期状态；没有这些条件不执行真实写入。部署、真实身份、375px及人工准出未执行。
 
 最终通知全量复测120项通过，0Failure/0Error/0Skip，日志 `/private/tmp/csp-notify-runtime-schema-full.log`；包含新运行schema验收。全量测试按既有Make运行，未编辑SMTP或消费实现。最终伪测试、跨库、提交检查通过；需求追踪有既有覆盖警告。未重跑整栈verify消除此前旧dev404，不宣称整栈通过。
+
+全量退出阶段Surefire报告fork JVM在System.exit后30秒仍未结束并强制清理；最终Maven BUILD SUCCESS，测试断言120项仍全绿。定向组合7项正常结束。该退出清理现象未定位，不能称全量进程退出完全正常；保留日志供主线程核查，不以此跳过测试。
