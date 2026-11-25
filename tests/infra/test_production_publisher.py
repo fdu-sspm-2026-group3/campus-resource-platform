@@ -110,7 +110,7 @@ class PublisherTest(unittest.TestCase):
                 actual = list(arguments)
                 actual[actual.index("-t") + 1] = local
                 result = subprocess.run(actual, env=environment, capture_output=True, text=True, timeout=60)
-                self.assertEqual(0, result.returncode)
+                self.assertEqual(0, result.returncode, result.stderr)
                 built = True
                 image = json.loads(subprocess.check_output(["docker", "image", "inspect", local], text=True))[0]
                 labels = image["Config"]["Labels"]
