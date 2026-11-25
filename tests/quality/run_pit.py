@@ -49,14 +49,23 @@ def main():
         raise ValueError("STAGE_BUDGET_30_TO_900_REQUIRED")
     service, classes, tests = STAGES[stage]
     classes, tests = [PREFIX + item for item in classes], [PREFIX + item for item in tests]
+    with (evidence / "prepare.log").open("w") as log:
+        preparation = subprocess.run([os.sys.executable, "-B", "tests/quality/prepare_pit.py",
+                                      "--service", service, "--evidence", str(evidence), "--mvn", args.mvn],
+                                     cwd=root, stdout=log, stderr=subprocess.STDOUT)
+    if preparation.returncode:
+        result = {"status": "FAILED", "reasons": ["PIT_PREPARATION_FAILED"], "stage": stage}
+        (evidence / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps(result))
+        return 1
     command = shlex.split(args.mvn) + [
-        "-B", "-ntp", "-pl", "services/" + service, "test-compile",
+        "-B", "-ntp", "-f", str(evidence / "pom.xml"), "test-compile",
         "org.pitest:pitest-maven:1.15.3:mutationCoverage",
         "-DtargetClasses=" + ",".join(classes), "-DtargetTests=" + ",".join(tests),
         "-DmutationThreshold=80", "-Dthreads=1", "-DoutputFormats=XML,HTML",
         "-DreportsDirectory=" + str(evidence / "report"), "-DtimestampedReports=false",
         "-DjvmArgs=-Djava.io.tmpdir=/private/tmp,-Dapi.version=1.44",
-        "-Djunit.jupiter.tempdir.basedir=/private/tmp", "-DtimeoutConstant=10000",
+        "-Djunit.jupiter.tempdir.basedir=/private/tmp", "-DtimeoutConstant=60000", "-DmutationUnitSize=1",
     ]
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     dirty = subprocess.check_output(["git", "diff", "--name-only", "HEAD"], cwd=root, text=True).splitlines()
