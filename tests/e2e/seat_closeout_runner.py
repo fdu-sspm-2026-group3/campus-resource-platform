@@ -269,12 +269,17 @@ class Runner:
                 return None
             require(page["total"] <= 100, "AUDIT_PAGE_TOO_LARGE")
             return audit_proof(page["items"], reservation, resource, action)
-        self.state["evidence"]["audit"] = self.wait(audit)
+        event = self.wait(audit)
+        require(audit() == event, "AUDIT_EVENT_CHANGED")
+        self.state["evidence"]["audit"] = event
         self.next_phase("complete")
 
     def restore(self):
         self.authenticate()
         for name in ("cancelReservation", "liveReservation"):
+            if name not in self.state and "create:" + name in self.state["operations"]:
+                # Same key retrieves the original result, including acceptance before a lost response.
+                self.create(name)
             if name not in self.state:
                 continue
             rid = self.state[name]["reservationId"]

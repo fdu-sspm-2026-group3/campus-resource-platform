@@ -152,7 +152,7 @@ def audit_proof(rows, reservation, resource_type, action):
     require(event["eventId"] and event["actorType"] == "SYSTEM" and event.get("actorId") is None
             and event.get("before", {}).get("status") == "RESERVED"
             and event.get("after", {}).get("status") == "VIOLATED", "VIOLATION_AUDIT_INVALID")
-    uuid.UUID(event["requestId"]) if _uuid(event["requestId"]) else require(False, "AUDIT_TRACE_INVALID")
+    require(_uuid(event["requestId"]), "AUDIT_TRACE_INVALID")
     instant(event["occurredAt"])
     allowed = {"status", "reason", "roomId", "seatId", "reservationId"}
     require(all(set(event.get(key, {})) <= allowed for key in ("before", "after")), "AUDIT_PERSONAL_DATA")
