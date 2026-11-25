@@ -47,6 +47,7 @@ class ReservationCompletionHttpTest {
     @Autowired CheckinHttpTest.MovingClock clock;
     @Autowired ApplicationContext context;
     @Autowired RoomBlockAuditDispatcher dispatcher;
+    @Autowired org.springframework.transaction.PlatformTransactionManager manager;
     static final HttpClient CLIENT=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
     @AfterAll static void stop(@Autowired RoomBlockAuditDispatcher dispatcher) {dispatcher.stop(); HTTP.close();}
     @BeforeEach void resetState() {clear(jdbc); HTTP.resetAudit(); clock.time.set(NOW.minusSeconds(3600));}
@@ -250,5 +251,90 @@ class ReservationCompletionHttpTest {
             assertThat(delivery.trace()).isEqualTo(original.path("requestId").asText());
             assertThat(delivery.bearer()).isEqualTo("Bearer "+HTTP.serviceToken);
         });
+    }
+    @Test void req_m1_011_actualSchedulerRecoversAfterAtomicFailureAndStops() throws Exception {
+        long id=checkedBooking("scheduler",101,NOW); clock.time.set(NOW.plusSeconds(3600));
+        var worker=context.getBean(com.fudan.csp.m1seat.application.ReservationCompletionWorker.class);
+        var scheduler=new com.fudan.csp.m1seat.config.ReservationCompletionScheduling(worker,true,20);
+        assertThat(context.getBean(com.fudan.csp.m1seat.config.ReservationCompletionScheduling.class).isRunning()).isFalse();
+        jdbc.execute("ALTER TABLE room_block_audit_outbox ADD CONSTRAINT completion_scheduler_fail "
+                +"CHECK (payload->>'action'<>'SEAT_RESERVATION_COMPLETED')");
+        try {
+            scheduler.start();
+            Thread.sleep(150);
+            assertThat(state(id)).isEqualTo("CHECKED_IN");
+            assertThat(count("seat_state_change_log")).isEqualTo(2);
+            jdbc.execute("ALTER TABLE room_block_audit_outbox DROP CONSTRAINT completion_scheduler_fail");
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+            while(!state(id).equals("COMPLETED") && System.nanoTime()<deadline) Thread.sleep(20);
+            assertThat(state(id)).isEqualTo("COMPLETED"); event(id);
+        } finally {
+            scheduler.stop();
+            jdbc.execute("ALTER TABLE room_block_audit_outbox DROP CONSTRAINT IF EXISTS completion_scheduler_fail");
+        }
+        assertThat(scheduler.isRunning()).isFalse();
+        var disabled=new com.fudan.csp.m1seat.config.ReservationCompletionScheduling(worker,false,20);
+        disabled.start(); assertThat(disabled.isRunning()).isFalse(); disabled.stop();
+        assertThatThrownBy(()->new com.fudan.csp.m1seat.config.ReservationCompletionScheduling(worker,true,0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test void req_m1_009_cancelAndCompletionRaceHaveExactlyOneTerminalEvent() throws Exception {
+        long id=checkedBooking("cancel-race",101,NOW); clock.time.set(NOW.plusSeconds(3600));
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var go=new CountDownLatch(1);
+            var done=pool.submit(()->{go.await(); complete(); return null;});
+            var cancelled=pool.submit(()->{
+                go.await();
+                return call("/reservations/"+id+":cancel","POST",null,"race-cancel",HTTP.token("900",200000));
+            });
+            go.countDown(); done.get(15,TimeUnit.SECONDS); var response=cancelled.get(15,TimeUnit.SECONDS);
+            assertThat(response.status()).isIn(200,409);
+            String expected=response.status()==200?"CANCELLED":"COMPLETED";
+            assertThat(state(id)).isEqualTo(expected); complete();
+            assertThat(count("seat_state_change_log")).isEqualTo(3);
+            assertThat(count("room_block_audit_outbox")).isEqualTo(3);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_audit_outbox "
+                    +"WHERE payload->>'action' IN ('SEAT_RESERVATION_CANCELLED','SEAT_RESERVATION_COMPLETED')",Integer.class)).isOne();
+            assertThat(state(id)).isEqualTo(expected);
+        } finally {pool.shutdownNow();}
+    }
+    @Test void req_d_004_uncommittedCompletionCannotReachSocketAndRollbackRestoresCheckin() throws Exception {
+        long id=checkedBooking("commit-boundary",101,NOW); dispatcher.dispatch(); HTTP.deliveries.clear();
+        clock.time.set(NOW.plusSeconds(3600));
+        var transaction=new org.springframework.transaction.support.TransactionTemplate(manager);
+        var pool=Executors.newSingleThreadExecutor();
+        try {
+            transaction.executeWithoutResult(status->{
+                try {
+                    complete(); assertThat(state(id)).isEqualTo("COMPLETED"); event(id);
+                    pool.submit(dispatcher::dispatch).get(5,TimeUnit.SECONDS);
+                } catch(Exception e) {throw new IllegalStateException(e);}
+                assertThat(HTTP.deliveries).isEmpty(); status.setRollbackOnly();
+            });
+            assertThat(state(id)).isEqualTo("CHECKED_IN");
+            assertThat(count("seat_state_change_log")).isEqualTo(2);
+            assertThat(count("room_block_audit_outbox")).isEqualTo(2);
+            complete(); dispatcher.dispatch();
+            assertThat(HTTP.deliveries).hasSize(1);
+            assertThat(HTTP.accepted).hasSize(3); assertThat(state(id)).isEqualTo("COMPLETED");
+        } finally {pool.shutdownNow();}
+    }
+    @Test void req_m1_011_overdueBacklogIsBoundedAndOriginalCompletedTimeIsStable() throws Exception {
+        for(int i=0;i<101;i++) jdbc.update("INSERT INTO seat_reservation "
+                +"(seat_id,room_id,user_id,time_from,time_to,status,checked_in_at) VALUES (?,7,900,?,?,'CHECKED_IN',?)",
+                1000+i,Timestamp.from(NOW),Timestamp.from(NOW.plusSeconds(3600)),Timestamp.from(NOW));
+        clock.time.set(NOW.plusSeconds(7200)); complete();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_reservation WHERE status='COMPLETED'",Integer.class)).isEqualTo(100);
+        assertThat(count("seat_state_change_log")).isEqualTo(100);
+        assertThat(count("room_block_audit_outbox")).isEqualTo(100);
+        clock.time.set(NOW.plusSeconds(7260)); complete(); complete();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_reservation WHERE status='COMPLETED'",Integer.class)).isEqualTo(101);
+        assertThat(count("seat_state_change_log")).isEqualTo(101);
+        assertThat(count("room_block_audit_outbox")).isEqualTo(101);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_audit_outbox WHERE payload->>'occurredAt'=?",
+                Integer.class,NOW.plusSeconds(7200).toString())).isEqualTo(100);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_audit_outbox WHERE payload->>'occurredAt'=?",
+                Integer.class,NOW.plusSeconds(7260).toString())).isOne();
     }
 }
