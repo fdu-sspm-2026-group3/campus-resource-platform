@@ -59,8 +59,8 @@ info:
     | `COMPLETED → ACCEPTED` | 调 M1 `POST /api/m1/v1/room-blocks:release` | `M3_MAINTENANCE:{ticketId}:release` |
     | `REPORTED/DISPATCHED → CANCELLED` | 若此前已下架则 release；未下架则不调用 | 同上 |
 
-    **下架失败语义**：本地状态已变更但下游写回失败时，返回 `202 DOWNSTREAM_SYNC_PENDING`
-    （不是 5xx），并把写回任务写入本地 outbox 补偿队列（指数退避重试）。
+    **下架待确认语义**：状态与原始写回请求在同一事务提交，提交后才调用 M1。
+    尚未确认写回时返回 `202 DOWNSTREAM_SYNC_PENDING`，由 outbox 继续重试。
     管理端可通过待补偿列表查看。**不得静默丢弃，也不得回滚已成功的本地状态变更**
     —— docs/02 §9.3 规定"先提交本地事务，再调用外部服务"。
 
@@ -376,9 +376,8 @@ paths:
         `POST /api/m1/v1/room-blocks:block`，`source=M3_MAINTENANCE`、
         `sourceRef=<ticketId>`、`timeFrom=null` + `timeTo=null`（无限期）。
 
-        执行顺序（docs/02 §9.3）：**先提交本地事务（状态 → IN_REPAIR），再调用 M1**。
-        M1 调用失败时返回 `202 DOWNSTREAM_SYNC_PENDING` 并写入 outbox，
-        绝不出现"工单已维修中但座位仍可预约"的最终状态（REQ-M3-003）。
+        执行顺序（docs/02 §9.3）：同一事务提交 `IN_REPAIR` 和原始下架请求，
+        再调用 M1。未确认下架时返回 `202 DOWNSTREAM_SYNC_PENDING`（REQ-M3-003）。
       x-required-permission: TICKET_REPAIR
       x-required-relation: assignee
       parameters:
@@ -472,6 +471,9 @@ paths:
         （如 M2 审批占用）被阻断，响应中的 `stillBlockedSeats` 会列出，
         **不得覆盖已有预约**。
 
+        下架尚未确认时，验收也须在同一事务记录释放请求，待本工单下架确认后才发送。
+        下架进入 `DEAD` 时需人工介入，释放不得抢跑。
+
         成功后发送 `TICKET_ACCEPTED` 通知。
       x-required-permission: TICKET_REPORT
       x-required-relation: reporter
@@ -558,9 +560,8 @@ paths:
         仅 `REPORTED` / `DISPATCHED` 可取消（`CANCELLED` 为终态）。
         其他状态返回 `409 ILLEGAL_STATE_TRANSITION`。
 
-        若此前已下架座位，取消时必须触发 `release`（REQ-X-002）；
-        未下架则不调用 M1。判据是"本地是否存在生效中的 block 记录"
-        （`TicketDetail.roomBlockActive`），不靠状态推断。
+        若存在已生效的阻断（`TicketDetail.roomBlockActive`）或尚未确认的下架请求，
+        取消时必须记录 `release`（REQ-X-002）；否则不调用 M1。释放与验收采用同一顺序。
       x-required-permission: TICKET_REPORT
       x-required-relation: reporter
       parameters:
@@ -931,8 +932,8 @@ components:
                   ticketId: 5521
     DownstreamSyncPending:
       description: |
-        本地状态已成功变更，但对 M1 的写回调用失败，任务已进入 outbox 补偿队列
-        （REQ-X-007）。调用方**不应**重试本接口，而应查询工单状态或等待补偿完成。
+        本地状态与写回任务已提交，M1 写回尚未确认（REQ-X-007）。
+        调用方**不应**重试本接口，而应查询工单状态或等待补偿完成。
 
         管理端可通过"待补偿"列表查看 PENDING / DEAD 条目。
       content:
