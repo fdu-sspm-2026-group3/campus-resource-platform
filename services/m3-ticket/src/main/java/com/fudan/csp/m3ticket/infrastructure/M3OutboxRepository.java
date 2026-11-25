@@ -126,12 +126,6 @@ public class M3OutboxRepository {
         return rows;
     }
 
-    public void markSent(long outboxId, Instant now) {
-        named.update("UPDATE m3_outbox SET status = 'SENT', sent_at = :now, updated_at = :now,"
-                        + " last_error = NULL WHERE id = :id",
-                new MapSqlParameterSource("id", outboxId).addValue("now", at(now)));
-    }
-
     /** attempts is the fencing generation; an expired worker cannot change a newer claim. */
     public boolean markSent(OutboxRow row, Instant now) {
         return named.update("UPDATE m3_outbox SET status = 'SENT', sent_at = :now, updated_at = :now,"
@@ -147,15 +141,6 @@ public class M3OutboxRepository {
                 new MapSqlParameterSource("id", outboxId)
                         .addValue("attempts", attempts)
                         .addValue("next", at(now.plus(backoff)))
-                        .addValue("error", error)
-                        .addValue("now", at(now)));
-    }
-
-    /** 超过最大重试次数：置 DEAD，必须人工介入并登记到 docs/05（docs/02 §9.3）。 */
-    public void markDead(long outboxId, String error, Instant now) {
-        named.update("UPDATE m3_outbox SET status = 'DEAD', last_error = :error, updated_at = :now"
-                        + " WHERE id = :id",
-                new MapSqlParameterSource("id", outboxId)
                         .addValue("error", error)
                         .addValue("now", at(now)));
     }
