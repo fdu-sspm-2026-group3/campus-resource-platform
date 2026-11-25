@@ -81,6 +81,37 @@ def values_checked(values):
         raise Failure("INVALID_CLOUD_ENV_FILE")
 
 
+def offline_values(environment, registries):
+    raw = os.getenv("CLOUD_OFFLINE_ENV_FILE")
+    if not raw:
+        return {}
+    if environment != "test" or os.getenv("CLOUD_OFFLINE_TEST") != "yes":
+        raise Failure("OFFLINE_TEST_ONLY")
+    path = secret_file(raw)
+    if "test" not in path.parts:
+        raise Failure("OFFLINE_TEST_ONLY")
+    values = env_values(path)
+    allowed = {"POSTGRES_IMAGE", "MAVEN_IMAGE", "JRE_IMAGE", "NODE_IMAGE", "NGINX_IMAGE"}
+    if not values or set(values) - allowed:
+        raise Failure("INVALID_OFFLINE_IMAGE_FILE")
+    for key, value in values.items():
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", value):
+            raise Failure("INVALID_OFFLINE_IMAGE_FILE")
+        receipt = secret_file(path.with_name(path.name + "." + key + ".proof.json"))
+        try:
+            proof = json.loads(receipt.read_text())
+        except ValueError:
+            raise Failure("INVALID_OFFLINE_IMPORT_RECEIPT") from None
+        if (proof.get("loadedImageId") != value or proof.get("platform") != "linux/amd64"
+                or not re.fullmatch(r"sha256:[a-f0-9]{64}", proof.get("imageId", ""))
+                or not re.fullmatch(r"[a-f0-9]{64}", proof.get("archiveSha256", ""))):
+            raise Failure("OFFLINE_IMPORT_RECEIPT_MISMATCH")
+        reference = image_checked(proof.get("reference"), registries)
+        if not re.fullmatch(r".+@sha256:[a-f0-9]{64}", reference):
+            raise Failure("OFFLINE_MANIFEST_DIGEST_REQUIRED")
+    return values
+
+
 def key_directories(environment):
     directories = []
     for variable, filename in (("IDENTITY_KEY_DIRECTORY", "signing.jwk"),
@@ -128,9 +159,12 @@ def configuration(environment):
     registries = set(values.get("CLOUD_TRUSTED_REGISTRIES", "").split(","))
     if not registries or "" in registries:
         raise Failure("CLOUD_TRUSTED_REGISTRIES_REQUIRED")
+    offline = offline_values(environment, registries)
     for key in ("POSTGRES_IMAGE", *(() if environment == "prod" else
                                    ("MAVEN_IMAGE", "JRE_IMAGE", "NODE_IMAGE", "NGINX_IMAGE"))):
-        image_checked(values.get(key), registries)
+        if key not in offline:
+            image_checked(values.get(key), registries)
+    values.update(offline)
     bind = web_binding(values.get("CLOUD_WEB_BIND"))
     directories = key_directories(environment)
     # Export reviewed literal values; compose shell environment wins over dotenv interpolation.
@@ -142,6 +176,9 @@ def configuration(environment):
     child.update(POSTGRES_DB_SUFFIX=environment, SPRING_PROFILES_ACTIVE=environment,
                  CLOUD_WEB_BIND=bind, COMPOSE_PARALLEL_LIMIT="1",
                  IDENTITY_KEY_DIRECTORY=str(directories[0]), IDENTITY_RECEIPT_KEY_DIRECTORY=str(directories[1]))
+    if offline:
+        child["CLOUD_OFFLINE_TEST"] = "yes"
+        child["CLOUD_OFFLINE_KEYS"] = ",".join(sorted(offline))
     for key in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "LD_PRELOAD", "BASH_ENV", "PYTHONPATH",
                 "COMPOSE_FILE", "DOCKER_CONFIG", "RELEASE_COMPOSE_FILES", "RELEASE_ENV_FILE"):
         if key in values:
