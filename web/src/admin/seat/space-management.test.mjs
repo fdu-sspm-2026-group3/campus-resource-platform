@@ -141,3 +141,37 @@ test('req_d_008_seat_update_reads_and_edits_real_global_number', async () => {
   assert.equal(writes[0].path, '/api/d/space/v2/seats/9')
   assert.deepEqual(writes[0].body, { seatNo: 'LIB-A01', powerSocketType: 'NONE', active: false })
 })
+test('req_d_007_empty_numeric_inputs_become_null_for_school_and_unknown_floor', async () => {
+  const state = await model(), writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') { writes.push(JSON.parse(options.body)); return json(room) }
+    return reads(path)
+  }
+  state.newRoom()
+  Object.assign(state.form, { name: '校级', location: '测试楼', departmentId: '', floor: '' })
+  await state.saveRoom()
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].departmentId, null)
+  assert.equal(writes[0].floor, null)
+})
+test('req_d_007_double_click_and_edit_cannot_submit_second_pending_body', async () => {
+  const state = await model()
+  let release, writes = 0
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') {
+      writes++
+      return new Promise(resolve => { release = () => resolve(json(room)) })
+    }
+    return reads(path)
+  }
+  state.newRoom()
+  Object.assign(state.form, { name: '教室', location: '测试楼' })
+  const first = state.saveRoom()
+  const second = state.saveRoom()
+  state.form.name = '修改中'
+  const third = state.saveRoom()
+  assert.equal(writes, 1)
+  release()
+  await Promise.all([first, second, third])
+  assert.equal(writes, 1)
+})
