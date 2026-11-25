@@ -38,6 +38,7 @@ public class ExternalDelivery {
             var row = messages.findForUpdateByMessageId(id).orElseThrow();
             var now = clock.instant();
             if (row.getStatus() == MessageStatus.SENT || row.getStatus() == MessageStatus.CANCELLED
+                    || row.getStatus() == MessageStatus.FAILED && row.getNextRetryAt() == null
                     || row.getDeliveryClaimUntil() != null && row.getDeliveryClaimUntil().isAfter(now)
                     || row.getStatus() == MessageStatus.SCHEDULED && row.getScheduledAt().isAfter(now)
                     || row.getStatus() == MessageStatus.FAILED && row.getNextRetryAt() != null
