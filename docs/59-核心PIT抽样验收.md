@@ -36,3 +36,67 @@ feature/REQ-P-026-core-mutation。只新增tests/quality工具与本docs59，
 
 原始报告保存仓库外私有目录，记录baseline/candidate/tool SHA与实际命令。
 执行统一经Make；新工具仅用标准库，不新增生产依赖。
+
+## 已完成阶段与可合工具
+
+工具可合候选a8ffac6，业务固定基线e53a946；tests/quality与本docs新增。
+真实报告（不是测试断言常量或人工推测）：
+
+|阶段|变异数|KILLED|SURVIVED|NO_COVERAGE/超时/错误|存活率|结论|
+|---|---:|---:|---:|---|---:|---|
+|M3状态机|11|10|1|0/0/0|9.09%|此抽样达标，保留1存活|
+|公共授权|13|13|0|0/0/0|0%|此两类抽样达标|
+
+M3首轮用原PIT/JUnit5方法粒度，62秒含首次已声明依赖下载；
+报告/private/tmp/csp-core-pit-m3-first/report/index.html与mutations.xml。
+公共授权82秒，AuditAccess 8/8、RbacAuthorizationService 5/5杀死；
+报告/private/tmp/csp-core-pit-identity-isolated-v6/report/index.html与mutations.xml。
+各目录summary.json、run.json、pit.log保存实际命令、候选与原始输出。
+公共授权实际运行候选a8ffac6；没有扩大SQL RBAC仓储或所有授权边界覆盖声明。
+
+M3唯一存活：TicketStateMachine第36行lambda$static$0返回集合被替换为空集。
+原XML记录SURVIVED，尚未判定为等价或真实测试缺口，不扣除分母，不报100%。
+需要owner进一步核验初始化变异在PIT的static加载行为与原状态流测试。
+
+## PIT生命周期问题与工具适配
+
+原identity运行/private/tmp/csp-core-pit-identity-first反复TIMED_OUT，
+thread证据显示IdentityAuditHttpTest的BeforeEach等待Hikari借连接，
+对应JUnit5插件1.2.1每方法重新启动/停止Testcontainers而Spring缓存旧context。
+停止无效运行后记录退出143、PIT_XML_REQUIRED，不报告杀死率。
+原M1的AfterAll关闭static HTTP夹具同样不适合方法逐次启动。
+
+工具在仓库外生成POM overlay与小型PIT execution plugin，
+仍用现有JUnit5 1.2.1检查环境、真实JUnit5执行原测试类全部方法/参数用例，
+每变异独立JVM（mutationUnitSize=1）以保留static容器/HTTP生命周期。
+Spring TestExecutionListener每类前后关闭旧context，不替换业务依赖。
+适配探针真实验证close/reload/close、原两测试全部执行、AfterAll一次，
+以及故意失败断言真实传给PIT；日志/private/tmp/csp-core-pit-lifecycle-green.log。
+实际minion thread确认执行PitClassTestUnit，避免只发现plugin就宣称生效。
+
+工具加载前几次失败保留identity-isolated、v2/v3/v4/v5目录：合法相对父POM、
+PIT要求manifest title/vendor、priority升序、显式SUT工具jar接线问题；
+这些均无可信报告，不混为业务变异结果。v6实际完整13变异通过才算有效。
+原父POM、服务源/测试全部不变；外部overlay保留mutationThreshold80、
+默认算子、1worker；每变异60秒附加执行预算只容纳真实容器启动，
+超时仍严格记失败、不算KILLED，整阶段最多900秒。
+
+## 复现Make命令
+
+```sh
+export PATH=/opt/homebrew/bin:$PATH
+export TMPDIR=/private/tmp
+export DOCKER_HOST=unix:///Users/bytedance/.docker/run/docker.sock
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+make -f Makefile -f tests/quality/core-pit.mk \
+  test-core-pit-tools test-core-pit-context test-core-pit-classunit \
+  PYTHON=/private/tmp/csp-workflow-tools/bin/python
+make -f Makefile -f tests/quality/core-pit.mk core-pit \
+  PYTHON=/private/tmp/csp-workflow-tools/bin/python PIT_STAGE=identity \
+  PIT_EVIDENCE=/private/tmp/csp-core-pit-identity-new-run
+```
+
+PIT_STAGE固定选m3/identity/m1/m2/notify，每组一个新证据目录，拒绝覆盖旧报告。
+主可直接第二个-f，无需修改共享Make。PIT core使用真实数据库但不部署，
+不执行SMTP外部发信；测试SMTP夹具若被原通知测试使用仅本地测试收件。
+尚需M1/M2/通知实际报告及存活交接，不把当前工具绿宣称整轮核心全达标。
