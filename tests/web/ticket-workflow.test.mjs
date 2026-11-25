@@ -53,6 +53,13 @@ test('req_m3_009_forbidden_message_does_not_claim_registered_permissions_are_mis
   const { ApiError } = await server.ssrLoadModule('/src/shared/api/http.ts')
   assert.equal(describe(new ApiError(403, { code: 'NOT_ASSIGNEE', message: '不是本单维修人员' })), '不是本单维修人员')
 })
+test('req_m3_009_dispatcher_without_management_permission_never_sees_outbox_controls', async () => {
+  const Admin = (await server.ssrLoadModule('/src/admin/ticket/Index.vue')).default
+  session.profile.value = profile(['TICKET_READ', 'TICKET_DISPATCH'])
+  assert.ok(!(await renderToString(createSSRApp(Admin))).includes('待补偿的外发'))
+  session.profile.value = profile(['TICKET_READ', 'TICKET_MANAGE'])
+  assert.ok((await renderToString(createSSRApp(Admin))).includes('待补偿的外发'))
+})
 test('req_m3_005_relation_and_current_permission_both_required_for_repair', async () => {
   const model = await state()
   globalThis.fetch = reads
