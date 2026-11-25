@@ -62,6 +62,24 @@ class ResponseSchemaEvidenceTest extends CompleteWorkflowFixture {
                 Map.of("approverId", 21, "reason", "schema fixture transfer"), 200);
         capture("v2", "/room-bookings/" + transfer + ":takeover", t + ":takeover", HttpMethod.POST, 99,
                 Map.of("approverId", 20, "reason", "schema fixture takeover"), 200);
+        capture("v2", "/room-bookings/" + transfer + ":reject", t + ":reject", HttpMethod.POST, 20,
+                Map.of("reason", "schema fixture rejection"), 200);
+        capture("v1", "/approval-flows/7", "/approval-flows/{roomId}", HttpMethod.PUT, 99, Map.of("approverId", 20), 200);
+        capture("v2", "/approval-flows/7", "/approval-flows/{roomId}", HttpMethod.PUT, 99, Map.of("approverId", 20), 200);
+        long conflict = capture("v2", "/room-bookings", "/room-bookings", HttpMethod.POST, 10, body, 201).path("bookingId").asLong();
+        capture("v2", "/room-bookings/" + conflict + ":approve", t + ":approve", HttpMethod.POST, 20, Map.of(), 200);
+        claimStatus = 409;
+        capture("v2", "/room-bookings/" + conflict + ":approve", t + ":approve", HttpMethod.POST, 21, Map.of(), 409);
+        capture("v2", "/room-bookings/" + conflict + "/timeline", t + "/timeline", HttpMethod.GET, 10, null, 200);
+        claimStatus = 503;
+        long dead = capture("v2", "/room-bookings", "/room-bookings", HttpMethod.POST, 10, body, 201).path("bookingId").asLong();
+        capture("v2", "/room-bookings/" + dead + ":approve", t + ":approve", HttpMethod.POST, 20, Map.of(), 200);
+        capture("v2", "/room-bookings/" + dead + ":approve", t + ":approve", HttpMethod.POST, 21, Map.of(), 202);
+        long task = jdbc.queryForObject("SELECT id FROM m2_writeback_outbox WHERE booking_id=?", Long.class, dead);
+        jdbc.update("UPDATE m2_writeback_outbox SET status='DEAD' WHERE id=?", task);
+        capture("v2", "/compensations", "/compensations", HttpMethod.GET, 99, null, 200);
+        capture("v2", "/compensations/" + task + ":retry", "/compensations/{id}:retry", HttpMethod.POST, 99,
+                Map.of("kind", "RESOURCE"), 200);
         String evidence = System.getenv("M2_RESPONSE_SCHEMA_EVIDENCE");
         if (evidence != null) {
             Path file = Path.of(evidence);
@@ -69,6 +87,6 @@ class ResponseSchemaEvidenceTest extends CompleteWorkflowFixture {
             Files.writeString(file, JSON.writeValueAsString(Map.of("source", "actual-spring-http-testcontainers-pg", "cases", cases)));
             Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
         }
-        assertThat(cases).hasSize(25);
+        assertThat(cases).hasSize(37);
     }
 }
