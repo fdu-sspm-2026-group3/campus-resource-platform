@@ -23,37 +23,53 @@ public class BookingWorkflowService {
     private final SubmissionChecksClient checks;
     private final ObjectMapper json;
     private final Clock clock;
+    private final WorkflowNodes nodes;
+    private final String serviceToken;
 
     public BookingWorkflowService(BookingApprovalWriter writer, BookingWritebackDispatcher dispatcher,
             BookingWorkflowRepository queries, IdentityAuthorizationClient identity,
-            SubmissionChecksClient checks, ObjectMapper json, ObjectProvider<Clock> clocks) {
+            SubmissionChecksClient checks, ObjectMapper json, ObjectProvider<Clock> clocks, WorkflowNodes nodes,
+            @org.springframework.beans.factory.annotation.Value("${csp.room.service-token:}") String serviceToken) {
         this.writer = writer; this.dispatcher = dispatcher; this.queries = queries; this.identity = identity;
         this.json = json; this.clock = clocks.getIfAvailable(Clock::systemUTC);
         this.checks = checks;
+        this.nodes = nodes; this.serviceToken = serviceToken;
     }
 
     public OperationReceipt operate(long id, Jwt jwt, String action, String key, JsonNode body, String trace) {
-        if (id < 1 || key == null || key.isBlank() || !Set.of("approve", "reject", "cancel").contains(action)) {
+        if (id < 1 || key == null || key.isBlank() || !Set.of("approve", "reject", "cancel", "transfer", "takeover").contains(action)) {
             throw BookingFailure.invalid();
         }
-        String permission = "cancel".equals(action) ? "ROOM_BOOKING_SUBMIT" : "ROOM_BOOKING_APPROVE";
+        String permission = "takeover".equals(action) ? "IDENTITY_MANAGE"
+                : "cancel".equals(action) ? "ROOM_BOOKING_SUBMIT" : "ROOM_BOOKING_APPROVE";
         if (!authorized(jwt, permission, trace)) {
             throw new BookingFailure(403, "FORBIDDEN_MISSING_PERMISSION", "没有处理申请的权限");
         }
-        String opinion = opinion(action, body);
+        Long target = null;
+        String opinion;
+        if ("transfer".equals(action) || "takeover".equals(action)) {
+            if (body == null || !body.isObject() || body.size() != 2 || !body.has("reason")
+                    || !body.path("approverId").isIntegralNumber() || !body.path("approverId").canConvertToLong()
+                    || body.path("approverId").asLong() < 1) throw BookingFailure.invalid();
+            target = body.path("approverId").asLong();
+            opinion = opinion("reject", json.createObjectNode().set("reason", body.path("reason")));
+        } else opinion = opinion(action, body);
         var normalized = json.createObjectNode();
         if (opinion != null) normalized.put("opinion", opinion);
+        if (target != null) normalized.put("approverId", target);
         String hash;
         try {
             hash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                     .digest(normalized.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
         long actor = Long.parseLong(jwt.getSubject());
+        nodes.expire(id);
+        if (target != null) ApprovalRulesService.require(identity.authorizeSubject(serviceToken, target, "ROOM_BOOKING_APPROVE", trace));
         if ("approve".equals(action)) {
             var check = writer.approvalCheck(id, actor, key, hash);
             if (check != null) checks.availability(check.roomId(), check.from(), check.to(), trace);
         }
-        var applied = writer.apply(id, actor, action, key, hash, opinion, trace);
+        var applied = writer.apply(id, actor, action, key, hash, opinion, target, trace);
         if (applied.receipt().finalized()) return applied.receipt();
         // Only the creator attempts the first HTTP. A retry arriving during it preserves the accepted result.
         boolean sent = applied.created() && applied.outboxId() != null && dispatcher.initial(applied.outboxId());
