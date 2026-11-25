@@ -15,6 +15,7 @@ from identity_secret_files import Failure, locked, read_json, write_json
 CAMPUS = dt.timezone(dt.timedelta(hours=8))
 PREFIXES = {"identity": "/api/d/identity/v1", "space": "/api/d/space/v1",
             "notify": "/api/d/notify/v1", "m1": "/api/m1/v1"}
+SPACE_CONSUMER_PREFIX = "/api/d/space/v2/consumer"
 
 
 def require(ok, code):
@@ -78,7 +79,9 @@ class Http:
                 loopback = parsed.hostname == "localhost"
             require(service in PREFIXES and parsed.scheme in ("http", "https") and parsed.hostname
                     and not (parsed.username or parsed.password or parsed.query or parsed.fragment)
-                    and parsed.path.rstrip("/") == PREFIXES[service]
+                    and parsed.path.rstrip("/") in (
+                        (PREFIXES["space"], SPACE_CONSUMER_PREFIX) if service == "space"
+                        else (PREFIXES[service],))
                     and (parsed.scheme == "https" or loopback), "UNSAFE_ENDPOINT")
             self.urls[service] = parsed
 

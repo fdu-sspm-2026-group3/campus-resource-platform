@@ -229,7 +229,15 @@ class ReqM1005HttpTools(unittest.TestCase):
         self.assertEqual(changes[0][2]["Idempotency-Key"], self.state["operations"]["check:initial"]["key"])
 
     def test_req_m1_005_cli_pending_and_private_state_never_prints_credentials(self):
+        self.fixture.now = dt.datetime.now(self.fixture.now.tzinfo)
+        start = self.fixture.now.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=2)
+        self.settings["timeFrom"] = start.isoformat()
+        self.settings.pop("rolloverTimeFrom")
+        write_json(self.settings_file, self.settings)
+        self.state = self.flow.new_state(self.settings, self.fixture.now)
+        self.save()
         self.runner().prepare()
+        calls_before_pending = len(self.fixture.calls)
         with patch.dict(os.environ, {"CHECKIN_HTTP_SETTINGS_FILE": self.settings_file,
                                     "CHECKIN_HTTP_STATE_FILE": self.state_file}):
             output = io.StringIO()
@@ -237,6 +245,7 @@ class ReqM1005HttpTools(unittest.TestCase):
                 result = self.flow.main(["rollover"])
             self.assertEqual(result, 75)
             self.assertEqual(json.loads(output.getvalue())["status"], "PENDING")
+            self.assertEqual(len(self.fixture.calls), calls_before_pending)
             for secret in (self.fixture.old, "private-password", self.state["oldCode"]["code"]):
                 self.assertNotIn(secret, output.getvalue())
         self.assertEqual(Path(self.state_file).stat().st_mode & 0o777, 0o600)
