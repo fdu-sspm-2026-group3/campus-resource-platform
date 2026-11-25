@@ -14,7 +14,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class ReservationAuditRepository {
     public enum Kind {
         CREATED("created","RESERVED"), CANCELLED("cancelled","CANCELLED"),
-        CHECKED_IN("checked-in","CHECKED_IN"), VIOLATED("violated","VIOLATED");
+        CHECKED_IN("checked-in","CHECKED_IN"), VIOLATED("violated","VIOLATED"),
+        COMPLETED("completed","COMPLETED");
         private final String suffix,status;
         Kind(String suffix,String status) {this.suffix=suffix; this.status=status;}
     }
@@ -24,10 +25,15 @@ public class ReservationAuditRepository {
     public void enqueue(long reservation,Kind kind,String before,Long actor,Instant now,String trace) {
         if(!TransactionSynchronizationManager.isActualTransactionActive())
             throw new IllegalStateException("预约审计必须与业务同事务提交");
-        boolean system=kind==Kind.VIOLATED;
+        boolean system=kind==Kind.VIOLATED || kind==Kind.COMPLETED;
+        boolean validBefore=switch(kind) {
+            case CREATED -> before==null;
+            case CANCELLED -> "RESERVED".equals(before) || "CHECKED_IN".equals(before);
+            case CHECKED_IN, VIOLATED -> "RESERVED".equals(before);
+            case COMPLETED -> "CHECKED_IN".equals(before);
+        };
         if(reservation<1 || now==null || system && actor!=null || !system && (actor==null || actor<1)
-                || kind==Kind.CREATED && before!=null
-                || kind!=Kind.CREATED && !("RESERVED".equals(before) || kind==Kind.CANCELLED && "CHECKED_IN".equals(before)))
+                || !validBefore)
             throw new IllegalArgumentException("预约审计状态或主体无效");
         String event="m1-seat:reservation:"+reservation+":"+kind.suffix;
         String requestId;
@@ -40,7 +46,7 @@ public class ReservationAuditRepository {
         }
         var after=new LinkedHashMap<String,Object>();
         after.put("status",kind.status); after.put("source","M1_SELF");
-        if(system) after.put("reason","CHECKIN_TIMEOUT");
+        if(kind==Kind.VIOLATED) after.put("reason","CHECKIN_TIMEOUT");
         var payload=new LinkedHashMap<String,Object>();
         payload.put("eventId",event); payload.put("service","m1-seat");
         payload.put("actorType",system?"SYSTEM":"USER"); payload.put("actorId",actor);
