@@ -1,0 +1,19 @@
+# !override replaces the original published-port list rather than appending to it.
+# All backend access is through the Web proxy or an operator SSH tunnel.
+services:
+  postgres:
+    ports: !override ["127.0.0.1:25432:5432"]
+  d-identity:
+    ports: !override ["127.0.0.1:28084:8080"]
+  d-space:
+    ports: !override ["127.0.0.1:28085:8080"]
+  d-notify:
+    ports: !override ["127.0.0.1:28086:8080"]
+  m1-seat:
+    ports: !override ["127.0.0.1:28081:8080"]
+  m2-room:
+    ports: !override ["127.0.0.1:28082:8080"]
+  m3-ticket:
+    ports: !override ["127.0.0.1:28083:8080"]
+  web:
+    ports: !override ["${CLOUD_WEB_BIND:-127.0.0.1}:28080:80"]

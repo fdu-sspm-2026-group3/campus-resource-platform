@@ -23,6 +23,8 @@
 
 x-cloud-runtime: &cloud-runtime
   mem_limit: 512m
+  cpus: 0.75
+  pids_limit: 256
   logging:
     driver: json-file
     options:
@@ -36,6 +38,7 @@ services:
     <<: *cloud-runtime
     # PG 的 shared_buffers 与迁移期临时文件都要内存，给得比业务服务多一点
     mem_limit: 640m
+    cpus: 1
     # 默认 /dev/shm 只有 64M，大排序与并行迁移会报 shared memory 不足
     shm_size: 256m
 
@@ -60,3 +63,5 @@ services:
   web:
     <<: *cloud-runtime
     mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 128
