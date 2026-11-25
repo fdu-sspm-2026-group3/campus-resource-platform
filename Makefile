@@ -18,6 +18,11 @@ COMPOSE_FILES ?= -f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/doc
 ENV_FILE     ?= $(COMPOSE_DIR)/.env.$(ENV)
 COMPOSE      := docker compose --env-file $(ENV_FILE) -p $(PROJECT) $(COMPOSE_FILES)
 
+# Re-select only Make's default files when changing ENV in a recursive deployment.
+# Explicit command-line/environment overlays remain the caller's selected configuration.
+ENV_COMPOSE_OVERRIDE = $(if $(filter file,$(origin COMPOSE_FILES)),COMPOSE_FILES="-f $(COMPOSE_DIR)/docker-compose.base.yml -f $(COMPOSE_DIR)/docker-compose.$(1).yml")
+
+
 include scripts/identity-tools.mk
 include scripts/production-tools.mk
 
@@ -256,7 +261,7 @@ run-svc: ## 在宿主机跑单个服务（快速迭代，不走容器）SVC=m1-s
 # ==============================================================================
 
 deploy-test: ## 部署到测试环境（等价于 CI 中该阶段）
-	@$(MAKE) --no-print-directory ENV=test up
+	@$(MAKE) --no-print-directory ENV=test $(call ENV_COMPOSE_OVERRIDE,test) up
 
 deploy-prod: ## 部署到生产环境（需人工审批，见 docs/06）
 	@if [ "$(APPROVED)" != "yes" ]; then \
@@ -264,9 +269,13 @@ deploy-prod: ## 部署到生产环境（需人工审批，见 docs/06）
 	  echo "  流程见 docs/03 §7.3；审批通过后使用 make deploy-prod APPROVED=yes"; \
 	  exit 1; \
 	fi
-	@$(MAKE) --no-print-directory ENV=prod up
+	@$(MAKE) --no-print-directory ENV=prod $(call ENV_COMPOSE_OVERRIDE,prod) up
 
 rollback: ## 回滚到已验证的主分支标签清单，保留数据库
+	@$(MAKE) --no-print-directory ENV=prod $(call ENV_COMPOSE_OVERRIDE,prod) _rollback-prod
+
+.PHONY: _rollback-prod
+_rollback-prod:
 	@$(PYTHON) -B scripts/production.py rollback
 
 info: ## 打印各服务当前版本与提交号（REQ-P-015）
