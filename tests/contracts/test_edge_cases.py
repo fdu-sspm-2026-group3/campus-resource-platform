@@ -13,6 +13,7 @@ from test_diff import contract, CLI, ROOT
 sys.path.insert(0, str(ROOT / "scripts/contracts"))
 from runtime import decode
 from validation import same
+from validation import validate
 
 
 class EdgeCaseTest(unittest.TestCase):
@@ -54,6 +55,11 @@ class EdgeCaseTest(unittest.TestCase):
         self.assertFalse(same({"value": True}, {"value": 1}))
         with self.assertRaises(ValueError):
             decode('{"value":1e9999}')
+
+    def test_req_x_013_large_json_integer_checked_exactly_without_float_overflow(self):
+        value = 10 ** 400
+        self.assertEqual(validate(value, {"type": "integer"}), [])
+        self.assertEqual(validate(value, {"type": "integer", "format": "int64"})[0]["rule"], "FORMAT")
 
     def test_req_x_013_diff_response_header_removal_is_breaking(self):
         old = contract()
