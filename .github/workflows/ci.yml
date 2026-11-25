@@ -71,8 +71,8 @@ jobs:
           npm run type-check
           npm run build
 
-      - name: 身份网页行为回归
-        run: make test-web-identity
+      - name: 身份申请审批与工单网页行为回归
+        run: make test-web-identity test-web-room-booking test-web-ticket
 
       - name: 构建 + 单元测试 + 集成测试
         run: mvn -B -ntp verify
@@ -154,6 +154,9 @@ jobs:
 
       - name: 环境凭据与生产工具回归
         run: make test-compose-isolation test-identity-tools test-production
+
+      - name: 网页CI门禁接线回归
+        run: make test-web-ci
 
       - name: 跨库访问扫描（R-05）
         run: bash scripts/check-cross-db.sh
