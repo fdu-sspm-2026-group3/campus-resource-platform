@@ -66,6 +66,13 @@ info:
 
     > 维修下架是**无限期**阻断，不随时段自动恢复。恢复只由 `:release` 触发。
 
+    派单/改派与该流转日志在同一事务入队 `TICKET_ASSIGNED`，收件人快照为本次指定维修人员；
+    `COMPLETED → ACCEPTED/IN_REPAIR` 同事务入队 `TICKET_ACCEPTANCE_RESULT`，
+    收件人为上报人，变量为 ticketNo/result/reason（无原因写“无”）。
+    两类新通知的 bizKey 为 `M3_NOTIFY:{ticketId}:assigned|acceptance-result:{transitionId}`，
+    transitionId 取本次持久流转日志 ID。同事件重放不重复，改派与再次验收各自保留通知。
+    旧上报人派单、升级和评价通知的模板及幂等键保持兼容；外发失败不回滚业务，进入待补偿。
+
     ## 3. 幂等（R-12 / REQ-X-006）
 
     所有写操作（`POST`）**必须**携带 `Idempotency-Key` 请求头。
@@ -1327,6 +1334,8 @@ components:
         - NOTIFY_DISPATCH_TIMEOUT
         - NOTIFY_REPAIR_TIMEOUT
         - NOTIFY_ACCEPTED
+        - NOTIFY_ASSIGNED
+        - NOTIFY_ACCEPTANCE_RESULT
 
     OutboxEntry:
       type: object
