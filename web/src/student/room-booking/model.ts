@@ -2,7 +2,7 @@ import { computed, reactive, ref } from 'vue'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { createIntent } from '@/admin/identity/intent'
-import { describe, PAGE_SIZE, pending, root, type Booking, type BookingPage, type TimelineRecord } from './types'
+import { describe, PAGE_SIZE, cancellable, root, type Booking, type BookingPage, type TimelineRecord } from './types'
 
 export function useRoomBooking() {
   const form = reactive({ roomId: 0, date: '', fromHour: '09', toHour: '10', purpose: '', expectedAttendees: 1, contactPhone: '' })
@@ -68,13 +68,15 @@ export function useRoomBooking() {
   }
   async function cancel(booking: Booking) {
     if (busy.value) return
-    if (!pending(booking) || booking.applicantId !== actor()) { error.value = '只能撤销本人待审批的申请。'; return }
+    if (!canSubmit.value || !cancellable(booking) || booking.applicantId !== actor()) { error.value = '只能撤销本人待审批或已通过的申请。'; return }
     const id = actor(); busy.value = true; error.value = ''; notice.value = ''
     try {
-      await cancellation.run({ bookingId: booking.bookingId }, key =>
-        http.post(`${root}/room-bookings/${booking.bookingId}:cancel`, {}, { idempotencyKey: key }))
+      const result = await cancellation.run({ bookingId: booking.bookingId, status: booking.status }, key =>
+        http.post<Booking>(`${root}/room-bookings/${booking.bookingId}:cancel`, {}, { idempotencyKey: key }))
       if (!current(id)) return
-      cancellation.reset(); notice.value = `申请 #${booking.bookingId} 已撤销。`
+      cancellation.reset(); notice.value = result.status.startsWith('CANCEL_PENDING_L')
+        ? `申请 #${booking.bookingId} 已提交撤销审批，原占用保留至末级通过。`
+        : `申请 #${booking.bookingId} 已撤销。`
       await load(); if (detail.value?.bookingId === booking.bookingId) await open(booking.bookingId)
     } catch (failure) { if (current(id)) error.value = describe(failure) }
     finally { if (current(id)) busy.value = false }
