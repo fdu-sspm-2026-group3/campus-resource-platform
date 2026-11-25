@@ -127,6 +127,13 @@ WorkflowNodes八条存活交owner补测：第103行expire事务调用被移除�
 同事务更新申请及事件outbox、扫描准确计数且不重复产生事件；
 不能只看申请状态或忽略扫描返回值就认为超时全链已覆盖。
 
+writer单类首轮900.44秒退出124，summary为PIT_XML_REQUIRED，
+/private/tmp/csp-core-pit-m2-writer-first保留部分HTML与未完整XML。
+扫描实际71变异，部分HTML49 KILLED、15 SURVIVED、3 NO_COVERAGE，
+缺4条未完成，不能把该部分分数称完整验收。原因包含实际仅1worker，
+工具修正8a2d077后以原类/原6测试和真正2worker在新目录
+/private/tmp/csp-core-pit-m2-writer-two-workers重跑。没有削减难测方法或算子。
+
 ## Notify完整首轮未通过
 
 /private/tmp/csp-core-pit-notify-first完整HTML/XML已出，实际候选e704ca0，
