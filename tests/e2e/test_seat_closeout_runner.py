@@ -23,6 +23,7 @@ class Fixture:
         self.receipts, self.reservations, self.messages = {}, {}, {}
         self.calls, self.audit_enabled, self.service_allowed = [], True, True
         self.fail_live_creation = False
+        self.events = {}
         fixture = self
         class Handler(BaseHTTPRequestHandler):
             def handle_call(self):
@@ -96,7 +97,10 @@ class Fixture:
             if role != "admin":
                 return 403, {}
             reservation = self.reservations[int(query["resourceId"][0])]
-            items = [support_event(reservation, self.now)] if self.audit_enabled else []
+            rid = reservation["reservationId"]
+            if rid not in self.events:
+                self.events[rid] = support_event(reservation, self.now)
+            items = [self.events[rid]] if self.audit_enabled else []
             return 200, {"items": items, "total": len(items)}
         if path.endswith("/available-seats"):
             free = not any(row["status"] == "RESERVED" for row in self.reservations.values())
@@ -261,3 +265,31 @@ class ReqX008RunnerTests(unittest.TestCase):
         self.assertTrue(self.state["restored"])
         self.assertEqual(self.fixture.reservations[2]["status"], "CANCELLED")
         self.assertNotIn("audit", self.state["evidence"])
+
+    def test_req_x_008_restore_reconciles_unknown_creation_response_before_cleanup(self):
+        self.runner.prepare()
+        del self.state["liveReservation"]
+        self.runner.restore()
+        self.assertEqual(self.fixture.reservations[2]["status"], "CANCELLED")
+        self.assertEqual(len(self.fixture.reservations), 2)
+        self.assertEqual(self.state["phase"], "aborted")
+
+    def test_req_d_004_audit_second_query_must_preserve_event_and_trace(self):
+        self.through_grace()
+        self.fixture.now = support.instant(self.fixture.plan["newExpiry"]) + dt.timedelta(seconds=1)
+        self.fixture.advance()
+        reservation = self.state["liveReservation"]["reservationId"]
+        self.fixture.events[reservation] = support_event(self.fixture.reservations[reservation], self.fixture.now)
+        original = self.fixture.respond
+        count = [0]
+        def corrupt_second_audit(method, target, headers, body):
+            status, result = original(method, target, headers, body)
+            if "/audit-events?" in target and headers.get("Authorization") == "Bearer admin":
+                count[0] += 1
+                if count[0] == 2:
+                    result = {**result, "items": [{**result["items"][0], "requestId": str(uuid.uuid4())}]}
+            return status, result
+        self.fixture.respond = corrupt_second_audit
+        with self.assertRaisesRegex(support.Failure, "AUDIT_EVENT_CHANGED"):
+            self.runner.expire()
+        self.assertEqual(self.state["phase"], "expire")
