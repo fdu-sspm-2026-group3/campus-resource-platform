@@ -2,17 +2,23 @@
 from document import canonical, operations
 
 ANNOTATIONS = {"title", "description", "default", "examples", "example", "deprecated", "$comment",
-               "$schema", "$id", "readOnly", "writeOnly"}
+               "$schema", "$id"}
 SCHEMA_KEYS = {"type", "properties", "required", "items", "additionalProperties", "enum", "const",
                "allOf", "anyOf", "oneOf", "not", "if", "then", "else", "minimum", "maximum",
                "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength", "pattern",
-               "minItems", "maxItems", "uniqueItems", "format", "minProperties", "maxProperties"}
+               "minItems", "maxItems", "uniqueItems", "format", "minProperties", "maxProperties",
+               "readOnly", "writeOnly"}
 
 
 def semantic(value):
     if isinstance(value, dict):
-        return {key: semantic(item) for key, item in value.items()
-                if key not in ANNOTATIONS and not key.startswith("x-")}
+        result = {}
+        for key, item in value.items():
+            if key == "properties":
+                result[key] = {name: semantic(child) for name, child in item.items()}
+            elif key not in ANNOTATIONS and not key.startswith("x-"):
+                result[key] = semantic(item)
+        return result
     if isinstance(value, list):
         return [semantic(item) for item in value]
     return value
@@ -62,8 +68,7 @@ class Difference:
             self.issue(direction, location + "/properties/" + name, "FIELD_REMOVED")
         required_old, required_new = set(old.get("required", [])), set(new.get("required", []))
         for name in required_old ^ required_new:
-            if name in before or direction == "request":
-                self.issue(direction, location + "/required/" + name, "REQUIRED_CHANGED")
+            self.issue(direction, location + "/required/" + name, "REQUIRED_CHANGED")
         for name in before.keys() & after.keys():
             self.schema(before[name], after[name], direction, location + "/properties/" + name)
         if "enum" in old or "enum" in new:

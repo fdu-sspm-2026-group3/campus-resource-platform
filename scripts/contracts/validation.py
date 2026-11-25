@@ -15,6 +15,17 @@ def audit(schema, location="$"):
         return [{"location": location, "rule": "INVALID_SCHEMA"}]
     result = [{"location": location, "rule": "UNSUPPORTED_KEYWORD:" + key}
               for key in schema.keys() - SCHEMA_KEYS - ANNOTATIONS if not key.startswith("x-")]
+    kinds = schema.get("type", [])
+    kinds = kinds if isinstance(kinds, list) else [kinds]
+    if any(kind not in ("object", "array", "string", "integer", "number", "boolean", "null") for kind in kinds):
+        result.append({"location": location, "rule": "INVALID_TYPE"})
+    for key in ("required", "enum", "allOf", "anyOf", "oneOf"):
+        if key in schema and not isinstance(schema[key], list):
+            return [*result, {"location": location, "rule": "INVALID_SCHEMA_STRUCTURE:" + key}]
+    if any(not isinstance(name, str) for name in schema.get("required", [])):
+        result.append({"location": location, "rule": "INVALID_REQUIRED"})
+    if "properties" in schema and not isinstance(schema["properties"], dict):
+        return [*result, {"location": location, "rule": "INVALID_SCHEMA_PROPERTIES"}]
     for key in ("properties",):
         for name, child in schema.get(key, {}).items():
             result.extend(audit(child, location + "/" + key + "/" + name))
@@ -114,7 +125,8 @@ def validate(value, schema, direction="response", location="$"):
         properties = schema.get("properties", {})
         omitted = "readOnly" if direction == "request" else "writeOnly"
         for name in schema.get("required", []):
-            if name not in value and not properties.get(name, {}).get(omitted, False):
+            child = properties.get(name, {})
+            if name not in value and not (isinstance(child, dict) and child.get(omitted, False)):
                 error("REQUIRED", "/" + name)
         for name, item in value.items():
             if name in properties:
@@ -124,7 +136,7 @@ def validate(value, schema, direction="response", location="$"):
                 else:
                     errors.extend(validate(item, child, direction, location + "/" + name))
             else:
-                errors.extend(validate(item, schema.get("additionalProperties", True), direction, location + "/" + name))
+                errors.extend(validate(item, schema.get("additionalProperties", True), direction, location + "/<additional>"))
         if len(value) < schema.get("minProperties", 0):
             error("MIN_PROPERTIES")
         if len(value) > schema.get("maxProperties", float("inf")):
