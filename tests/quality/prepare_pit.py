@@ -45,7 +45,10 @@ def prepare(root, service, evidence, mvn):
         "org.springframework.test.context.TestExecutionListener="
         "com.fudan.csp.quality.PitContextIsolationListener\n")
     jar = evidence / "pit-class-lifecycle.jar"
-    subprocess.run(["jar", "cf", str(jar), "-C", str(classes), "."], check=True)
+    manifest = evidence / "lifecycle-manifest"
+    manifest.write_text("Manifest-Version: 1.0\nImplementation-Title: CSP PIT Class Lifecycle\n"
+                        "Implementation-Version: 0.1-local\n\n")
+    subprocess.run(["jar", "cfm", str(jar), str(manifest), "-C", str(classes), "."], check=True)
     subprocess.run(mvn + ["-B", "-ntp", "install:install-file", "-Dfile=" + str(jar),
                           "-DgroupId=com.fudan.csp.quality", "-DartifactId=pit-class-lifecycle",
                           "-Dversion=0.1-local", "-Dpackaging=jar", "-DgeneratePom=true"], cwd=root, check=True)
