@@ -13,9 +13,10 @@ let server, App, session, policy, routerModule
 const profile = permissions => ({ id: 2, username: 'fixture', displayName: '导航验收',
   departmentId: null, roles: ['SYSTEM_ADMIN'], permissions })
 before(async () => {
-  server = await createServer({ root: resolve('web'), server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  server = await createServer({ root: resolve('web'),
+    server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   App = (await server.ssrLoadModule('/src/App.vue')).default
-  routerModule = await server.ssrLoadModule('vue-router')
+  routerModule = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
   session = (await server.ssrLoadModule('/src/shared/auth/session.ts')).identitySession
   policy = await server.ssrLoadModule('/src/shared/auth/policy.ts')
 })
