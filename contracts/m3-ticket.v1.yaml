@@ -168,6 +168,183 @@ security:
 #   例：/api/m3/v1/tickets  →  /tickets
 # ==============================================================================
 paths:
+  /repairers:
+    get:
+      operationId: listRepairers
+      summary: 管理员查询维修覆盖配置
+      x-required-permission: TICKET_MANAGE
+      responses:
+        '200':
+          description: 仅返回用户引用及覆盖集合，不返回个人资料
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RepairerCoverage' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /repairers/{userId}:
+    put:
+      operationId: configureRepairer
+      summary: 替换维修人员的服务类别和教室集合
+      description: |
+        当前 TICKET_MANAGE；userId 必须是管理员从 identity 获取的真实用户引用。
+        启用时使用 m3-ticket 服务凭据调用 identity authorize(subjectId=userId,
+        permission=TICKET_REPAIR)，当前资格未获允许不得保存；依赖不可用返回503。
+        roomIds 是服务覆盖集合，不复制 D-space 区域/开放/预约规则。
+        停用仅影响后续推荐，不改变已派单。相同键重放返回首次配置快照。
+      x-required-permission: TICKET_MANAGE
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/CoverageRequest' } }
+      responses:
+        '200':
+          description: 已保存或首次回执
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/RepairerCoverage' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /tickets/{id}/candidates:
+    get:
+      operationId: recommendRepairers
+      summary: 按本工单类别和教室推荐当前有资格的维修人员
+      description: |
+        当前 TICKET_DISPATCH 或 TICKET_MANAGE；两集合交集匹配，并逐人通过服务凭据
+        authorizeSubject 确认当前 TICKET_REPAIR。按 userId 排序仅用于展示；
+        资格拒绝者不推荐，依赖故障503，禁止把故障当空集合或按角色放行。
+      parameters: [{ $ref: '#/components/parameters/TicketId' }]
+      responses:
+        '200':
+          description: 明确候选列表，空集合不自动派单
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RepairerCoverage' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /tickets/{id}:auto-dispatch:
+    post:
+      operationId: autoDispatchUniqueRepairer
+      summary: 明确请求自动派给唯一匹配人员
+      description: |
+        当前 TICKET_DISPATCH。只接受唯一当前合格候选；零候选或歧义返回409 CONFLICT，
+        不选择数据库第一人。相同键回放保留首次人员/时间/通知，不重新匹配或改派。
+        人工指定 assigneeId 的既有 :dispatch 保持兼容。
+      x-required-permission: TICKET_DISPATCH
+      parameters:
+        - { $ref: '#/components/parameters/TicketId' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: { type: string, maxLength: 500 }
+                reassign: { type: boolean, default: false }
+      responses:
+        '200':
+          description: 唯一匹配派单或重放
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/TicketStateChangeResponse' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /outbox/{outboxId}:retry:
+    post:
+      operationId: recoverDeadOutbox
+      summary: 留痕恢复原 DEAD 外发
+      description: |
+        当前 TICKET_MANAGE，原因需5至500个非空白字符；必需幂等键。
+        仅将原 DEAD 行恢复 PENDING，原 payload、收件人、下游幂等键不可编辑。
+        回执固定恢复时间；同键异目标/原因409 CONFLICT，不重复恢复或审计。
+        BLOCK 必须存在 START 且 RELEASE 未确认；ACCEPTED/CANCELLED 尚有未确认
+        BLOCK 时，恢复原 BLOCK 后再按原 RELEASE 顺序完成，不新建下架来源。
+        RELEASE 必须存在 ACCEPT/CANCEL 及原下架因果；待确认 BLOCK 未成功时
+        不外发 RELEASE。已确认 RELEASE 后任何迟到 BLOCK 恢复均409 CONFLICT。
+        claim generation 永不回退，恢复仅重置独立预算，旧工作者不能覆盖新认领。
+        仅恢复排队，HTTP 在事务外由后台执行，成功返回200不代表下游已完成。
+      x-required-permission: TICKET_MANAGE
+      parameters:
+        - { name: outboxId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/RecoveryRequest' } }
+      responses:
+        '200':
+          description: 原行已恢复或首次回执
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/RecoveryReceipt' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /audit-outbox:
+    get:
+      operationId: listTicketAuditOutbox
+      summary: 查询尚未被集中审计可靠接收的事件
+      x-required-permission: TICKET_MANAGE
+      responses:
+        '200':
+          description: 默认 PENDING/DEAD，最多200项；不返回个人数据或完整快照
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  total: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, eventId, status, attempts]
+                      properties:
+                        id: { type: integer, format: int64 }
+                        eventId: { type: string }
+                        status: { $ref: '#/components/schemas/OutboxStatus' }
+                        attempts: { type: integer }
+                        lastError: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /audit-outbox/{outboxId}:retry:
+    post:
+      operationId: recoverDeadTicketAudit
+      summary: 留痕恢复原 DEAD 审计事件
+      description: 当前 TICKET_MANAGE；原因与幂等回执同业务outbox，原eventId/requestId/payload不变。
+      x-required-permission: TICKET_MANAGE
+      parameters:
+        - { name: outboxId, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/RecoveryRequest' } }
+      responses:
+        '200':
+          description: 已恢复或首次回执
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/RecoveryReceipt' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
   /tickets:
     post:
       tags: [ticket]
@@ -893,6 +1070,10 @@ components:
   # 可复用响应
   # ---------------------------------------------------------------------------
   responses:
+    ServiceUnavailable:
+      description: 当前资格或必要身份依赖不可用，UPSTREAM_UNAVAILABLE
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/Error' } }
     BadRequest:
       description: |
         参数校验失败。`code = INVALID_ARGUMENT`（缺失/格式错）
@@ -989,6 +1170,45 @@ components:
   # 数据模型
   # ---------------------------------------------------------------------------
   schemas:
+    CoverageRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled, categories, roomIds]
+      properties:
+        enabled: { type: boolean }
+        categories:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/FaultCategory' }
+        roomIds:
+          type: array
+          minItems: 1
+          maxItems: 200
+          uniqueItems: true
+          items: { type: integer, format: int64, minimum: 1 }
+    RepairerCoverage:
+      allOf:
+        - { $ref: '#/components/schemas/CoverageRequest' }
+        - type: object
+          required: [userId]
+          properties:
+            userId: { type: integer, format: int64, minimum: 1 }
+    RecoveryRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500 }
+    RecoveryReceipt:
+      type: object
+      required: [outboxId, status, recoveredAt, alreadyProcessed]
+      properties:
+        outboxId: { type: integer, format: int64 }
+        status: { type: string, const: PENDING }
+        recoveredAt: { type: string, format: date-time }
+        alreadyProcessed: { type: boolean }
     # ===== 枚举 =====
     TicketStatus:
       type: string
