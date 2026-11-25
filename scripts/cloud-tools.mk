@@ -33,6 +33,18 @@ export ENV
 export CLOUD_APT_SOURCE CLOUD_RUNNER_VERSION CLOUD_RUNNER_SHA256 CLOUD_RUNNER_TOKEN_FILE
 export CLOUD_RUNNER_NAME CLOUD_RUNNER_URL CLOUD_RUNNER_USER
 export CLOUD_RUNNER_ARCHIVE
+export CLOUD_CACHE_REPOSITORY CLOUD_CACHE_ARCHIVE CLOUD_CACHE_SHA256 CLOUD_CACHE_CANDIDATE
+export CLOUD_CACHE_OFFLINE_ENV_FILE CLOUD_CACHE_TRUSTED_REGISTRIES CLOUD_CACHE_BUILD_LOG_FILE
+.PHONY: cloud-maven-cache-export cloud-maven-cache-verify cloud-maven-cache-seed test-cloud-maven-cache
+cloud-maven-cache-export:
+	@$(PYTHON) -B scripts/cloud-maven-cache.py export
+cloud-maven-cache-verify:
+	@$(PYTHON) -B scripts/cloud-maven-cache.py verify
+cloud-maven-cache-seed:
+	@$(PYTHON) -B scripts/cloud-maven-cache.py seed
+test-cloud-maven-cache:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_maven_cache.py' -v
+test-cloud: test-cloud-maven-cache
 .PHONY: cloud-runner-import test-cloud-runner-archive
 cloud-runner-import: ## 精确官方归档SHA与ELF核验后仅解包到空私有目录，不网络不注册
 	@$(PYTHON) -B scripts/cloud-runner.py import
