@@ -102,6 +102,7 @@ class Runner:
         start = instant(self.times(name)[0])
         if self.now() < start:
             raise Pending(start.isoformat())
+        require(self.now() < instant(self.times(name)[1]), "CHECKIN_OBSERVATION_WINDOW_MISSED")
         if name in self.state["bookings"]:
             deadline = min(instant(self.state["bookings"][name]["checkinDeadline"]), instant(self.times(name)[1]))
             require(self.now() < deadline, "CHECKIN_OBSERVATION_WINDOW_MISSED")
@@ -135,6 +136,8 @@ class Runner:
         require(first["reservationId"] == rid and first["status"] == "CHECKED_IN"
                 and type(first["alreadyApplied"]) is bool, "CHECKIN_RESULT_INVALID")
         require(first == self.post(rid, code, "check:" + name), "CHECKIN_RECEIPT_CHANGED")
+        self.denied(self.post(rid, "invalid-checkin-code", "check:" + name, (409,)),
+                    "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY")
         repeat = self.post(rid, code, "repeat:" + name)
         require(repeat["reservationId"] == rid and repeat["status"] == "CHECKED_IN"
                 and repeat["alreadyApplied"] is True and repeat["checkedInAt"] == first["checkedInAt"],
@@ -182,6 +185,9 @@ class Runner:
         require(token == self.state["newDevice"], "DEVICE_CHANGED_EXTERNALLY")
         self.tokens["device"] = token
         current = self.code(token)
+        # An active device after an early revoke invalidates that old observation.
+        self.state["evidence"].pop("revoke", None)
+        self.save()
         require(instant(self.state["oldCode"]["expiresAt"]) <= self.now()
                 and current["date"] != self.state["oldCode"]["date"]
                 and current["code"] != self.state["oldCode"]["code"], "REAL_DAILY_ROTATION_REQUIRED")
