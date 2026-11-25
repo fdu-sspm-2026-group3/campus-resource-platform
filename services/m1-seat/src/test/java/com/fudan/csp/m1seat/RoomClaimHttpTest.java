@@ -131,4 +131,20 @@ class RoomClaimHttpTest {
         assertThat(claim("recover", body).getResponse().getStatus()).isEqualTo(200);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM room_claim_conflict_receipt", Integer.class)).isZero();
     }
+
+    @Test void req_x_006_legacyBlockCannotReverseRejectedClaim() throws Exception {
+        reservation(FROM, TO);
+        String body = block("M2_APPROVAL", "cannot-reverse", FROM, TO);
+        assertThat(claim("cannot-reverse", body).getResponse().getStatus()).isEqualTo(409);
+        jdbc.update("UPDATE seat_reservation SET status='CANCELLED'");
+        var result = mvc.perform(post("/api/m1/v1/room-blocks:block").contentType("application/json").content(body)
+                .header("Authorization", "Bearer " + HTTP.token("200", 300))
+                .header("X-Caller-Service", "m2-room")
+                .header("Idempotency-Key", "M2_APPROVAL:cannot-reverse:block")).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(409);
+        assertThat(JSON.readTree(result.getResponse().getContentAsString()).path("code").asText())
+                .isEqualTo("ROOM_TIME_CONFLICT");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_state_change_log", Integer.class)).isZero();
+    }
 }
