@@ -96,10 +96,18 @@ public class BookingWorkflowRepository {
                 }, id);
         if (rows.isEmpty()) throw new BookingFailure(404, "RESOURCE_NOT_FOUND", "申请不存在");
         var body = rows.get(0);
-        var nodes = jdbc.query("SELECT level,approver_user_id,status FROM approval_node"
+        var nodes = jdbc.query("SELECT level,approver_user_id,status,assigned_approver_id,timeout_minutes,deadline_at FROM approval_node"
                         + " WHERE booking_id=? AND deleted_at IS NULL ORDER BY level",
-                (rs, index) -> Map.of("level", rs.getInt("level"), "approverId", rs.getLong("approver_user_id"),
-                        "status", rs.getString("status")), id);
+                (rs, index) -> {
+                    ObjectNode n = json.createObjectNode();
+                    n.put("level", rs.getInt("level")); n.put("approverId", rs.getLong("approver_user_id"));
+                    n.put("status", rs.getString("status"));
+                    if (rs.getObject("assigned_approver_id") != null) n.put("assignedApproverId", rs.getLong("assigned_approver_id"));
+                    if (rs.getObject("timeout_minutes") != null) n.put("timeoutMinutes", rs.getInt("timeout_minutes"));
+                    var deadline = rs.getObject("deadline_at", OffsetDateTime.class);
+                    if (deadline != null) n.put("deadlineAt", deadline.toInstant().toString());
+                    return n;
+                }, id);
         body.set("approvalChain", json.valueToTree(nodes));
         var statuses = jdbc.queryForList("SELECT status FROM m2_writeback_outbox WHERE booking_id=? ORDER BY id", String.class, id);
         body.put("syncStatus", statuses.isEmpty() ? "NOT_REQUIRED" : statuses.contains("DEAD") ? "DEAD"
