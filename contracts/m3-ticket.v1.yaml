@@ -77,6 +77,28 @@ info:
     transitionId 取本次持久流转日志 ID。同事件重放不重复，改派与再次验收各自保留通知。
     旧上报人派单、升级和评价通知的模板及幂等键保持兼容；外发失败不回滚业务，进入待补偿。
 
+    ### 在线升级阈值（REQ-D-005 / REQ-M3-004）
+
+    两阶段分别读取 D-identity `GET /configs/{key}`；key由m3、dispatch或repair、
+    timeout-minutes三段以点分隔，value是正int32 JSON整数分钟（1～2147483647）。
+    身份种子初值120/480分钟，部署初值30m/4h只在尚无有效线上值时作为降级阈值；
+    不修改已有配置，也不将部署初值覆盖线上值。每轮扫描刷新，不要求重新部署。
+    `DISPATCHED` 以dispatched_at、`IN_REPAIR` 以started_at计时，now>=起点+阈值升级；
+    每阶段仍只升级一次，状态、日志、通知及审计待发保持原子。
+
+    使用已有 M3_IDENTITY_SERVICE_TOKEN 和 D_IDENTITY_BASE_URL，令牌必须经本地验签，
+    sub为正int64、service=m3-ticket；读取前使用同令牌调用现有authorize自查当前
+    AUDIT_SUBMIT，由身份服务校验当前账号、服务绑定与权限，M3不解释角色或复制RBAC。
+    拒绝/无凭据不读取配置。调用方标头m3-ticket、请求UUID；连接1s、读取3s，
+    仅服务故障和网络故障最多两次重试。HTTP全部位于升级PG事务外。
+
+    每键校验完整ConfigEntry、实际key、正分钟整数、正int64版本和匹配ETag；
+    更新只接受更高版本，同版本必须同值。失败、非法响应或版本回退时保持该键
+    最后有效值并标记degraded；首次失败保持部署阈值。两键独立降级，
+    一轮使用不可变快照，恢复后按新有效版本继续，不重置已有升级标记。
+    `/actuator/info` 的m3EscalationConfig仅暴露阈值、版本、来源和degraded，
+    不返回凭据、角色、个人数据或原始依赖响应；服务故障不阻止健康检查。
+
     ## 3. 幂等（R-12 / REQ-X-006）
 
     所有写操作（`POST`）**必须**携带 `Idempotency-Key` 请求头。

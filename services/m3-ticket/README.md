@@ -84,6 +84,29 @@ TICKET_ACCEPTANCE_RESULT；按持久流转 ID 区分事件，并保留旧派单/
 `M3_ESCALATION_REPAIR_TIMEOUT`（默认 4h）。上级须配置实际账号，默认 0 留可见 DEAD，
 不能靠重试自动修复；本轮未设置运行环境上级账号或验收真实通知送达。
 
+### 在线升级阈值（REQ-D-005）
+
+每轮升级扫描通过已有 `D_IDENTITY_BASE_URL` 和 `M3_IDENTITY_SERVICE_TOKEN`
+读取两个既有分钟键（m3、dispatch或repair、timeout-minutes三段以点分隔）。
+服务令牌经现有本地 JWT decoder 验签，并通过现有 authorize 自查当前
+AUDIT_SUBMIT；身份服务负责账号、服务绑定和权限，不使用 JWT 旧权限数组放行。
+缺凭据、错服务、当前资格被拒绝时不读取配置。
+
+线上值为正 int32 JSON 整数分钟，响应必须匹配实际 key、正版本、ETag 和元数据。
+每键使用更高版本；同版本异值或版本回退不能覆盖有效快照。
+身份种子120/480分钟在可用时直接生效；部署30m/4h只作为首次没有有效值时的降级值，
+不改种子、不覆盖已配置值。取得线上值后故障使用该进程最后有效值；
+进程重启后的首次故障仍使用部署值，last-good未持久化，不声称跨重启保存。
+正常恢复后下一轮刷新，默认扫描周期60秒。两键独立降级，不重置既有升级标记。
+
+配置 HTTP 连接1s/读取3s，网络/5xx最多两次重试，在工单数据库事务外执行。
+一轮取得不可变快照后，两阶段认领、时间线、通知及集中审计待发仍同一短事务；
+实际定时 Runnable、并发及第二阶段失败回滚均由 HTTP/PG 回归验证。
+`/actuator/info` 新增 `m3EscalationConfig`，每阶段含 seconds、version、
+source（IDENTITY/LAST_GOOD/DEPLOYMENT）、degraded；无凭据或个人数据。
+无需新增环境变量、迁移或部署接线，现有 M3 身份服务凭据需保留当前 AUDIT_SUBMIT。
+候选、模块测试和云验收分别见 [交付记录](../../docs/60-M3在线升级阈值任务与交付.md)。
+
 ## 本地运行
 
 ```bash
