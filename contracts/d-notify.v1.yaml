@@ -131,32 +131,12 @@ x-smtp-config:
   availability: enabled为配置开关与完整SMTP配置交集，不代表外部服务器实时健康
 
 x-notification-templates:
-  ROOM_BOOKING_SUBMITTED:
-    caller: m2-room
-    requiredVariables: [bookingId, roomId, status, level]
-    description: M2提交结果，收件人由调用方提供userId，不含phone
-  ROOM_BOOKING_APPROVED:
-    caller: m2-room
-    requiredVariables: [bookingId, roomId, status, level]
-    description: M2审批结果，status为调用方原始展示文字
-  ROOM_BOOKING_REJECTED:
-    caller: m2-room
-    requiredVariables: [bookingId, roomId, status, level]
-    description: M2驳回结果
-  ROOM_BOOKING_EXPIRED:
-    caller: m2-room
-    requiredVariables: [bookingId, roomId, status, level]
-    description: M2超时结果
-  ROOM_BOOKING_CANCELLED:
-    caller: m2-room
-    requiredVariables: [bookingId, roomId, status, level]
-    description: M2取消结果；取消审批驳回可使用通用事件模板
   M2_WORKFLOW_EVENT:
     caller: m2-room
-    requiredVariables: [bookingId, roomId, status, level]
+    requiredVariables: [bookingId, roomId, action, status, level, timeFrom, timeTo]
     description: |
-      兼容M2当前WorkflowEvents实际payload。action/timeFrom/timeTo可额外传入，
-      基线正文不依赖额外变量，不含phone。level无当前节点时调用方提供0。
+      与M2当前WorkflowEvents实际payload对齐，统一模板支持全部事件。
+      不含phone。level无当前节点时调用方提供0。
       D-notify不推导业务结果或历史来源，收件人与变量完全由M2提供。
   TICKET_ASSIGNED:
     caller: m3-ticket
