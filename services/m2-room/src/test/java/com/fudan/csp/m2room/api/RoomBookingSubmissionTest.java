@@ -39,6 +39,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -62,6 +63,7 @@ class RoomBookingSubmissionTest {
     static volatile int checkStatus = 200;
     static volatile boolean bookable = true;
     static volatile boolean allowed = true;
+    static volatile int blockStatus = 200;
     static final HttpServer EXTERNAL = server();
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -81,16 +83,22 @@ class RoomBookingSubmissionTest {
         registry.add("csp.room.space-base-url", () -> base + "/space");
         registry.add("csp.room.m1-base-url", () -> base + "/m1");
         registry.add("csp.room.service-token", () -> "test-m2-service-token");
+        registry.add("csp.room.outbox-scheduling-enabled", () -> "false");
     }
 
     @AfterAll static void stop() { EXTERNAL.stop(0); }
 
     @BeforeEach
     void reset() {
+        for (String table : List.of("m2_writeback_outbox", "booking_operation_receipt")) {
+            if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table))) {
+                jdbc.update("DELETE FROM " + table);
+            }
+        }
         for (String table : List.of("booking_submission_receipt", "approval_record", "approval_node",
                 "room_booking", "approval_flow_node", "approval_flow_version")) jdbc.update("DELETE FROM " + table);
         duration = 60; configStatus = 200; roomStatus = 200; checkStatus = 200;
-        bookable = true; allowed = true; CALLS.clear();
+        bookable = true; allowed = true; blockStatus = 200; CALLS.clear();
         Long flow = jdbc.queryForObject("INSERT INTO approval_flow_version(room_id,version_no,is_active)"
                 + " VALUES (7,1,true) RETURNING id", Long.class);
         jdbc.update("INSERT INTO approval_flow_node(flow_version_id,level,approver_user_id) VALUES (?,1,2048)", flow);
@@ -215,6 +223,120 @@ class RoomBookingSubmissionTest {
         } finally { jdbc.execute("ALTER TABLE booking_submission_receipt DROP CONSTRAINT test_reject_receipt"); }
     }
 
+    @Test void req_m2_003_designatedApproverApprovesAndBlocksOnlyRequestedTime() throws Exception {
+        long id = createBooking("approve");
+        CALLS.clear();
+        var response = operation(id, "approve", "approved", 2048, Map.of("opinion", "同意"));
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(JSON.readTree(response.getBody()).path("status").asText()).isEqualTo("APPROVED");
+        assertThat(jdbc.queryForObject("SELECT status FROM approval_node WHERE booking_id=?",
+                String.class, id)).isEqualTo("APPROVED");
+        JsonNode payload = JSON.readTree(CALLS.stream().filter(c -> c.startsWith("block:"))
+                .findFirst().orElseThrow().substring(6));
+        assertThat(payload.path("source").asText()).isEqualTo("M2_APPROVAL");
+        assertThat(payload.path("sourceRef").asText()).isEqualTo(String.valueOf(id));
+        assertThat(Instant.parse(payload.path("timeFrom").asText())).isEqualTo(Instant.parse("2026-11-26T01:00:00Z"));
+        assertThat(Instant.parse(payload.path("timeTo").asText())).isEqualTo(Instant.parse("2026-11-26T02:00:00Z"));
+        assertThat(payload.path("requestedBy").asLong()).isEqualTo(2048);
+        assertThat(jdbc.queryForObject("SELECT status FROM m2_writeback_outbox", String.class)).isEqualTo("SENT");
+    }
+
+    @Test void req_m2_003_wrongApproverAndRevokedPermissionCannotAdvance() throws Exception {
+        long id = createBooking("wrong");
+        reject(operation(id, "approve", "wrong-person", 4096, Map.of()), 403, "NOT_CURRENT_APPROVER");
+        allowed = false;
+        reject(operation(id, "approve", "revoked-approver", 2048, Map.of()), 403, "FORBIDDEN_MISSING_PERMISSION");
+        assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id))
+                .isEqualTo("PENDING_L1");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
+                .isEqualTo(1);
+    }
+
+    @Test void req_m2_004_rejectionRequiresReasonAndHasNoPrematureRelease() throws Exception {
+        long id = createBooking("reject");
+        reject(operation(id, "reject", "short", 2048, Map.of("reason", "太短")), 400, "REJECT_REASON_REQUIRED");
+        var result = operation(id, "reject", "reason", 2048, Map.of("reason", "  申请用途说明不够充分  "));
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        assertThat(JSON.readTree(result.getBody()).path("status").asText()).isEqualTo("REJECTED");
+        assertThat(jdbc.queryForObject("SELECT opinion FROM approval_record WHERE action='REJECTED'",
+                String.class)).isEqualTo("申请用途说明不够充分");
+        assertThat(CALLS.stream().filter(c -> c.startsWith("block:") || c.startsWith("release:"))).isEmpty();
+    }
+
+    @Test void req_m2_007_onlyApplicantCancelsPendingAndFinalizedCannotBeCancelled() throws Exception {
+        long id = createBooking("cancel");
+        reject(operation(id, "cancel", "other", 2048, null), 403, "FORBIDDEN_MISSING_PERMISSION");
+        var result = operation(id, "cancel", "owner", 1024, null);
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        assertThat(JSON.readTree(result.getBody()).path("status").asText()).isEqualTo("CANCELLED");
+        long approved = createBooking("final-cancel");
+        assertThat(operation(approved, "approve", "finish", 2048, Map.of()).getStatusCode().value()).isEqualTo(200);
+        reject(operation(approved, "cancel", "final", 1024, null), 409, "BOOKING_ALREADY_FINALIZED");
+        reject(operation(approved, "reject", "late", 2048, Map.of("reason", "通过以后再次驳回")),
+                409, "BOOKING_ALREADY_FINALIZED");
+    }
+
+    @Test void req_m2_003_operationReplayHasOneRecordAndOneBlock() throws Exception {
+        long id = createBooking("operation-replay");
+        var first = operation(id, "approve", "same", 2048, Map.of());
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        var second = operation(id, "approve", "same", 2048, Map.of());
+        assertThat(second.getStatusCode()).isEqualTo(first.getStatusCode());
+        assertThat(JSON.readTree(second.getBody())).isEqualTo(JSON.readTree(first.getBody()));
+        assertThat(CALLS.stream().filter(c -> c.startsWith("block:")).count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
+                .isEqualTo(2);
+        reject(operation(id, "approve", "same", 2048, Map.of("opinion", "不同意见")), 409,
+                "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY");
+    }
+
+    @Test void req_x_007_unavailableM1KeepsCommittedApprovalAndOriginalWriteback() throws Exception {
+        long id = createBooking("pending");
+        blockStatus = 503;
+        var result = operation(id, "approve", "pending-block", 2048, Map.of());
+        assertThat(result.getStatusCode().value()).isEqualTo(202);
+        assertThat(JSON.readTree(result.getBody()).path("code").asText()).isEqualTo("DOWNSTREAM_SYNC_PENDING");
+        assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id)).isEqualTo("APPROVED");
+        assertThat(jdbc.queryForObject("SELECT status FROM m2_writeback_outbox", String.class)).isEqualTo("PENDING");
+        JsonNode stored = JSON.readTree(jdbc.queryForObject("SELECT payload::text FROM m2_writeback_outbox", String.class));
+        assertThat(stored.path("requestedBy").asLong()).isEqualTo(2048);
+        assertThat(stored.path("sourceRef").asText()).isEqualTo(String.valueOf(id));
+    }
+
+    @Test void req_m2_007_queriesAreScopedAndTimelineContainsBusinessActionsOnly() throws Exception {
+        long id = createBooking("query");
+        operation(id, "reject", "query-reject", 2048, Map.of("reason", "用途不符合申请要求"));
+        var detail = get("/room-bookings/" + id, 1024);
+        assertThat(detail.getStatusCode().value()).isEqualTo(200);
+        assertThat(detail.getBody()).doesNotContain("00000000000", "contactPhone\"");
+        reject(get("/room-bookings/" + id, 4096), 403, "FORBIDDEN_MISSING_PERMISSION");
+        var page = JSON.readTree(get("/room-bookings", 4096).getBody());
+        assertThat(page.path("total").asLong()).isZero();
+        assertThat(page.path("items").size()).isZero();
+        var timeline = JSON.readTree(get("/room-bookings/" + id + "/timeline", 1024).getBody());
+        assertThat(timeline.path("records").size()).isEqualTo(2);
+        assertThat(timeline.path("records").get(0).path("action").asText()).isEqualTo("SUBMITTED");
+        assertThat(timeline.path("records").get(1).path("action").asText()).isEqualTo("REJECTED");
+    }
+
+    private long createBooking(String key) throws Exception {
+        var response = submit(key, request());
+        assertThat(response.getStatusCode().value()).isEqualTo(201);
+        return JSON.readTree(response.getBody()).path("bookingId").asLong();
+    }
+
+    private ResponseEntity<String> operation(long id, String action, String key, long subject, Object body) throws Exception {
+        var headers = new HttpHeaders(); headers.setBearerAuth(token(subject));
+        headers.setContentType(MediaType.APPLICATION_JSON); headers.set("Idempotency-Key", key);
+        return http.postForEntity("/api/m2/v1/room-bookings/" + id + ":" + action,
+                new HttpEntity<>(body, headers), String.class);
+    }
+
+    private ResponseEntity<String> get(String path, long subject) throws Exception {
+        var headers = new HttpHeaders(); headers.setBearerAuth(token(subject));
+        return http.exchange("/api/m2/v1" + path, HttpMethod.GET, new HttpEntity<>(headers), String.class);
+    }
+
     private Map<String, Object> request() {
         return new LinkedHashMap<>(Map.of("roomId", 7, "date", "2026-11-26",
                 "timeFrom", "2026-11-26T09:00:00+08:00", "timeTo", "2026-11-26T10:00:00+08:00",
@@ -243,8 +365,12 @@ class RoomBookingSubmissionTest {
     }
 
     private static String token() throws Exception {
+        return token(1024);
+    }
+
+    private static String token(long subject) throws Exception {
         var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("submission").build(),
-                new JWTClaimsSet.Builder().subject("1024").issueTime(Date.from(NOW.minusSeconds(10)))
+                new JWTClaimsSet.Builder().subject(String.valueOf(subject)).issueTime(Date.from(NOW.minusSeconds(10)))
                         .expirationTime(Date.from(NOW.plusSeconds(3600))).build());
         jwt.sign(new RSASSASigner(KEY));
         return jwt.serialize();
@@ -278,6 +404,10 @@ class RoomBookingSubmissionTest {
                         + e.getRequestHeaders().getFirst("X-Caller-Service"));
                 respond(e, checkStatus, Map.of("roomId", 7, "bookable", bookable,
                         "conflicts", List.of(), "totalSeats", 2, "occupiedSeats", 0));
+            });
+            server.createContext("/m1/room-blocks:block", e -> {
+                CALLS.add("block:" + new String(e.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                respond(e, blockStatus, Map.of("affectedSeatCount", 2, "alreadyApplied", false));
             });
             server.start(); return server;
         } catch (IOException e) { throw new IllegalStateException(e); }
