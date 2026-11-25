@@ -43,8 +43,22 @@ D_NOTIFY_M3_TOKEN 和 M1_M3_SERVICE_SUBJECT。缺凭据保留 PENDING/DEAD，不
 TICKET_ACCEPTANCE_RESULT；按持久流转 ID 区分事件，并保留旧派单/评价模板兼容。
 真实 LOG 消息入库与面向用户的渠道送达是不同验收项。
 
-本机 test 两条链路用例见 `tests/e2e/README.md`，仍须非作者审查后合入主线；
+此前集成已由 PR75 合入主线。本机 test 两条链路用例见 `tests/e2e/README.md`；
 生产镜像发布与正式回滚未由本地测试替代。
+
+### 定时升级事务修复（2026-11-25）
+
+此前集成候选已由 PR75 合入 main；本轮修复保留于独立
+`feature/REQ-X-010-notify-workflow-hardening`，未更新运行环境。
+`poll()` 通过 Spring 定时代理建立事务，使升级认领标记、两阶段时间线及通知入队
+同一批次提交；同类调用 `escalateDue()` 不再依赖被绕过的事务注解。
+真实 PG 注入第二阶段通知约束失败后整批回滚，恢复轮询只升级一次；
+并发轮询及 Spring 注册 Runnable 均有回归，现共六项升级测试。
+
+三套 Compose 透传 `M3_SUPERVISOR_USER_ID`、
+`M3_ESCALATION_DISPATCH_TIMEOUT`（默认 30m）及
+`M3_ESCALATION_REPAIR_TIMEOUT`（默认 4h）。上级须配置实际账号，默认 0 留可见 DEAD，
+不能靠重试自动修复；本轮未设置运行环境上级账号或验收真实通知送达。
 
 ## 本地运行
 
