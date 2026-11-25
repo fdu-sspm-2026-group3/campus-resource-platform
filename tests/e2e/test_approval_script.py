@@ -75,6 +75,16 @@ def configured(origin):
 
 
 class ApprovalScriptTests(unittest.TestCase):
+    def test_req_x_011_new_m2_consumers_require_v2_endpoint(self):
+        with http_fixture(lambda _: (200, {"ok": True})) as (origin, requests):
+            workflow = configured(origin)
+            workflow.settings["baseUrls"]["m2"] = origin + "/api/m2/v2"
+            self.assertEqual({"ok": True}, workflow.call("m2", "/approval-rules", role="admin"))
+            self.assertEqual("/api/m2/v2/approval-rules", requests[0]["path"])
+            workflow.settings["baseUrls"]["m2"] = origin + "/api/m2/v1"
+            with self.assertRaisesRegex(AssertionError, "^M2 E2E requires v2 endpoint$"):
+                workflow.call("m2", "/approval-rules", role="admin")
+
     def test_req_x_011_negative_submission_precheck_is_not_a_durable_receipt(self):
         def dispatch(_):
             return 409, {"code": "APPROVAL_RULE_AMBIGUOUS", "message": "fixture ambiguity",
