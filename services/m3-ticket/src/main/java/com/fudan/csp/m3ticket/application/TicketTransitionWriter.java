@@ -19,7 +19,6 @@ import com.fudan.csp.m3ticket.infrastructure.TicketWorkflowRepository.TicketRow;
 import com.fudan.csp.m3ticket.infrastructure.TicketWorkflowRepository.TransitionEntry;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 写流转日志 → 推进状态。
  *
  * <p>单独成类而不是塞进用例服务，是因为外部调用必须在<b>事务外</b>（R-14）：
- * 用例服务先调本类提交本地状态，再调 M1，最后按结果回写 outbox。
+ * 本类原子保存状态和待发请求，用例服务提交后才调 M1。
  * 若把它们放在同一个 {@code @Transactional} 方法里，M1 的超时会一直占着数据库连接直到超时。</p>
  *
  * <p>与派单一样，<b>幂等判定在状态判定之前</b>：同键重放要返回首次结果，
@@ -91,22 +90,19 @@ public class TicketTransitionWriter {
             throw IllegalStateTransitionException.of(current, command.action());
         }
 
-        return new Applied(ticket.id(), ticket.ticketNo(), target, now, false,
-                ticket.roomBlockActive(), ticket.roomId());
-    }
-
-    /** 写回成功后同步"是否存在生效中阻断"（REQ-X-001/002）。 */
-    @Transactional
-    public void markRoomBlockActive(long ticketId, boolean active) {
-        repository.setRoomBlockActive(ticketId, active, clock.instant());
-    }
-
-    /** 写回失败：落一条补偿记录，返回 outbox ID 供响应使用。 */
-    @Transactional
-    public long enqueue(DownstreamAction action, long ticketId, Map<String, String> payload, String error) {
-        // 两个枚举的写回常量同名同义，显式 valueOf 而不是在 OutboxAction 里再抄一份映射
-        return outbox.enqueue(ticketId, OutboxAction.valueOf(action.name()), null, payload, error,
-                clock.instant());
+        DownstreamAction action = switch (command.action()) {
+            case START -> ticket.roomBlockActive() ? null : DownstreamAction.BLOCK_ROOM;
+            case ACCEPT, CANCEL -> ticket.roomBlockActive()
+                    || outbox.findWriteback(ticket.id(), OutboxAction.BLOCK_ROOM)
+                            .filter(state -> !"SENT".equals(state.status())).isPresent()
+                    ? DownstreamAction.RELEASE_ROOM : null;
+            default -> null;
+        };
+        if (action != null) {
+            RoomWriteback request = RoomWriteback.of(action, ticket.ticketNo(), ticket.roomId(), command.operatorId());
+            outbox.enqueue(ticket.id(), OutboxAction.valueOf(action.name()), null, request.toPayload(), null, now);
+        }
+        return new Applied(ticket.id(), ticket.ticketNo(), target, now, false);
     }
 
     /**
@@ -156,23 +152,18 @@ public class TicketTransitionWriter {
             throw new IdempotencyConflictException(idempotencyKey, stored.ticketNo());
         }
         return new Applied(stored.ticketId(), stored.ticketNo(), TicketStatus.valueOf(stored.toStatus()),
-                stored.occurredAt(), true, false, 0L);
+                stored.occurredAt(), true);
     }
 
     /**
      * 一次迁移的执行结果。
      *
-     * @param roomBlockWasActive 迁移<b>前</b>是否已有生效中的阻断 —— 取消与开工据此判断
-     *                           要不要调用 M1，不能靠状态推断（契约 {@code :cancel} 明文）
-     * @param roomId             教室 ID，开工下架时传给 M1
      */
     public record Applied(
             long ticketId,
             String ticketNo,
             TicketStatus status,
             Instant occurredAt,
-            boolean alreadyProcessed,
-            boolean roomBlockWasActive,
-            long roomId) {
+            boolean alreadyProcessed) {
     }
 }

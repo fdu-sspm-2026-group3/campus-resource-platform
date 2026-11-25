@@ -7,6 +7,7 @@ import com.fudan.csp.m3ticket.domain.ticket.DownstreamUnavailableException;
 import com.fudan.csp.m3ticket.domain.ticket.NotifyPort;
 import com.fudan.csp.m3ticket.domain.ticket.OutboxAction;
 import com.fudan.csp.m3ticket.domain.ticket.RoomBlockPort;
+import com.fudan.csp.m3ticket.domain.ticket.TransitionOutcome.DownstreamEffect;
 import com.fudan.csp.m3ticket.infrastructure.M3OutboxRepository;
 import com.fudan.csp.m3ticket.infrastructure.M3OutboxRepository.OutboxRow;
 import com.fudan.csp.m3ticket.infrastructure.TicketQueryRepository;
@@ -107,27 +108,7 @@ public class OutboxDispatchService {
         List<OutboxRow> rows = outbox.claimDue(now, BATCH_SIZE);
         int sent = 0;
         for (OutboxRow row : rows) {
-            try {
-                retryOnce(row);
-            } catch (DownstreamUnavailableException | IllegalStateException e) {
-                scheduleNext(row, e, now);
-                continue;
-            }
-            try {
-                // HTTP 已结束；只在短事务内提交本地结果，避免 SENT 但工单标记仍旧。
-                transactions.executeWithoutResult(status -> {
-                    outbox.markSent(row.id(), now);
-                    if (row.action().isRoomAction()) {
-                        workflow.setRoomBlockActive(row.ticketId(),
-                                row.action() == OutboxAction.BLOCK_ROOM, now);
-                    }
-                });
-                sent++;
-            } catch (DataAccessException | TransactionException e) {
-                // 不把本地失败当作外部调用失败；若事务未提交，认领期满后用同键重试。
-                log.warn("外发已响应但本地确认失败：outbox={} ticket={} exception={}",
-                        row.id(), row.ticketId(), e.getClass().getSimpleName());
-            }
+            if (dispatch(row, now).sent()) sent++;
         }
         if (!rows.isEmpty()) {
             log.info("outbox 补偿一轮：认领 {} 条，成功 {} 条", rows.size(), sent);
@@ -135,24 +116,64 @@ public class OutboxDispatchService {
         return sent;
     }
 
+    public DownstreamEffect dispatchInitial(long id) {
+        Instant now = clock.instant();
+        return outbox.claimInitial(id, now).map(row -> dispatch(row, now).effect()).orElse(null);
+    }
+
+    private DispatchResult dispatch(OutboxRow row, Instant now) {
+        DownstreamEffect effect;
+        try {
+            effect = retryOnce(row);
+        } catch (DownstreamUnavailableException | IllegalStateException e) {
+            if (row.attempts() == 0) {
+                // Keep the original behavior: first failure is immediately eligible
+                // for compensation; only background failures consume the retry budget.
+                outbox.markRetry(row.id(), 0, Duration.ZERO, e.getMessage(), now);
+            } else {
+                scheduleNext(row, e, now);
+            }
+            return new DispatchResult(false, null);
+        }
+        try {
+            boolean acknowledged = Boolean.TRUE.equals(transactions.execute(status -> {
+                // Use the same lock order as state transitions; HTTP has already ended.
+                if (row.action().isRoomAction()) workflow.lockById(row.ticketId()).orElseThrow();
+                if (!outbox.markSent(row, now)) return false;
+                if (row.action().isRoomAction()) {
+                    workflow.setRoomBlockActive(row.ticketId(), row.action() == OutboxAction.BLOCK_ROOM, now);
+                }
+                return true;
+            }));
+            return new DispatchResult(acknowledged, acknowledged ? effect : null);
+        } catch (DataAccessException | TransactionException e) {
+            log.warn("外发已响应但本地确认失败：outbox={} ticket={} exception={}",
+                    row.id(), row.ticketId(), e.getClass().getSimpleName());
+            return new DispatchResult(false, null);
+        }
+    }
+
+    private record DispatchResult(boolean sent, DownstreamEffect effect) {}
+
     /** 按动作分流：写回 → M1，通知 → d-notify。 */
-    private void retryOnce(OutboxRow row) {
+    private DownstreamEffect retryOnce(OutboxRow row) {
         if (!row.action().isRoomAction()) {
             notifications.send(row.action().idempotencyKeyFor(row.ticketId()),
                     row.action().templateCode(),
                     row.recipientId() == null ? 0L : row.recipientId(),
                     payload(row));
-            return;
+            return null;
         }
         DownstreamAction action = row.action().asDownstream();
         RoomWriteback request = row.payloadJson() == null
                 ? legacyWriteback(row, action)
                 : RoomWriteback.fromPayload(action, payload(row));
         if (row.action() == OutboxAction.BLOCK_ROOM) {
-            roomBlocks.block(row.ticketId(), request.roomId(), request.reason(), request.requestedBy());
-            return;
+            var result = roomBlocks.block(row.ticketId(), request.roomId(), request.reason(), request.requestedBy());
+            return new DownstreamEffect(action, true, result.affectedSeatCount(), null, List.of());
         }
-        roomBlocks.release(row.ticketId(), request.reason());
+        var result = roomBlocks.release(row.ticketId(), request.reason());
+        return new DownstreamEffect(action, true, null, result.restoredSeatCount(), result.stillBlockedSeats());
     }
 
     /** Pre-snapshot rows use the original START operator from the committed transition. */
@@ -182,7 +203,7 @@ public class OutboxDispatchService {
     private void scheduleNext(OutboxRow row, RuntimeException failure, Instant now) {
         String error = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
         if (row.attempts() >= BACKOFF.size()) {
-            outbox.markDead(row.id(), error, now);
+            outbox.markDead(row, error, now);
             log.error("outbox 补偿达到最大重试次数，转为 DEAD（需人工介入）：id={} ticket={} error={}",
                     row.id(), row.ticketId(), error);
             return;

@@ -1,15 +1,12 @@
 package com.fudan.csp.m3ticket.application;
 
-import com.fudan.csp.m3ticket.domain.ticket.DownstreamAction;
-import com.fudan.csp.m3ticket.domain.ticket.DownstreamUnavailableException;
-import com.fudan.csp.m3ticket.domain.ticket.RoomBlockPort;
-import com.fudan.csp.m3ticket.domain.ticket.TicketAction;
+import com.fudan.csp.m3ticket.domain.ticket.OutboxAction;
 import com.fudan.csp.m3ticket.domain.ticket.TransitionCommand;
 import com.fudan.csp.m3ticket.domain.ticket.TransitionOutcome;
 import com.fudan.csp.m3ticket.domain.ticket.TransitionOutcome.DownstreamEffect;
+import com.fudan.csp.m3ticket.infrastructure.M3OutboxRepository;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /**
@@ -17,8 +14,8 @@ import org.springframework.stereotype.Service;
  *
  * <p>顺序是契约与 R-14 一起定死的：</p>
  * <ol>
- *   <li>本地事务提交状态（{@link TicketTransitionWriter#apply}）</li>
- *   <li>再调用 M1 —— 调用失败不回滚本地，而是落 outbox 并回 202</li>
+ *   <li>本地事务提交状态和待发请求（{@link TicketTransitionWriter#apply}）</li>
+ *   <li>共用 outbox 认领，再调用 M1；未确认则回 202</li>
  * </ol>
  *
  * <p>为什么不能"调用成功再改状态"：M1 的成功可能发生在本地提交之前，
@@ -26,98 +23,75 @@ import org.springframework.stereotype.Service;
  * 反过来（本地先成功、M1 待补偿）至少 outbox 里有记录，可以人工兜底。
  * 契约 {@code /tickets/{id}:start} 的 description 明确选的是后者。</p>
  *
- * <p>哪一步要调 M1 由<b>数据</b>决定而不是由状态推断：开工看"是否已有生效阻断"，
- * 取消看同一列 —— 契约 {@code :cancel} 原文写的判据是 {@code roomBlockActive}。</p>
+ * <p>已生效阻断与尚未确认的下架都需要释放，判据由事务内快照决定。</p>
  */
 @Service
 public class TicketLifecycleService {
 
-    private static final Logger log = LoggerFactory.getLogger(TicketLifecycleService.class);
-
     private final TicketTransitionWriter writer;
-    private final RoomBlockPort roomBlocks;
+    private final M3OutboxRepository outbox;
+    private final OutboxDispatchService dispatcher;
 
-    public TicketLifecycleService(TicketTransitionWriter writer, RoomBlockPort roomBlocks) {
+    public TicketLifecycleService(TicketTransitionWriter writer, M3OutboxRepository outbox,
+            OutboxDispatchService dispatcher) {
         this.writer = writer;
-        this.roomBlocks = roomBlocks;
+        this.outbox = outbox;
+        this.dispatcher = dispatcher;
     }
 
     /** {@code DISPATCHED → IN_REPAIR}，并对教室下架（REQ-M3-003）。 */
     public TransitionOutcome start(TransitionCommand command, String idempotencyKey, String rawBody) {
-        return execute(command, idempotencyKey, rawBody, applied -> applied.roomBlockWasActive()
-                ? null
-                : DownstreamAction.BLOCK_ROOM);
+        return execute(command, idempotencyKey, rawBody, OutboxAction.BLOCK_ROOM);
     }
 
     /** {@code IN_REPAIR → COMPLETED}，不碰 M1：恢复发生在验收通过时。 */
     public TransitionOutcome complete(TransitionCommand command, String idempotencyKey, String rawBody) {
-        return execute(command, idempotencyKey, rawBody, applied -> null);
+        return execute(command, idempotencyKey, rawBody, null);
     }
 
     /** {@code COMPLETED → ACCEPTED}，并只释放本工单来源的阻断（REQ-M3-005 / REQ-X-002）。 */
     public TransitionOutcome accept(TransitionCommand command, String idempotencyKey, String rawBody) {
-        return execute(command, idempotencyKey, rawBody, applied -> applied.roomBlockWasActive()
-                ? DownstreamAction.RELEASE_ROOM
-                : null);
+        return execute(command, idempotencyKey, rawBody, OutboxAction.RELEASE_ROOM);
     }
 
     /** {@code COMPLETED → IN_REPAIR}：退回不碰 M1，座位仍处于维修下架状态。 */
     public TransitionOutcome reject(TransitionCommand command, String idempotencyKey, String rawBody) {
-        return execute(command, idempotencyKey, rawBody, applied -> null);
+        return execute(command, idempotencyKey, rawBody, null);
     }
 
     /** {@code REPORTED | DISPATCHED → CANCELLED}；此前已下架则必须释放（REQ-M3-007）。 */
     public TransitionOutcome cancel(TransitionCommand command, String idempotencyKey, String rawBody) {
-        return execute(command, idempotencyKey, rawBody, applied -> applied.roomBlockWasActive()
-                ? DownstreamAction.RELEASE_ROOM
-                : null);
+        return execute(command, idempotencyKey, rawBody, OutboxAction.RELEASE_ROOM);
     }
 
     /**
      * 本地事务 → 外部写回 → 按结果决定 200 还是 202。
      *
-     * @param sideEffect 由迁移前的数据决定要不要调 M1；{@code null} 表示不调
+     * @param action 查询本事务写入的待发任务；{@code null} 表示没有 M1 动作
      */
     private TransitionOutcome execute(TransitionCommand command, String idempotencyKey, String rawBody,
-            SideEffectRule sideEffect) {
+            OutboxAction action) {
         TicketTransitionWriter.Applied applied = writer.apply(command, idempotencyKey, rawBody);
 
-        DownstreamAction action = applied.alreadyProcessed() ? null : sideEffect.decide(applied);
-        if (action == null) {
+        var state = action == null ? Optional.<M3OutboxRepository.WritebackState>empty()
+                : outbox.findWriteback(applied.ticketId(), action);
+        if (state.isEmpty() || applied.alreadyProcessed() && "SENT".equals(state.get().status())) {
             return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
                     applied.occurredAt(), applied.alreadyProcessed(), null, null);
         }
 
-        RoomWriteback request = RoomWriteback.of(action, applied.ticketNo(), applied.roomId(), command.operatorId());
-        try {
-            DownstreamEffect effect = callM1(action, applied.ticketId(), request);
-            writer.markRoomBlockActive(applied.ticketId(), action == DownstreamAction.BLOCK_ROOM);
+        DownstreamEffect effect = dispatcher.dispatchInitial(state.get().id());
+        if (effect != null) {
             return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
-                    applied.occurredAt(), false, effect, null);
-        } catch (DownstreamUnavailableException e) {
-            log.warn("M1 写回失败，已进入补偿队列：工单 {} 动作 {}", applied.ticketNo(), action, e);
-            long outboxId = writer.enqueue(action, applied.ticketId(), request.toPayload(), e.getMessage());
-            DownstreamEffect effect = new DownstreamEffect(action, false, null, null, List.of());
+                    applied.occurredAt(), applied.alreadyProcessed(), effect, null);
+        }
+        if (outbox.findWriteback(applied.ticketId(), action).filter(row -> "SENT".equals(row.status())).isPresent()) {
             return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
-                    applied.occurredAt(), false, effect, outboxId);
+                    applied.occurredAt(), applied.alreadyProcessed(), null, null);
         }
-    }
-
-    private DownstreamEffect callM1(DownstreamAction action, long ticketId, RoomWriteback request) {
-        if (action == DownstreamAction.BLOCK_ROOM) {
-            RoomBlockPort.BlockResult result = roomBlocks.block(ticketId, request.roomId(),
-                    request.reason(), request.requestedBy());
-            return new DownstreamEffect(action, true, result.affectedSeatCount(), null, List.of());
-        }
-        RoomBlockPort.ReleaseResult result = roomBlocks.release(ticketId, request.reason());
-        return new DownstreamEffect(action, true, null, result.restoredSeatCount(),
-                result.stillBlockedSeats());
-    }
-
-    /** 由迁移前的工单数据决定这一步要不要调 M1；返回 {@code null} 表示不调。 */
-    @FunctionalInterface
-    private interface SideEffectRule {
-        DownstreamAction decide(TicketTransitionWriter.Applied applied);
+        return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
+                applied.occurredAt(), applied.alreadyProcessed(),
+                new DownstreamEffect(action.asDownstream(), false, null, null, List.of()), state.get().id());
     }
 
 }

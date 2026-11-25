@@ -18,8 +18,7 @@ import org.springframework.stereotype.Repository;
 /**
  * 外发补偿队列：M1 写回 + d-notify 通知（{@code V4} / {@code V6}，docs/02 §9.3）。
  *
- * <p>契约与 R-14 的顺序是"先提交本地状态、再调用外部服务"，因此外发失败时
- * 状态已经生效，只能靠这张表补：每次失败都必须留痕，<b>不允许静默丢弃</b>。</p>
+ * <p>本地状态与请求同事务提交，HTTP 在提交后执行；进程中断仍保留可重试记录。</p>
  *
  * <p>抢占用"把 {@code next_retry_at} 推到认领窗口之后"而不是 {@code SELECT ... FOR UPDATE}：
  * 后台任务要在这里发 HTTP，握着行锁发请求会把重试串行化，
@@ -46,9 +45,7 @@ public class M3OutboxRepository {
     /**
      * 记录一条待补偿的外发。
      *
-     * <p>{@code ON CONFLICT} 命中同一个幂等键时把已有记录重新置为 PENDING：
-     * 同一张工单的同一动作只应有一条补偿记录，重试历史写在 {@code attempts} 里，
-     * 而不是堆出一串重复行让人工逐个确认。</p>
+     * <p>同键只返回已有记录，不覆盖请求、认领期或死信状态。</p>
      *
      * @param recipientId 通知收件人；写回动作为 {@code null}
      * @param payload     通知模板变量或 M1 写回参数快照
@@ -63,9 +60,7 @@ public class M3OutboxRepository {
                         + " VALUES (:ticketId, :action, :key, 'PENDING', 0, :now, :error,"
                         + "         :recipientId, CAST(:payload AS jsonb), :now, :now)"
                         + " ON CONFLICT (idempotency_key) DO UPDATE"
-                        + "   SET status = 'PENDING', next_retry_at = :now, last_error = :error,"
-                        + "       updated_at = :now"
-                        + "   WHERE m3_outbox.status <> 'SENT'"
+                        + "   SET id = m3_outbox.id"
                         + " RETURNING id",
                 new MapSqlParameterSource("ticketId", ticketId)
                         .addValue("action", action.name())
@@ -75,12 +70,8 @@ public class M3OutboxRepository {
                         .addValue("payload", payloadJson)
                         .addValue("now", at(now)),
                 Long.class);
-        if (id != null) {
-            return id;
-        }
-        // 记录已是 SENT：说明这次外发其实早已成功，调用方无需再等补偿
-        return named.queryForObject("SELECT id FROM m3_outbox WHERE idempotency_key = :key",
-                new MapSqlParameterSource("key", action.idempotencyKeyFor(ticketId)), Long.class);
+        if (id == null) throw new IllegalStateException("外发入队缺少记录 ID");
+        return id;
     }
 
     /**
@@ -89,6 +80,15 @@ public class M3OutboxRepository {
      * @param limit 单轮最多认领多少条，避免一次把积压全部拉进内存
      */
     public List<OutboxRow> claimDue(Instant now, int limit) {
+        return claim(now, limit, null);
+    }
+
+    /** First HTTP attempt uses the same lease as the worker, but is not a retry. */
+    public Optional<OutboxRow> claimInitial(long id, Instant now) {
+        return claim(now, 1, id).stream().findFirst();
+    }
+
+    private List<OutboxRow> claim(Instant now, int limit, Long id) {
         RowMapper<OutboxRow> mapper = (rs, index) -> new OutboxRow(
                 rs.getLong("id"),
                 rs.getLong("ticket_id"),
@@ -97,14 +97,21 @@ public class M3OutboxRepository {
                 rs.getObject("recipient_id", Long.class),
                 rs.getString("payload"));
         List<OutboxRow> rows = named.query(
-                "UPDATE m3_outbox SET next_retry_at = :claimedUntil, attempts = attempts + 1,"
+                "UPDATE m3_outbox SET next_retry_at = :claimedUntil, attempts = attempts"
+                        + (id == null ? " + 1," : ",")
                         + " updated_at = :now"
-                        + " WHERE id IN (SELECT id FROM m3_outbox"
-                        + "              WHERE status = 'PENDING' AND next_retry_at <= :now"
-                        + "              ORDER BY next_retry_at LIMIT :limit FOR UPDATE SKIP LOCKED)"
+                        + " WHERE id IN (SELECT o.id FROM m3_outbox o"
+                        + "              WHERE o.status = 'PENDING' AND o.next_retry_at <= :now"
+                        + (id == null ? "" : " AND o.id = :id AND o.attempts = 0"
+                                + " AND o.last_error IS NULL AND o.next_retry_at = o.created_at")
+                        + " AND (o.action <> 'RELEASE_ROOM' OR NOT EXISTS"
+                        + " (SELECT 1 FROM m3_outbox b WHERE b.ticket_id = o.ticket_id"
+                        + " AND b.action = 'BLOCK_ROOM' AND b.status <> 'SENT'))"
+                        + " ORDER BY o.next_retry_at, o.id LIMIT :limit FOR UPDATE OF o SKIP LOCKED)"
                         + " RETURNING id, ticket_id, action, attempts, recipient_id, payload",
                 new MapSqlParameterSource("now", at(now))
                         .addValue("claimedUntil", at(now.plus(CLAIM_WINDOW)))
+                        .addValue("id", id)
                         .addValue("limit", limit), mapper);
         return rows;
     }
@@ -115,11 +122,20 @@ public class M3OutboxRepository {
                 new MapSqlParameterSource("id", outboxId).addValue("now", at(now)));
     }
 
+    /** attempts is the fencing generation; an expired worker cannot change a newer claim. */
+    public boolean markSent(OutboxRow row, Instant now) {
+        return named.update("UPDATE m3_outbox SET status = 'SENT', sent_at = :now, updated_at = :now,"
+                        + " last_error = NULL WHERE id = :id AND status = 'PENDING' AND attempts = :attempts",
+                new MapSqlParameterSource("id", row.id()).addValue("attempts", row.attempts())
+                        .addValue("now", at(now))) == 1;
+    }
+
     /** 按 docs/02 §9.3 的退避表安排下一次重试。 */
     public void markRetry(long outboxId, int attempts, Duration backoff, String error, Instant now) {
         named.update("UPDATE m3_outbox SET next_retry_at = :next, last_error = :error, updated_at = :now"
-                        + " WHERE id = :id",
+                        + " WHERE id = :id AND status = 'PENDING' AND attempts = :attempts",
                 new MapSqlParameterSource("id", outboxId)
+                        .addValue("attempts", attempts)
                         .addValue("next", at(now.plus(backoff)))
                         .addValue("error", error)
                         .addValue("now", at(now)));
@@ -133,6 +149,22 @@ public class M3OutboxRepository {
                         .addValue("error", error)
                         .addValue("now", at(now)));
     }
+
+    public void markDead(OutboxRow row, String error, Instant now) {
+        named.update("UPDATE m3_outbox SET status = 'DEAD', last_error = :error, updated_at = :now"
+                        + " WHERE id = :id AND status = 'PENDING' AND attempts = :attempts",
+                new MapSqlParameterSource("id", row.id()).addValue("attempts", row.attempts())
+                        .addValue("error", error).addValue("now", at(now)));
+    }
+
+    public Optional<WritebackState> findWriteback(long ticketId, OutboxAction action) {
+        return named.query("SELECT id, status FROM m3_outbox WHERE ticket_id = :ticketId AND action = :action",
+                new MapSqlParameterSource("ticketId", ticketId).addValue("action", action.name()),
+                (rs, index) -> new WritebackState(rs.getLong("id"), rs.getString("status")))
+                .stream().findFirst();
+    }
+
+    public record WritebackState(long id, String status) {}
 
     /**
      * 已知永远发不出去时直接置 DEAD（例如通知收件人算不出来）。
