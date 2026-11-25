@@ -12,4 +12,5 @@ env:
   TEST_CLOUD_OFFLINE_ENV_FILE: ${{ vars.TEST_CLOUD_OFFLINE_ENV_FILE }}
   TEST_CLOUD_KEY_PROBE_IMAGE: ${{ vars.TEST_CLOUD_KEY_PROBE_IMAGE }}
   TEST_CLOUD_BUILD_LOG_FILE: ${{ vars.TEST_CLOUD_BUILD_LOG_FILE }}
+  TEST_CLOUD_WATCH_DEPLOY_FILE: ${{ vars.TEST_CLOUD_WATCH_DEPLOY_FILE }}
 run: make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-test-ci ENV=test CLOUD=1

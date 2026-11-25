@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Serialize cloud deployments across checkouts and reuse trusted production entrypoints."""
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from cloud_config import (ROOT, Failure, build_contexts, checked, configuration,
                           outside_checkout, render, run, secret_file)
 from cloud_log import run_build
 from cloud_lock import deployment_lock
+from cloud_watch_deploy import watch_deployment
 
 
 def host_checked(child):
@@ -57,8 +59,11 @@ def execute(operation, environment):
         print("CLOUD_READY environment=" + environment + " configuration=validated")
         return
     state = outside_checkout(os.getenv("CLOUD_STATE_DIR") or "/var/lib/csp")
-    with deployment_lock(state / "deploy.lock"):
+    watches = watch_deployment(state) if environment == "test" else nullcontext(None)
+    with watches as hook, deployment_lock(state / "deploy.lock"):
         if environment == "test":
+            if hook:
+                hook.before()
             # Always derive runtime source from this checked out commit.
             child.update(source_metadata(child))
             model = render(environment, child, files, env_file)
@@ -86,6 +91,8 @@ def execute(operation, environment):
                           log_file=os.getenv("CLOUD_BUILD_LOG_FILE"), timeout=3600)
             run([sys.executable, "-B", str(ROOT / "scripts/check-deploy-version.py"), "test",
                  child["GIT_COMMIT_ID"]], child, timeout=60)
+            if hook:
+                hook.success(child["GIT_COMMIT_ID"])
         else:
             model = render(environment, child, files, env_file)
             child.update(RELEASE_APPROVED="yes", RELEASE_ENV_FILE=str(env_file),
@@ -96,7 +103,7 @@ def execute(operation, environment):
                                     env=child, cwd=ROOT, timeout=3600)
             if result.returncode:
                 raise Failure("CLOUD_PRODUCTION_FAILED")
-        print("CLOUD_DEPLOYED environment=" + environment + " operation=" + operation)
+    print("CLOUD_DEPLOYED environment=" + environment + " operation=" + operation)
 
 
 if __name__ == "__main__":
