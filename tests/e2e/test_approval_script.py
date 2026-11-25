@@ -75,6 +75,30 @@ def configured(origin):
 
 
 class ApprovalScriptTests(unittest.TestCase):
+    def test_req_x_011_negative_submission_precheck_is_not_a_durable_receipt(self):
+        def dispatch(_):
+            return 409, {"code": "APPROVAL_RULE_AMBIGUOUS", "message": "fixture ambiguity",
+                         "traceId": str(uuid.uuid4()), "details": {}}
+
+        with http_fixture(dispatch) as (origin, _):
+            result = configured(origin).submit(("2026-12-01T09:00:00+08:00", "2026-12-01T10:00:00+08:00"),
+                                               "精确用途", expected=(409,))
+            self.assertEqual("APPROVAL_RULE_AMBIGUOUS", result["code"])
+
+    def test_req_m2_009_optional_null_addresses_preserve_actual_recipient_identity(self):
+        message = {"messageId": "ntf_recipient", "bizKey": "event", "templateCode": "M2_WORKFLOW_EVENT",
+                   "status": "SENT", "channel": "LOG", "body": "真实测试",
+                   "recipients": [{"userId": 11, "email": None, "wechatOpenId": None}]}
+
+        def dispatch(request):
+            if request["method"] == "PUT":
+                return 200, {"messageId": "ntf_recipient", "readAt": "2026-11-25T02:00:00Z"}
+            own = "/messages?" in request["path"] or request["headers"]["Authorization"] == "Bearer student-fixture"
+            return 200, {"items": [message] if own else [], "total": int(own)}
+
+        with http_fixture(dispatch) as (origin, _):
+            configured(origin).notification_projection("event", "student")
+
     def test_req_x_011_projection_pages_include_later_inbox_records(self):
         def dispatch(request):
             page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(request["path"]).query)["page"][0])
