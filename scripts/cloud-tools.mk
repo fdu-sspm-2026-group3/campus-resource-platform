@@ -14,6 +14,10 @@ export IDENTITY_KEY_DIRECTORY IDENTITY_RECEIPT_KEY_DIRECTORY
 test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow test-cloud-production test-cloud-images
 .PHONY: test-cloud-offline
 test-cloud: test-cloud-offline
+.PHONY: test-cloud-python-compat
+test-cloud: test-cloud-python-compat
+test-cloud-python-compat: ## 云端Python3.10语法、模块加载及流式哈希回归
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_python_compat.py' -v
 test-cloud-offline:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_offline.py' -v
 .PHONY: cloud-offline-export cloud-offline-verify cloud-offline-send cloud-offline-import

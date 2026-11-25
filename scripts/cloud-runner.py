@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Explicit runner lifecycle; bootstrap never registers a privileged deployment runner."""
-import hashlib
 import os
 import posixpath
 from pathlib import Path
@@ -11,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 from identity_secret_files import Failure, path_checked
+from cloud_oci import file_digest
 
 MAX_RUNNER_DOWNLOAD = 536870912
 
@@ -34,9 +34,7 @@ def download(url, checksum, destination):
                         "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "300",
                         "--max-filesize", str(MAX_RUNNER_DOWNLOAD), url, "-o", str(destination)], check=True,
                        capture_output=True, timeout=310)
-        with destination.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != checksum:
+        if file_digest(destination) != checksum:
             raise Failure("RUNNER_CHECKSUM_MISMATCH")
     except (OSError, subprocess.SubprocessError):
         raise Failure("RUNNER_DOWNLOAD_FAILED") from None
@@ -154,9 +152,8 @@ def probe():
     url = release_checked(version, checksum)
     archive = target / ("actions-runner-linux-x64-" + version + ".tar.gz")
     if archive.exists():
-        with archive.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != checksum:
-                raise Failure("RUNNER_CHECKSUM_MISMATCH")
+        if file_digest(archive) != checksum:
+            raise Failure("RUNNER_CHECKSUM_MISMATCH")
     else:
         download(url, checksum, archive)
     with tempfile.TemporaryDirectory(prefix=".probe-", dir=target) as folder:
