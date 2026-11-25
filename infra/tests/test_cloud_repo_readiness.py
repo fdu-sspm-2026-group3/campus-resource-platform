@@ -77,10 +77,10 @@ class RepoReadinessTest(unittest.TestCase):
         variables = {name: "/private/fixture" for name in self.module.TEST_PATHS | self.module.PROD_PATHS}
         variables.update(CLOUD_RUNNER_READY="true", TEST_CLOUD_OFFLINE_ENABLED="true",
                          TEST_CLOUD_OFFLINE_ENV_FILE="/private/test/offline.env")
-        self.responses[prefix + "/actions/variables?per_page=100&page=1"] = (200, {
+        self.responses[prefix + "/actions/variables?per_page=30&page=1"] = (200, {
             "variables": [{"name": name, "value": value} for name, value in variables.items()]})
         for name in ("test", "production"):
-            self.responses[prefix + "/environments/" + name + "/variables?per_page=100&page=1"] = (200, {"variables": []})
+            self.responses[prefix + "/environments/" + name + "/variables?per_page=30&page=1"] = (200, {"variables": []})
         self.responses[prefix + "/environments/test"] = (200, {"protection_rules": []})
         self.responses[prefix + "/environments/production"] = (200, {
             "protection_rules": [{"type": "required_reviewers", "prevent_self_review": True,
@@ -135,16 +135,16 @@ class RepoReadinessTest(unittest.TestCase):
             value = self.inspect()
             self.assertEqual("unknown", value["checks"]["runner"]["state"])
             self.assertNotIn("private.fixture.token", json.dumps(value))
-        self.responses[prefix + "/actions/variables?per_page=100&page=1"][1]["variables"] = [
+        self.responses[prefix + "/actions/variables?per_page=30&page=1"][1]["variables"] = [
             {"name": "CLOUD_RUNNER_READY", "value": "true"}]
         self.assertEqual("blocked", self.inspect()["checks"]["testVariables"]["state"])
 
     def test_req_p_014_environment_cannot_enable_repository_job_condition(self):
         prefix = self.module.PREFIX
-        rows = self.responses[prefix + "/actions/variables?per_page=100&page=1"][1]["variables"]
+        rows = self.responses[prefix + "/actions/variables?per_page=30&page=1"][1]["variables"]
         rows[:] = [row for row in rows if row["name"] != "CLOUD_RUNNER_READY"]
         for environment in ("test", "production"):
-            self.responses[prefix + "/environments/" + environment + "/variables?per_page=100&page=1"] = (
+            self.responses[prefix + "/environments/" + environment + "/variables?per_page=30&page=1"] = (
                 200, {"variables": [{"name": "CLOUD_RUNNER_READY", "value": "true"}]})
         value = self.inspect()
         self.assertEqual("blocked", value["checks"]["testVariables"]["state"])
@@ -158,6 +158,23 @@ class RepoReadinessTest(unittest.TestCase):
         self.assertEqual("blocked", self.inspect()["checks"]["workflow"]["state"])
         self.responses[prefix + "/actions/runners?per_page=100&page=1"] = (200, {"runners": [None]})
         self.assertEqual("unknown", self.inspect()["checks"]["runner"]["state"])
+
+    def test_req_p_014_variable_pagination_reads_later_page_and_rejects_truncation(self):
+        prefix = self.module.PREFIX
+        path = prefix + "/actions/variables"
+        first = path + "?per_page=30&page=1"
+        second = path + "?per_page=30&page=2"
+        original = self.responses[first]
+        self.responses[first] = (200, {"variables": [
+            {"name": "UNUSED_" + str(index), "value": ""} for index in range(30)]})
+        self.responses[second] = original
+        self.assertEqual("ready", self.inspect()["checks"]["testVariables"]["state"])
+        self.assertIn(second, self.calls)
+        for page in range(1, 11):
+            self.responses[path + "?per_page=30&page=" + str(page)] = self.responses[first]
+        value = self.inspect()
+        self.assertEqual("unknown", value["checks"]["testVariables"]["state"])
+        self.assertEqual("GITHUB_PAGE_LIMIT", value["checks"]["testVariables"]["code"])
 
     def test_req_p_013_make_without_auth_and_private_token_file_never_echo_secret(self):
         child = {key: value for key, value in os.environ.items() if key not in ("GH_TOKEN", "GITHUB_TOKEN")}
