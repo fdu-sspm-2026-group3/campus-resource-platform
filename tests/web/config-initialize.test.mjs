@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { resolve, dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readFile } from 'node:fs/promises'
+import { createServer as createHttpServer } from 'node:http'
 
 const require = createRequire(resolve('web/package.json'))
 const Vue = require('vue')
@@ -393,4 +394,39 @@ test('req_d_005_different_body_receipt_conflict_keeps_its_distinct_contract_erro
   assert.equal(form.note.value, '')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].method, 'POST')
+})
+
+test('req_d_005_native_fetch_socket_response_loss_replays_the_same_initialization', async () => {
+  const requests = []
+  const listener = createHttpServer(async (request, reply) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    requests.push({ path: request.url, method: request.method, headers: request.headers, body })
+    if (requests.length === 1) { request.socket.destroy(); return }
+    reply.writeHead(201, { 'Content-Type': 'application/json', ETag: '"1"' })
+    reply.end(JSON.stringify(config('73', 120)))
+  })
+  await new Promise(resolve => listener.listen(0, '127.0.1', resolve))
+  const origin = 'http://127.0.1:' + listener.address().port
+  globalThis.fetch = (path, options) => originalFetch(origin + path, options)
+  try {
+    const form = await model()
+    assert.equal(await form.submit(), null)
+    assert.match(form.error.value, /重试/)
+    assert.deepEqual(await form.submit(), config('73', 120))
+    assert.equal(requests.length, 2)
+    const [first, replay] = requests
+    assert.equal(first.path, '/api/d/identity/v1/configs/' + configKey('73') + ':initialize')
+    assert.equal(first.method, 'POST')
+    assert.deepEqual(JSON.parse(first.body), { value: 120 })
+    assert.equal(first.headers.authorization, 'Bearer synthetic-config-ui-token')
+    assert.ok(first.headers['x-request-id'])
+    assert.match(first.headers['idempotency-key'], /^[0-9a-f-]{36}$/i)
+    assert.equal(replay.headers['idempotency-key'], first.headers['idempotency-key'])
+    assert.equal(replay.path, first.path)
+    assert.equal(replay.body, first.body)
+  } finally {
+    listener.closeAllConnections()
+    await new Promise(resolve => listener.close(resolve))
+  }
 })
