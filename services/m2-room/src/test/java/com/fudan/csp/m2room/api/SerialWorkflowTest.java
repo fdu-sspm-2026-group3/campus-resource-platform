@@ -5,10 +5,47 @@ import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.fudan.csp.m2room.application.WorkflowNodes;
+import com.fudan.csp.m2room.infrastructure.BookingWorkflowRepository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class SerialWorkflowTest extends CompleteWorkflowFixture {
     @Autowired WorkflowNodes nodes;
+    @Autowired BookingWorkflowRepository bookings;
+    @Autowired PlatformTransactionManager manager;
+
+    @Test void req_m2_005_lockedExpiryReturnsBoundaryResultAndPreservesTransferredSnapshot() throws Exception {
+        rules("direct-expiry", rule("ANY", "ANY", 1, 1, 240, 1, 7));
+        long id = submit("direct-expiry");
+        ok(action(id, 20, "transfer", "move-expiry", Map.of("approverId", 30, "reason", "转交后保留截止")), 200);
+        var before = detail(id).path("approvalChain").deepCopy();
+        int recordCount = jdbc.queryForObject("SELECT count(*) FROM approval_record", Integer.class);
+        int eventCount = jdbc.queryForObject("SELECT count(*) FROM m2_event_outbox", Integer.class);
+        var tx = new TransactionTemplate(manager);
+        Boolean notDue = tx.execute(s -> nodes.expireLocked(bookings.lock(id), NOW.plusSeconds(59)));
+        assertThat(notDue).isFalse();
+        assertThat(detail(id).path("approvalChain")).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record", Integer.class)).isEqualTo(recordCount);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m2_event_outbox", Integer.class)).isEqualTo(eventCount);
+        Boolean expired = tx.execute(s -> nodes.expireLocked(bookings.lock(id), NOW.plusSeconds(60)));
+        assertThat(expired).isTrue();
+        assertExpiredWithEvents(id, 60);
+        var chain = detail(id).path("approvalChain");
+        for (int i = 0; i < 2; i++) {
+            for (String field : List.of("approverId", "assignedApproverId", "timeoutMinutes", "deadlineAt")) {
+                assertThat(chain.get(i).path(field)).as("level %s %s", i + 1, field)
+                        .isEqualTo(before.get(i).path(field));
+            }
+        }
+        assertThat(chain.get(0).path("approverId").asLong()).isEqualTo(20);
+        assertThat(chain.get(0).path("assignedApproverId").asLong()).isEqualTo(30);
+        assertThat(chain.get(1).path("timeoutMinutes").asInt()).isEqualTo(7);
+        Boolean finalized = tx.execute(s -> nodes.expireLocked(bookings.lock(id), NOW.plusSeconds(60)));
+        assertThat(finalized).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record", Integer.class)).isEqualTo(recordCount + 1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m2_event_outbox", Integer.class)).isEqualTo(eventCount + 2);
+    }
 
     @Test void req_m2_005_expirySkipsLockedAndFutureBookingsThenPersistsEachTransitionExactlyOnce() throws Exception {
         rules("due-chain", rule("ANY", "ANY", 1, 1, 240, 1, 2));
