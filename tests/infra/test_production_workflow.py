@@ -33,6 +33,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(upload["with"]["name"].startswith("csp-release-"))
         self.assertIn("release-manifest.json", upload["with"]["path"])
 
+    def test_req_p_032_cloud_static_gate_runs_environment_credentials_and_production_regressions(self):
+        commands = "\n".join(step.get("run", "") for step in self.jobs["static"]["steps"])
+        for target in ("test-compose-isolation", "test-identity-tools", "test-production"):
+            self.assertIn(target, commands)
+
     def test_req_p_032_prod_deployment_keeps_approval_and_uses_published_run(self):
         job = self.jobs["deploy-prod"]
         self.assertIn("publish-images", job["needs"])
