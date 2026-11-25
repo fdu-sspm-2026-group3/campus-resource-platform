@@ -202,13 +202,13 @@ public class OutboxDispatchService {
 
     private void scheduleNext(OutboxRow row, RuntimeException failure, Instant now) {
         String error = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
-        if (row.attempts() >= BACKOFF.size()) {
+        if (row.retryAttempts() >= BACKOFF.size()) {
             outbox.markDead(row, error, now);
             log.error("outbox 补偿达到最大重试次数，转为 DEAD（需人工介入）：id={} ticket={} error={}",
                     row.id(), row.ticketId(), error);
             return;
         }
-        Duration backoff = BACKOFF.get(row.attempts());
+        Duration backoff = BACKOFF.get(row.retryAttempts());
         outbox.markRetry(row.id(), row.attempts(), backoff, error, now);
         log.warn("outbox 补偿失败，{} 后重试：id={} attempt={} error={}",
                 backoff, row.id(), row.attempts(), error);
