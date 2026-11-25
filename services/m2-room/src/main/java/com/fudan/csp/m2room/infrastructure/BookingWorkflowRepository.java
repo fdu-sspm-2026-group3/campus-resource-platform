@@ -133,14 +133,16 @@ public class BookingWorkflowRepository {
             Instant to, int page, int pageSize) {
         if (page < 1 || pageSize < 1 || pageSize > 100 || applicant != null && applicant < 1
                 || from != null && to != null && !from.isBefore(to)
-                || status != null && !status.matches("PENDING_L[1-9][0-9]*|APPROVED|REJECTED|EXPIRED|CANCELLED")) {
+                || status != null && !status.matches("PENDING_L[1-9][0-9]*|CANCEL_PENDING_L[1-8]|APPROVAL_PENDING_SYNC|APPROVED|REJECTED|EXPIRED|CANCELLED")) {
             throw BookingFailure.invalid();
         }
         String sql = " FROM room_booking b WHERE b.deleted_at IS NULL AND (b.applicant_id=?"
                 + (approverAllowed ? " OR EXISTS(SELECT 1 FROM approval_node n WHERE n.booking_id=b.id"
-                + " AND n.approver_user_id=? AND n.deleted_at IS NULL)" : "") + ")";
+                + " AND (n.approver_user_id=? OR n.assigned_approver_id=?) AND n.deleted_at IS NULL)"
+                + " OR EXISTS(SELECT 1 FROM cancellation_node c WHERE c.booking_id=b.id"
+                + " AND c.assigned_approver_id=? AND c.deleted_at IS NULL)" : "") + ")";
         List<Object> args = new ArrayList<>(); args.add(subject);
-        if (approverAllowed) args.add(subject);
+        if (approverAllowed) { args.add(subject); args.add(subject); args.add(subject); }
         if (applicant != null) { sql += " AND b.applicant_id=?"; args.add(applicant); }
         if (status != null) { sql += " AND b.status=?"; args.add(status); }
         if (from != null) { sql += " AND b.time_from>=?"; args.add(BookingSubmissionRepository.at(from)); }
@@ -162,7 +164,7 @@ public class BookingWorkflowRepository {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public JsonNode timelineForManager(long id) {
         projection(id);
-        var records = jdbc.query("SELECT id,action,actor_type,actor_id,level,opinion,from_status,to_status,occurred_at"
+        var records = jdbc.query("SELECT id,action,actor_type,actor_id,level,opinion,from_status,to_status,occurred_at,details::text"
                         + " FROM approval_record WHERE booking_id=? AND deleted_at IS NULL ORDER BY occurred_at,id",
                 (rs, index) -> {
                     ObjectNode row = json.createObjectNode();
@@ -172,6 +174,7 @@ public class BookingWorkflowRepository {
                     row.put("toStatus", rs.getString("to_status"));
                     if (rs.getString("opinion") != null) row.put("opinion", rs.getString("opinion"));
                     row.put("occurredAt", rs.getObject("occurred_at", OffsetDateTime.class).toInstant().toString());
+                    row.set("details", parse(rs.getString("details")));
                     return row;
                 }, id);
         return json.valueToTree(Map.of("bookingId", id, "records", records));

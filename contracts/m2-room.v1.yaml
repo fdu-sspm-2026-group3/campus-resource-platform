@@ -7,7 +7,7 @@ info:
   description: |
     G2-12 契约草案；接口定义不代表已实现、已验收或已冻结。
     基础路径 /api/m2/v1。仅访问 db_m2_<env>，跨服务能力只能通过 HTTP 获取。
-    本次按任务发起人确认，定义明确流程；已通过申请的撤销审批、转交、通过后再驳回另行确认。
+    本次持续实施授权明确多级规则、超时、转交及已通过申请撤销审批；不允许已通过申请直接驳回。
     JWT 使用 D-identity JWKS 本地验签；提交权限调用 D-identity 判定，不硬编码角色名。
     所有写操作必须幂等；外部副作用在本地状态事务提交后执行，失败保留待发/补偿记录。
     通知、审计失败不阻断业务。冲突、占用和释放只调用 M1，不在 M2 重复实现。
@@ -74,19 +74,18 @@ x-submission-policy:
     审批链配置缺失、时长超限或上游校验失败均不新增申请、节点或提交记录。
     既有成功请求的幂等回放仍先检查当前提交权限，然后返回首次结果，不重新选择审批人或套用新上限。
     提交时的 M1 预校验属于 G2-22，须在剧本登记为 G2-15 的支撑工作，不能等到终审才校验。
-x-pending-decisions:
-  - "ADR-0002 U-01/U-02：本块明确按教室绑定单级流程和指定用户；多级匹配、接管及扩展资源范围仍待确认。"
-  - "U-03/U-04/U-05：已通过撤销审批、转交、通过后驳回未定义；REQ-M2-007/008 仅部分覆盖。"
-  - "U-06：M2 确认采用配置中心按教室设置分钟上限，初值 60；提供方契约登记、种子和真实联调尚未完成。"
-  - "U-07/U-08：按级超时、截止边界及跨服务竞争后续确认；预校验不是资源锁。"
-  - "分页、时间筛选、响应裁剪及幂等作用域为草案提出的接口细节，待消费方评审后冻结。"
+x-complete-policy:
+  authority: "2026-11-25持续实施授权；不代填项目人工验收或ADR评审。"
+  cancellation: "已批准申请cancel发起同原始快照链撤销审批；末级通过才release，拒绝/超时保留原占用。"
+  notify: "M2_WORKFLOW_EVENT变量bookingId/roomId/action/status/level/timeFrom/timeTo；recipients仅userId，AUTO。"
+  audit: "每条业务记录原子保存audit与通知outbox，HTTP在事务外；当前管理权限才查询及重试DEAD，重校验因果。"
 x-approval-recheck-task:
   id: "TASK-M2-APPROVAL-RECHECK"
   block: "G2-22-C2/T2/F2/D2"
   requirements: ["REQ-M2-006", "REQ-X-003", "REQ-X-007"]
   sequence: "contract(m2-room) → test(m2-room) 真实红测试 → fix(m2-room) → docs"
   decision: "采用事务外 HTTP 复查并在提交事务中重新校验状态；不在数据库锁内等待上游。"
-  limitation: "availability-check 不是资源锁；检查与阻断之间的跨服务竞争仍待 U-08 冻结。"
+  limitation: "availability-check不是资源锁，最终资源占用必须由M1原子claim确认。"
 x-web-consumption:
   requirements: ["REQ-M2-002", "REQ-M2-007", "REQ-M1-013"]
   routes: ["/student/room-booking", "/admin/room"]
@@ -95,7 +94,7 @@ x-web-consumption:
     管理列表只显示后端当前主体可见结果；只有当前指定审批人且有当前审批权限才展示操作。
     写请求的一次意图使用固定幂等键，重复点击共用请求；网络失败保留表单和键，编辑形成新意图。
     202 DOWNSTREAM_SYNC_PENDING 表示状态已保存，不能当作失败重新创建审批；刷新详情查看 syncStatus。
-    待审批申请允许本人撤销，APPROVED 不展示直接取消；不推测尚未确认的撤销审批流程。
+    待审批申请允许本人撤销；APPROVED展示申请撤销审批，明确保留原占用至末级通过。
     时区显式采用 Asia/Shanghai，起止整点；时长限制由服务端读取教室配置并执行，不在网页硬编码60。
     学生界面在375px下可用；手机号只在提交输入，不放入列表、详情或缓存。
 servers:
@@ -360,10 +359,11 @@ paths:
       summary: "当前节点驳回申请"
       x-requirements: ["REQ-M2-004", "REQ-X-004"]
       description: |
-        与通过操作使用相同权限和当前节点资格校验。仅待审批状态可驳回，理由去除首尾空白后至少五个字符。
+        与通过操作使用相同权限和当前节点资格校验。仅当前普通或撤销审批节点可驳回，理由去除首尾空白后至少五个字符。
+        撤销审批驳回回到APPROVED并保留原占用，不能解除其他资源来源。
         进入 REJECTED，原子写入节点和审批记录；若此前确有本申请阻断，在事务后调用 M1 release。
         仅解除 source=M2_APPROVAL、sourceRef=id 的阻断，幂等键 M2_APPROVAL:{id}:release。
-        不定义 APPROVED → REJECTED；已通过后驳回的冲突留待 U-03 解决。
+        不允许APPROVED直接驳回；终审claim确知冲突由系统收敛REJECTED。
       parameters:
         - { $ref: "#/components/parameters/IdempotencyKey" }
       requestBody:
@@ -388,12 +388,14 @@ paths:
     post:
       tags: ["RoomBookings"]
       operationId: "cancelPendingRoomBooking"
-      summary: "申请人在最终通过前撤销"
+      summary: "申请人撤销待审申请或申请撤销已通过预约"
       x-requirements: ["REQ-M2-007"]
       description: |
         仅申请人本人、仅 PENDING_Ln 可直接撤销，变为 CANCELLED，并保留业务记录。
         不能通过其他人的申请 id 或管理员身份绕过申请人限制。
-        已通过申请须另走撤销审批，协议待 U-04 确认；本操作不覆盖该流程，不得直接释放已通过的占用。
+        已APPROVED进入CANCEL_PENDING_L1并创建原始approverId/timeoutMinutes快照的撤销链。
+        逐级approve/reject使用当前撤销节点；拒绝/超时回APPROVED，最后通过CANCELLED并RELEASE_ROOM。
+        撤销审批中新的cancel拒绝，同键回放原回执；网络未知回执不反转既有结果。
         不能直接处理的终态返回 BOOKING_ALREADY_FINALIZED；同键重试返回首次结果。
       parameters:
         - { $ref: "#/components/parameters/IdempotencyKey" }
@@ -420,7 +422,7 @@ paths:
       description: |
         与详情相同的访问范围，按 occurredAt、记录 id 升序返回完整业务记录，含动作、操作者及前后状态。
         从 M2 审批记录聚合；集中审计仍上报 D-identity，不替代集中审计系统。
-        不返回手机号、JWT 或敏感请求内容；转交操作未定义，不能宣称已覆盖。
+        不返回手机号、JWT或敏感请求内容；details包含转交双方fromApproverId/toApproverId。
       responses:
         "200": { $ref: "#/components/responses/Timeline" }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -486,7 +488,7 @@ components:
       description: "本地状态已提交，M1 同步待补偿；不得当作操作回滚或再次创建审批动作。查询详情跟踪结果。"
       headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
       content:
-        application/json: { schema: { $ref: "#/components/schemas/SyncPending" }, example: { code: "DOWNSTREAM_SYNC_PENDING", message: "审批已保存，座位同步待完成", traceId: "11111111-1111-4111-8111-111111111111", details: { bookingId: 5521, status: "APPROVED", syncStatus: "PENDING" } } }
+        application/json: { schema: { $ref: "#/components/schemas/SyncPending" }, example: { code: "DOWNSTREAM_SYNC_PENDING", message: "审批已保存，座位同步待完成", traceId: "11111111-1111-4111-8111-111111111111", details: { bookingId: 5521, status: "APPROVAL_PENDING_SYNC", syncStatus: "PENDING" } } }
     BadRequest:
       description: "INVALID_ARGUMENT（参数、整点或时长等校验失败）；驳回理由缺失/不足五字使用 REJECT_REASON_REQUIRED。"
       headers: { X-Request-Id: { $ref: "#/components/headers/RequestId" }, X-Service-Version: { $ref: "#/components/headers/ServiceVersion" } }
@@ -638,6 +640,7 @@ components:
         fromStatus: { anyOf: [{ $ref: "#/components/schemas/BookingStatus" }, { type: "null" }] }
         toStatus: { $ref: "#/components/schemas/BookingStatus" }
         occurredAt: { type: "string", format: "date-time" }
+        details: { type: object, additionalProperties: true }
     ErrorCode:
       type: "string"
       enum:

@@ -41,4 +41,17 @@ class WorkflowRecoveryTest extends CompleteWorkflowFixture {
         method.invoke(dispatcher, NOW.plusSeconds(60));
         assertThat(WRITES).hasSize(3);
     }
+    @Test void req_x_007_concurrentEventDispatchersClaimEachEventOnlyOnce() throws Exception {
+        submit("concurrent-events");
+        var dispatcher = context.getBean(com.fudan.csp.m2room.application.WorkflowEventDispatcher.class);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            WRITES.clear();
+            var one = pool.submit(() -> dispatcher.dispatchDue(NOW));
+            var two = pool.submit(() -> dispatcher.dispatchDue(NOW));
+            assertThat(one.get(20, TimeUnit.SECONDS) + two.get(20, TimeUnit.SECONDS)).isEqualTo(3);
+            assertThat(WRITES.stream().filter(w -> w.startsWith("audit:")).count()).isEqualTo(1);
+            assertThat(WRITES.stream().filter(w -> w.startsWith("notify:")).count()).isEqualTo(2);
+        } finally { pool.shutdownNow(); }
+    }
 }
