@@ -44,6 +44,8 @@ class Fixture:
         self.preferences = {12: ["EMAIL", "LOG"], 13: []}
         self.read_at = None
         self.allowed, self.commit, self.fail_once = True, COMMIT, False
+        self.fail_restore, self.restore_failed, self.attempt_success = False, False, True
+        self.restore_snapshot = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.fixture = self
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -78,6 +80,11 @@ class Fixture:
             if self.fail_once:
                 self.fail_once = False
                 return self.error(400, "INVALID_ARGUMENT")
+            if self.fail_restore and body["channels"] == ["EMAIL", "LOG"]:
+                self.fail_restore = False
+                self.restore_failed = True
+                self.restore_snapshot = list(self.calls)
+                return self.error(400, "INVALID_ARGUMENT")
             key = (user, headers["Idempotency-Key"])
             if key in self.receipts:
                 if self.receipts[key] != body["channels"]:
@@ -99,7 +106,7 @@ class Fixture:
                     "createdAt": "2026-11-25T12:00:00Z", "sentAt": "2026-11-25T12:00:00Z"}
             return 200 if exists else 202, self.messages[key]
         if tail.startswith("/messages/") and tail.endswith("/attempts"):
-            return 200, [{"sequence": 1, "channel": "LOG", "success": True, "error": None,
+            return 200, [{"sequence": 1, "channel": "LOG", "success": self.attempt_success, "error": None,
                           "attemptedAt": "2026-11-25T12:00:00Z"}]
         if tail.startswith("/messages/"):
             if user == 13:
@@ -207,6 +214,33 @@ class NotifyAcceptanceTest(unittest.TestCase):
         self.http.preferences[12] = ["EMAIL"]
         self.run_cli("restore", expected=1)
         self.assertEqual(self.http.preferences[12], ["EMAIL"])
+
+    def test_req_d_013_resume_restore_does_not_repeat_acceptance_writes(self):
+        self.http.fail_restore = True
+        self.run_cli(expected=1)
+        self.assertTrue(self.http.restore_failed)
+        before = len(self.http.calls)
+        self.run_cli()
+        resumed = self.http.calls[before:]
+        self.assertFalse(any(method == "POST" and path.endswith("/messages")
+                             for method, path, _, _ in resumed))
+        self.assertEqual(self.http.preferences[12], ["EMAIL", "LOG"])
+
+    def test_req_d_013_failed_log_attempt_cannot_be_reported_as_delivered(self):
+        self.http.attempt_success = False
+        self.run_cli(expected=1)
+
+    def test_req_d_013_symlink_or_hardlink_credentials_reject_before_http(self):
+        source = self.folder / "student.json"
+        alias = self.folder / "alias.json"
+        alias.symlink_to(source)
+        self.settings["student"]["headersFile"] = str(alias)
+        self.run_cli(expected=1)
+        self.assertEqual(self.http.calls, [])
+        alias.unlink()
+        os.link(source, alias)
+        self.run_cli(expected=1)
+        self.assertEqual(self.http.calls, [])
 
     def test_req_d_013_prod_unacknowledged_accounts_and_symlink_settings_reject_before_http(self):
         self.settings["environment"] = "prod"
