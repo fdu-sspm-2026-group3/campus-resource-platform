@@ -3,7 +3,7 @@ import { identitySession } from '@/shared/auth/session'
 import { ApiError } from '@/shared/api/http'
 import { spaceAdmin, type ManagedRoom, type ManagedSeat, type RoomInput, type SeatInput, type SocketType } from '@/shared/api/space-admin'
 const defaults = (): RoomInput => ({ name: '', location: '', departmentId: null, capacity: 60,
-  floor: null, visibility: 'CAMPUS', weeklyOpenWindows: [], openWindowExceptions: [] })
+  floor: null, visibility: 'CAMPUS', roomType: 'GENERAL', weeklyOpenWindows: [], openWindowExceptions: [] })
 export function useSpaceManagement() {
   const canManage = computed(() => identitySession.profile.value?.permissions.includes('SPACE_ADMIN') ?? false)
   const rooms = ref<ManagedRoom[]>([]), seats = ref<ManagedSeat[]>([]), selected = ref<ManagedRoom | null>(null)
@@ -45,7 +45,7 @@ export function useSpaceManagement() {
     try {
       const [detail, rules, list] = await Promise.all([spaceAdmin.room(room.roomId), spaceAdmin.rules(room.roomId), spaceAdmin.seats(room.roomId)])
       if (current !== revision || !canManage.value) return
-      selected.value = detail; Object.assign(form, detail, rules); seats.value = list; editing.value = true
+      selected.value = detail; Object.assign(form, detail, rules, { roomType: detail.roomType }); seats.value = list; editing.value = true
     } catch (failure) { if (current === revision) error.value = describe(failure) }
     finally { if (current === revision) loading.value = false }
   }
@@ -69,21 +69,24 @@ export function useSpaceManagement() {
     if (!id || !canManage.value) return
     const [detail, rules, list] = await Promise.all([spaceAdmin.room(id), spaceAdmin.rules(id), spaceAdmin.seats(id)])
     if (canManage.value && selected.value?.roomId === id) {
-      selected.value = detail; Object.assign(form, detail, rules); seats.value = list
+      selected.value = detail; Object.assign(form, detail, rules, { roomType: detail.roomType }); seats.value = list
     }
   }
   async function saveRoom() {
     if (!canManage.value) return
     if ((form.departmentId as unknown) === '') form.departmentId = null
     if ((form.floor as unknown) === '') form.floor = null
+    if (form.roomType !== undefined && !/^[A-Z][A-Z0-9_]{0,39}$/.test(form.roomType)) {
+      error.value = '教室类型须为1–40字大写标识，以字母开头，仅含字母、数字、下划线。'; return
+    }
     if (!form.name.trim() || !form.location.trim() || !Number.isInteger(form.capacity) || form.capacity < 1
       || (form.departmentId === null && form.visibility !== 'CAMPUS')
       || (form.departmentId !== null && (!Number.isInteger(form.departmentId) || form.departmentId < 1))) {
       error.value = '请填写名称、位置、正整数容量；院系教室必须指定正整数院系。'; return
     }
     const body: RoomInput = JSON.parse(JSON.stringify(form))
-    const { name, location, departmentId, capacity, floor, visibility, weeklyOpenWindows, openWindowExceptions } = body
-    const input = { name, location, departmentId, capacity, floor, visibility, weeklyOpenWindows, openWindowExceptions }
+    const { name, location, departmentId, capacity, floor, visibility, roomType, weeklyOpenWindows, openWindowExceptions } = body
+    const input = { name, location, departmentId, capacity, floor, visibility, roomType, weeklyOpenWindows, openWindowExceptions }
     const id = selected.value?.roomId
     await write(`room:${id ?? 'new'}`, input, key => id ? spaceAdmin.update(id, input, key) : spaceAdmin.create(input, key),
       async () => { await refresh(); if (id) await reloadSelected(); else { editing.value = false; Object.assign(form, defaults()) } })

@@ -9,6 +9,7 @@ export interface ManagedRoom {
   floor: number | null
   visibility: 'CAMPUS' | 'DEPARTMENT'
   active: boolean
+  roomType?: string
 }
 export interface ManagedSeat {
   seatId: number

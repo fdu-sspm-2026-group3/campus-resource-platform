@@ -22,10 +22,13 @@ public class SpaceConsumerService {
         var result=json.createArrayNode();
         repository.rooms().stream().filter(r -> department==null || department.equals(r.department()))
                 .filter(r -> visibility==null || visibility.equals(r.visibility()))
-                .filter(r -> active==null || active==r.active()).forEach(r -> result.add(management.room(r.id(),true)));
+                .filter(r -> active==null || active==r.active()).forEach(r -> result.add(room(r.id())));
         return result;
     }
-    public JsonNode room(long room) { return management.room(room,true); }
+    public JsonNode room(long room) {
+        var out=(com.fasterxml.jackson.databind.node.ObjectNode)management.room(room,true);
+        return out.put("type",out.path("roomType").textValue());
+    }
     public JsonNode seat(long id) {
         var seat=repository.seat(id); repository.room(seat.room(),false); return reply(seat);
     }
