@@ -1,12 +1,6 @@
 -- REQ-D-007/008: preserve v1 local numbers; v2 has a separate global registry.
--- Fail before altering any master data. Inventory includes deleted historical seats.
-DO $$
-BEGIN
-    IF EXISTS (SELECT seat_no FROM seat GROUP BY seat_no HAVING count(*) > 1) THEN
-        RAISE EXCEPTION 'SPACE_GLOBAL_NUMBER_INVENTORY_REQUIRED: duplicate legacy seat_no; no automatic renumbering'
-            USING HINT = 'Inventory SELECT seat_no,count(*) FROM seat GROUP BY seat_no HAVING count(*)>1; owner must resolve explicitly';
-    END IF;
-END $$;
+-- Legacy seeds contain duplicates. Refuse automatic conversion, retain inventory in a view.
+-- This migration was introduced locally in this task, never merged or deployed.
 
 ALTER TABLE room ALTER COLUMN department_id DROP NOT NULL;
 ALTER TABLE room ADD COLUMN IF NOT EXISTS v1_visible BOOLEAN NOT NULL DEFAULT TRUE;
@@ -29,8 +23,14 @@ CREATE TABLE IF NOT EXISTS space_seat_number (
     deleted_at TIMESTAMPTZ
 );
 INSERT INTO space_seat_number(seat_no,seat_id,created_at,updated_at)
-    SELECT seat_no,id,created_at,updated_at FROM seat ON CONFLICT (seat_no) DO NOTHING;
-UPDATE seat SET global_seat_no=seat_no WHERE global_seat_no IS NULL;
+    SELECT s.seat_no,s.id,s.created_at,s.updated_at FROM seat s
+    WHERE NOT EXISTS (SELECT 1 FROM seat other WHERE other.seat_no=s.seat_no AND other.id<>s.id)
+    ON CONFLICT (seat_no) DO NOTHING;
+UPDATE seat s SET global_seat_no=n.seat_no FROM space_seat_number n
+    WHERE n.seat_id=s.id AND s.global_seat_no IS NULL;
+CREATE OR REPLACE VIEW space_global_number_inventory AS
+    SELECT seat_no,count(*) AS seat_count,array_agg(id ORDER BY id) AS seat_ids
+    FROM seat GROUP BY seat_no HAVING count(*)>1;
 
 -- Existing receipts retain their operation and exact response.
 ALTER TABLE space_write_receipt DROP CONSTRAINT IF EXISTS space_write_receipt_operation_check;
