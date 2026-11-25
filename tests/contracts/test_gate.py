@@ -114,6 +114,15 @@ class GateTest(unittest.TestCase):
         self.assertIn("RUNTIME_PLAN_REQUIRED", result.stdout)
         self.assertEqual(self.http.received, [])
 
+    def test_req_x_013_raw_runtime_still_supports_owner_separate_error_phase(self):
+        self.http.status, self.http.body = 401, b'{"code":"UNAUTHENTICATED"}'
+        self.case["expectStatus"] = [401]
+        self.write_plan()
+        result = self.make("-f", "scripts/contracts/gate.mk", "contract-schema-runtime", "ENV=test")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["errorBodies"], 1)
+        self.assertEqual(len(self.http.received), 1)
+
     def test_req_x_013_body_coverage_requirement_does_not_leak_into_other_make_targets(self):
         target = self.folder / "Makefile"
         target.write_text(f"include {ROOT / 'scripts/contracts/gate.mk'}\nprobe:\n"
