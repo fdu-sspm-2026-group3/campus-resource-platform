@@ -91,10 +91,11 @@ class ContractPathsTest(unittest.TestCase):
             },
         )
 
-    def test_req_x_013_m2_contract_has_exactly_seven_operations(self):
+    def test_req_x_013_m2_contract_keeps_business_and_configuration_operations(self):
         self.assert_operations(
             (ROOT / "contracts/m2-room.v1.yaml").read_text(),
             {
+                ("PUT", "/approval-flows/{roomId}"),
                 ("POST", "/room-bookings"),
                 ("GET", "/room-bookings"),
                 ("GET", "/room-bookings/{id}"),
