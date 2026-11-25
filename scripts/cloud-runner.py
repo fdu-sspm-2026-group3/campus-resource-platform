@@ -73,6 +73,9 @@ def unpack(archive_path, target):
 
 
 def execute(operation):
+    if operation == "probe":
+        probe()
+        return
     if sys.platform != "linux" or os.uname().machine != "x86_64":
         raise Failure("LINUX_AMD64_RUNNER_REQUIRED")
     target = runner_directory()
@@ -122,6 +125,31 @@ def execute(operation):
     else:
         raise Failure("INVALID_RUNNER_OPERATION")
     print("CLOUD_RUNNER_" + operation.upper() + "_COMPLETE")
+
+
+def probe():
+    target = runner_directory()
+    version = os.getenv("CLOUD_RUNNER_VERSION")
+    checksum = os.getenv("CLOUD_RUNNER_SHA256")
+    url = release_checked(version, checksum)
+    archive = target / ("actions-runner-linux-x64-" + version + ".tar.gz")
+    if archive.exists():
+        with archive.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != checksum:
+                raise Failure("RUNNER_CHECKSUM_MISMATCH")
+    else:
+        download(url, checksum, archive)
+    with tempfile.TemporaryDirectory(prefix=".probe-", dir=target) as folder:
+        staging = Path(folder)
+        unpack(archive, staging)
+        if not all((staging / name).is_file() for name in ("config.sh", "svc.sh", "bin/Runner.Listener")):
+            raise Failure("UNSAFE_RUNNER_ARCHIVE")
+        with (staging / "bin/Runner.Listener").open("rb") as stream:
+            header = stream.read(20)
+        if header[:4] != b"\x7fELF" or header[4] != 2 or int.from_bytes(header[18:20], "little") != 62:
+            raise Failure("RUNNER_AMD64_BINARY_REQUIRED")
+    print("CLOUD_RUNNER_ARCHIVE_READY version=" + version + " sha256=" + checksum
+          + " platform=linux/amd64 registration=not-started")
 
 
 if __name__ == "__main__":
