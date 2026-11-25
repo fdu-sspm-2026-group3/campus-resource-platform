@@ -70,6 +70,7 @@ public class SearchSecurityConfig {
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations/*:cancel").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/checkins").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:block").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:claim").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:release").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o->o.jwt(j->j.decoder(decoder)).authenticationEntryPoint((r,s,e)->
