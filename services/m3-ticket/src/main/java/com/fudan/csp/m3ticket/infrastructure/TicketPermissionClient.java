@@ -27,12 +27,16 @@ public class TicketPermissionClient {
         factory.setReadTimeout(3000); rest = new RestTemplate(factory);
     }
     public Decision authorize(Jwt jwt, String permission, String trace) {
-        if (base.isBlank()) return Decision.UNAVAILABLE;
         long subject;
         try { subject = Long.parseLong(jwt.getSubject()); }
         catch (RuntimeException invalid) { return Decision.UNAUTHENTICATED; }
         if (subject < 1) return Decision.UNAUTHENTICATED;
-        var headers = new HttpHeaders(); headers.setBearerAuth(jwt.getTokenValue());
+        return authorizeSubject(jwt.getTokenValue(), subject, permission, trace);
+    }
+    public Decision authorizeSubject(String token, long subject, String permission, String trace) {
+        if (base.isBlank() || token == null || token.isBlank()) return Decision.UNAVAILABLE;
+        if (subject < 1) return Decision.DENY;
+        var headers = new HttpHeaders(); headers.setBearerAuth(token);
         headers.set("X-Caller-Service", "m3-ticket"); headers.set("X-Request-Id", trace);
         for (int attempt = 0; attempt < 3; attempt++) {
             try {
