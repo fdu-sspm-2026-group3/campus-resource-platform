@@ -42,7 +42,13 @@ class FlowTest(unittest.TestCase):
             bundle.writestr("release-manifest.json", json.dumps(self.data))
         self.transport.archive = archive.getvalue()
         self.transport.artifact["digest"] = "sha256:" + hashlib.sha256(self.transport.archive).hexdigest()
-        self.api = SimpleNamespace(token="fixture-private-token", request=self.transport.request)
+        self.reviewers = True
+        def request(path, binary=False):
+            if path.endswith("/environments/production"):
+                return {"protection_rules": [{"type": "required_reviewers", "reviewers": [{"id": 7}]}]
+                            if self.reviewers else []}
+            return self.transport.request(path, binary)
+        self.api = SimpleNamespace(token="fixture-private-token", request=request)
         env_file = root / "infra/compose/.env.prod"
         env_file.write_text((root / "infra/compose/.env.example").read_text().replace(
             "POSTGRES_DB_SUFFIX=dev", "POSTGRES_DB_SUFFIX=prod"))
@@ -79,7 +85,7 @@ with Path(os.environ['CAPTURE_DOCKER']).open('a') as stream: stream.write(json.d
 """)
         stub.chmod(0o700)
         env = dict(self.fixture.env, REAL_DOCKER=real_docker, REGISTRY_FIXTURE=str(self.registry),
-                   RELEASE_APPROVED="yes", VERSION="v1.2.3", RELEASE_RUN_ID="123",
+                   RELEASE_APPROVED="yes", VERSION="v1.2.3", RELEASE_RUN_ID="123", GITHUB_ACTIONS="true",
                    RELEASE_REGISTRY_USER="fixture-user", RELEASE_ENV_FILE=str(env_file),
                    RELEASE_COMPOSE_FILES="-f " + str(root / "infra/compose/docker-compose.base.yml")
                    + " -f " + str(root / "infra/compose/docker-compose.prod.yml"))
@@ -140,6 +146,12 @@ with Path(os.environ['CAPTURE_DOCKER']).open('a') as stream: stream.write(json.d
         self.assertNotIn("-v", calls[0]["args"])
         self.assertNotIn("--volumes", calls[0]["args"])
         self.assertEqual([], self.transport.calls)
+
+    def test_req_p_032_ci_cannot_deploy_if_the_environment_has_no_required_reviewers(self):
+        self.reviewers = False
+        with self.assertRaisesRegex(self.mod.ReleaseError, "PRODUCTION_REVIEWERS_NOT_CONFIGURED"):
+            self.execute("up")
+        self.assertEqual([], self.calls())
 
     def test_req_p_032_bad_registry_image_prevents_any_container_start(self):
         images = json.loads(self.registry.read_text())
