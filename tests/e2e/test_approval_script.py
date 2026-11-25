@@ -75,6 +75,70 @@ def configured(origin):
 
 
 class ApprovalScriptTests(unittest.TestCase):
+    def test_req_x_011_projection_pages_include_later_inbox_records(self):
+        def dispatch(request):
+            page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(request["path"]).query)["page"][0])
+            return 200, {"items": [{"messageId": str(i)} for i in range(page * 100, min(101, (page + 1) * 100))],
+                         "total": 101, "page": page, "size": 100}
+
+        with http_fixture(dispatch) as (origin, requests):
+            rows = configured(origin).pages("notify", "/inbox?unreadOnly=false", role="student")
+            self.assertEqual(101, len(rows))
+            self.assertEqual("100", rows[-1]["messageId"])
+            self.assertEqual(2, len(requests))
+
+    def test_req_m2_009_notify_string_id_visible_only_in_actual_recipient_inbox(self):
+        message = {"messageId": "ntf_actual_string", "bizKey": "m2-room:record:101:user:11",
+                   "templateCode": "M2_WORKFLOW_EVENT", "status": "SENT", "channel": "LOG",
+                   "recipients": [{"userId": 11}], "body": "真实测试消息"}
+
+        def dispatch(request):
+            if "/messages?" in request["path"]:
+                return 200, {"items": [message], "total": 1}
+            if "/inbox?" in request["path"]:
+                own = request["headers"]["Authorization"] == "Bearer student-fixture"
+                return 200, {"items": [message] if own else [], "total": 1 if own else 0}
+            return 200, {"messageId": message["messageId"], "readAt": "2026-11-25T02:00:00Z"}
+
+        with http_fixture(dispatch) as (origin, requests):
+            workflow = configured(origin)
+            workflow.notification_projection("m2-room:record:101:user:11", "student")
+            read = [r for r in requests if r["method"] == "PUT"]
+            self.assertEqual(2, len(read))
+            self.assertEqual(read[0]["headers"]["Idempotency-Key"], read[1]["headers"]["Idempotency-Key"])
+            self.assertTrue(all(r["body"] is None for r in read))
+
+    def test_req_m2_009_wrong_recipient_cannot_pass_notification_projection(self):
+        message = {"messageId": "ntf_wrong", "bizKey": "event", "templateCode": "M2_WORKFLOW_EVENT",
+                   "status": "SENT", "recipients": [{"userId": 99}]}
+        with http_fixture(lambda _: (200, {"items": [message], "total": 1})) as (origin, _):
+            with self.assertRaisesRegex(AssertionError, "Notification recipient differs"):
+                configured(origin).notification_projection("event", "student")
+
+    def test_req_m2_009_audit_maps_each_real_record_and_rejects_invalid_uuid(self):
+        record = {"id": 101, "actorId": 11, "actorType": "USER", "action": "CANCEL_REQUESTED",
+                  "fromStatus": "APPROVED", "toStatus": "CANCEL_PENDING_L1",
+                  "occurredAt": "2026-11-25T02:00:00Z", "details": {}}
+        event = {"eventId": "m2-room:record:101", "service": "m2-room", "resourceType": "ROOM_BOOKING",
+                 "resourceId": "501", "actorId": 11, "actorType": "USER", "action": "ROOM_BOOKING_CANCEL_REQUESTED",
+                 "before": {"status": "APPROVED"}, "after": {"status": "CANCEL_PENDING_L1", "details": {}},
+                 "occurredAt": record["occurredAt"], "requestId": str(uuid.uuid4())}
+        with http_fixture(lambda _: (200, {"items": [event], "total": 1})) as (origin, requests):
+            workflow = configured(origin)
+            workflow.audit_projection(501, [record])
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(requests[0]["path"]).query)
+            self.assertEqual(["501"], query["resourceId"])
+            self.assertEqual(["m2-room"], query["service"])
+            event["requestId"] = "non-uuid"
+            with self.assertRaisesRegex(AssertionError, "Audit requestId is not UUID"):
+                workflow.audit_projection(501, [record])
+
+    def test_req_m2_005_deadline_wait_uses_http_and_retains_occupancy_on_cancel_expiry(self):
+        with http_fixture(lambda _: (200, {"status": "APPROVED", "cancellationChain": [{"status": "EXPIRED"}]})) as (origin, requests):
+            result = configured(origin).wait_expiry(101, "APPROVED", "cancellationChain", 0)
+            self.assertEqual("EXPIRED", result["cancellationChain"][0]["status"])
+            self.assertEqual(["GET"], [r["method"] for r in requests])
+
     def test_req_m2_003_rule_payload_uses_actual_type_priority_and_two_subjects(self):
         with http_fixture(lambda r: (200, {"version": 12, **r["body"]})) as (origin, requests):
             workflow = configured(origin)
