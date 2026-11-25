@@ -62,14 +62,9 @@ final class ApiGuards {
      * 所有人都只看得到与自己相关的工单。这是刻意的 fail-closed。</p>
      */
     static boolean isAdmin(Jwt jwt) {
-        if (jwt == null) {
-            return false;
-        }
-        Object permissions = jwt.getClaim("permissions");
-        if (permissions instanceof java.util.Collection<?> values) {
-            return values.stream().anyMatch(value -> TicketQueryService.ADMIN_PERMISSION.equals(value));
-        }
-        return false;
+        var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        return attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servlet
+                && Boolean.TRUE.equals(servlet.getRequest().getAttribute("ticketAdmin"));
     }
 
     /** 序列化请求体供幂等指纹使用；失败说明请求体能通过反序列化却写不回去，属内部错误。 */

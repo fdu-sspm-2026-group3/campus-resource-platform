@@ -89,6 +89,8 @@ logging:
 #  此时调用直接判失败 → 落 outbox → 返回 202，而不是拿必然 401 的请求去打 M1。
 # ------------------------------------------------------------------------------
 m3:
+  identity:
+    base-url: ${D_IDENTITY_BASE_URL:}
   downstream:
     m1:
       base-url: ${M1_BASE_URL:http://m1-seat:8080/api/m1/v1}

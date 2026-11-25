@@ -2,11 +2,15 @@ package com.fudan.csp.m3ticket.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fudan.csp.m3ticket.api.ApiError;
+import com.fudan.csp.m3ticket.api.TicketPermissionFilter;
+import com.fudan.csp.m3ticket.api.TicketTraceFilter;
+import com.fudan.csp.m3ticket.infrastructure.TicketPermissionClient;
 import com.fudan.csp.m3ticket.domain.ticket.TicketNoPolicy;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -18,6 +22,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.web.client.RestTemplate;
 
 /**
@@ -64,9 +69,12 @@ public class TicketSecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain ticketSecurity(HttpSecurity http, JwtDecoder decoder, ObjectMapper json)
+    SecurityFilterChain ticketSecurity(HttpSecurity http, JwtDecoder decoder, ObjectMapper json,
+            TicketPermissionClient permissions, BuildProperties build)
             throws Exception {
         http.csrf(csrf -> csrf.disable())
+                .addFilterBefore(new TicketTraceFilter(build.getVersion()), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new TicketPermissionFilter(permissions, json), BearerTokenAuthenticationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/v3/api-docs/**",
