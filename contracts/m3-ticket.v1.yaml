@@ -91,7 +91,8 @@ info:
     令牌 `sub`，**不接受**请求体/查询参数传入 `reporterId`、`operatorId`、`assigneeId`。
 
     **第二层：权限码 + 资源关系。** 用 `x-required-permission` 标注权限码
-    （取自 d-identity 的 `permissions` 声明，**禁止硬编码角色名**，docs/11 §5.6）：
+    （在本地验签后，使用用户原始令牌经 d-identity `/authorize` 查询当前权限，
+    **禁止硬编码角色名或凭旧权限声明放行**，ADR-0015）：
 
     | 权限码 | 覆盖操作 | 使用者 |
     |---|---|---|
@@ -99,8 +100,11 @@ info:
     | `TICKET_READ` | 列表、详情、时间线 | 全部登录用户（服务端按角色裁剪） |
     | `TICKET_DISPATCH` | 派单、改派 | 后勤管理员 |
     | `TICKET_REPAIR` | 开工、完工 | 维修人员 |
+    | `TICKET_MANAGE` | 全部工单视图、待补偿列表 | 经明确授权的管理账号 |
 
-    其中 `TICKET_READ` 为本契约新增，需由 G2 在 d-identity 登记后前端才能鉴权。
+    五个权限码由身份目录独立登记，既有 FACILITY_ADMIN 不自动等价于这些操作权限。
+    权限撤销后旧令牌不能写入；身份依赖不可用返回 503 UPSTREAM_UNAVAILABLE。
+    管理权限不替代上报人/维修人员关系；查询仍由本模块裁剪。
 
     `x-required-relation` 标注**权限码判不出来的资源级关系**，必须由本服务按
     `assigneeId === 当前用户` / `reporterId === 当前用户` 自行校验，不满足时返回 `403`：
