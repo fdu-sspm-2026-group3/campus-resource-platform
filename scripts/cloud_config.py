@@ -11,7 +11,8 @@ from identity_secret_files import Failure
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ("d-identity", "d-space", "d-notify", "m1-seat", "m2-room", "m3-ticket")
 TOKENS = {"D_IDENTITY_AUDIT_TOKEN", "D_SPACE_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN",
-          "D_NOTIFY_M1_TOKEN", "M2_SERVICE_TOKEN", "M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN"}
+          "D_NOTIFY_M1_TOKEN", "M2_SERVICE_TOKEN", "M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN",
+          "M3_IDENTITY_SERVICE_TOKEN"}
 PORTS = {"postgres": 5432, "web": 8080, "d-identity": 8084, "d-space": 8085,
          "d-notify": 8086, "m1-seat": 8081, "m2-room": 8082, "m3-ticket": 8083}
 
@@ -76,7 +77,9 @@ def values_checked(values):
                "M3_SUPERVISOR_USER_ID", "M2_DEMO_ROOM_ID", "M3_ESCALATION_DISPATCH_TIMEOUT",
                "M3_ESCALATION_REPAIR_TIMEOUT", "M1_CHECKIN_POLL_MS", "M1_REMINDER_POLL_MS",
                "M1_CHECKIN_SCHEDULING_ENABLED", "M1_REMINDER_SCHEDULING_ENABLED",
-               "M2_OUTBOX_SCHEDULING_ENABLED", "M2_OUTBOX_POLL_MS", "D_SPACE_AUDIT_POLL_MS"}
+               "M2_OUTBOX_SCHEDULING_ENABLED", "M2_OUTBOX_POLL_MS", "D_SPACE_AUDIT_POLL_MS",
+               "M2_WORKFLOW_SCHEDULING_ENABLED", "M2_WORKFLOW_POLL_MS", "M2_LEGACY_TIMEOUT_MINUTES",
+               "SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_STARTTLS"}
     if set(values) - allowed:
         raise Failure("INVALID_CLOUD_ENV_FILE")
 
