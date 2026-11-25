@@ -3,12 +3,28 @@ CLOUD_STATE_DIR ?= /var/lib/csp
 CLOUD_RUNNER_DIR ?= /opt/csp-runner
 export CLOUD CLOUD_STATE_DIR CLOUD_ENV_FILE CLOUD_TOKEN_ENV_FILE CLOUD_RUNNER_DIR
 export CLOUD_PROBE_IMAGE CLOUD_TRUSTED_REGISTRIES
+export CLOUD_OFFLINE_TEST CLOUD_OFFLINE_ARCHIVE CLOUD_OFFLINE_SHA256 CLOUD_OFFLINE_ENV_FILE
+export CLOUD_OFFLINE_IMAGE_KEY CLOUD_OFFLINE_SSH_TARGET CLOUD_OFFLINE_REMOTE_ARCHIVE CLOUD_REGISTRY_AUTH_HOST
+export ENV
 export CLOUD_APT_SOURCE CLOUD_RUNNER_VERSION CLOUD_RUNNER_SHA256 CLOUD_RUNNER_TOKEN_FILE
 export CLOUD_RUNNER_NAME CLOUD_RUNNER_URL CLOUD_RUNNER_USER
 export IDENTITY_KEY_DIRECTORY IDENTITY_RECEIPT_KEY_DIRECTORY
 
 .PHONY: test-cloud test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow
 test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow test-cloud-production test-cloud-images
+.PHONY: test-cloud-offline
+test-cloud: test-cloud-offline
+test-cloud-offline:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_offline.py' -v
+.PHONY: cloud-offline-export cloud-offline-verify cloud-offline-send cloud-offline-import
+cloud-offline-export: ## test专用：按可信digest下载原始registry对象并生成OCI归档
+	@$(PYTHON) -B scripts/cloud-offline.py export
+cloud-offline-verify: ## test专用：核对OCI归档SHA256、manifest/config/layer/diffID
+	@$(PYTHON) -B scripts/cloud-offline.py verify
+cloud-offline-send: ## test专用：known_hosts校验下通过SSH传输已核验OCI归档
+	@$(PYTHON) -B scripts/cloud-offline.py send
+cloud-offline-import: ## test专用：核验并导入OCI，只产生imageID覆盖，不伪造RepoDigests
+	@$(PYTHON) -B scripts/cloud-offline.py import
 .PHONY: test-cloud-images
 test-cloud-images:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_images.py' -v
