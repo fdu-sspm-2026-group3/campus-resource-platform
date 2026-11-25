@@ -75,6 +75,79 @@ def configured(origin):
 
 
 class ApprovalScriptTests(unittest.TestCase):
+    def test_req_m2_003_rule_payload_uses_actual_type_priority_and_two_subjects(self):
+        with http_fixture(lambda r: (200, {"version": 12, **r["body"]})) as (origin, requests):
+            workflow = configured(origin)
+            workflow.ids.update(approver1=20, approver2=21)
+            workflow.room_data = {"type": "LAB"}
+            workflow.put_rules([workflow.rule("精确用途", 10, (20, 21), (3, 4), room_type="LAB")])
+            rule = requests[0]["body"]["rules"][0]
+            self.assertEqual({"roomType": "LAB", "purpose": "精确用途", "priority": 10,
+                              "minMinutes": 60, "maxMinutes": 60, "nodes": [
+                                  {"approverId": 20, "timeoutMinutes": 3},
+                                  {"approverId": 21, "timeoutMinutes": 4}]}, rule)
+
+    def test_req_m2_003_missing_type_fails_without_fabricating_exact_type(self):
+        workflow = configured("http://127.0.0.1:1")
+        workflow.room_data = {"roomId": 7}
+        with self.assertRaisesRegex(AssertionError, "Actual D-space room.type required"):
+            workflow.actual_room_type()
+
+    def test_req_m2_003_two_levels_do_not_claim_before_final_and_replay_receipt(self):
+        def dispatch(request):
+            if "/room-blocks?" in request["path"]:
+                return 200, {"items": []}
+            if request["method"] == "GET":
+                return 200, {"status": "APPROVED", "syncStatus": "SYNCED"}
+            role = request["headers"]["Authorization"]
+            result = ({"status": "PENDING_L2", "currentLevel": 2} if role.endswith("approver1-fixture")
+                      else {"status": "APPROVAL_PENDING_SYNC", "syncStatus": "PENDING"})
+            return (200 if role.endswith("approver1-fixture") else 202), result
+
+        with http_fixture(dispatch) as (origin, requests):
+            workflow = configured(origin)
+            workflow.actors.update(approver1="approver1-fixture", approver2="approver2-fixture")
+            workflow.approve_chain(101, ("approver1", "approver2"))
+            actions = [r for r in requests if r["method"] == "POST"]
+            self.assertEqual(3, len(actions))
+            self.assertEqual(actions[-1]["headers"]["Idempotency-Key"], actions[-2]["headers"]["Idempotency-Key"])
+            self.assertEqual(actions[-1]["body"], actions[-2]["body"])
+
+    def test_req_x_011_claim_conflict_receipt_stays_stable_after_real_reservation_cancel(self):
+        conflict = {"code": "ROOM_TIME_CONFLICT", "message": "fixture conflict",
+                    "traceId": str(uuid.uuid4()), "details": {"roomId": 7, "sourceRef": "101"}}
+
+        def dispatch(request):
+            if "/available-seats?" in request["path"]:
+                return 200, [{"seatId": 31}]
+            if request["path"].endswith("/reservations"):
+                return 201, {"reservationId": 401}
+            if request["path"].endswith(":claim"):
+                return 409, conflict
+            if request["path"].endswith(":cancel"):
+                return 200, {"status": "CANCELLED"}
+            if "/availability-check?" in request["path"]:
+                return 200, {"bookable": True}
+            if "/room-blocks?" in request["path"]:
+                return 200, {"items": []}
+            return 200, {}
+
+        with http_fixture(dispatch) as (origin, requests):
+            workflow = configured(origin)
+            workflow.ids["approver2"] = 21
+            body = {"bookingId": 101, "roomId": 7, "timeFrom": "2026-12-01T09:00:00+08:00",
+                    "timeTo": "2026-12-01T10:00:00+08:00"}
+            workflow.durable_claim_conflict(body)
+            claims = [r for r in requests if r["path"].endswith(":claim")]
+            self.assertEqual(3, len(claims))
+            self.assertEqual(["M2_APPROVAL:101:block"] * 3, [r["headers"]["Idempotency-Key"] for r in claims])
+            self.assertEqual([claims[0]["body"]] * 3, [r["body"] for r in claims])
+            self.assertEqual(21, claims[0]["body"]["requestedBy"])
+            self.assertEqual("教室申请审批通过", claims[0]["body"]["reason"])
+            cancel = next(i for i, r in enumerate(requests) if r["path"].endswith(":cancel"))
+            self.assertLess(requests.index(claims[1]), cancel)
+            self.assertGreater(requests.index(claims[2]), cancel)
+
     def test_req_x_011_configured_endpoint_and_write_identity(self):
         with http_fixture(lambda _: (200, {"ok": True})) as (origin, requests):
             workflow = configured(origin)
