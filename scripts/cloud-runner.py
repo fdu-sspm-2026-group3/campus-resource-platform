@@ -5,6 +5,7 @@ import posixpath
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -90,6 +91,73 @@ def unpack(archive_path, target):
                 output.symlink_to(member.linkname)
 
 
+def archive_binary_checked(staging):
+    if not all((staging / name).is_file() for name in (
+            "config.sh", "bin/systemd.svc.sh.template", "bin/Runner.Listener")):
+        raise Failure("UNSAFE_RUNNER_ARCHIVE")
+    with (staging / "bin/Runner.Listener").open("rb") as stream:
+        header = stream.read(20)
+    if header[:4] != b"\x7fELF" or header[4] != 2 or int.from_bytes(header[18:20], "little") != 62:
+        raise Failure("RUNNER_AMD64_BINARY_REQUIRED")
+
+
+def import_archive(target, value, version, checksum):
+    release_checked(version, checksum)
+    if not value or not Path(value).is_absolute():
+        raise Failure("RUNNER_ARCHIVE_REQUIRED")
+    source = path_checked(value)
+    if source.name != "actions-runner-linux-x64-" + version + ".tar.gz":
+        raise Failure("RUNNER_ARCHIVE_VERSION_MISMATCH")
+    target = Path(target)
+    for part in (target, *target.parents):
+        if part.is_symlink() or (part / ".git").exists():
+            raise Failure("UNSAFE_RUNNER_DIRECTORY")
+    original = target.stat()
+    parent = target.parent.stat()
+    if (not stat.S_ISDIR(original.st_mode) or original.st_uid != os.getuid()
+            or stat.S_IMODE(original.st_mode) != 0o700 or parent.st_uid != os.getuid()
+            or stat.S_IMODE(parent.st_mode) != 0o700 or source.is_relative_to(target)):
+        raise Failure("UNSAFE_RUNNER_DIRECTORY")
+    if any(target.iterdir()):
+        raise Failure("RUNNER_DIRECTORY_NOT_EMPTY")
+    descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) not in (0o600, 0o400) or info.st_nlink != 1
+                or info.st_size > MAX_RUNNER_DOWNLOAD):
+            raise Failure("UNSAFE_RUNNER_ARCHIVE")
+        with tempfile.TemporaryDirectory(prefix=".runner-import-", dir=target.parent) as folder:
+            private = Path(folder)
+            copied = private / "runner.tar.gz"
+            with copied.open("xb") as output:
+                remaining = info.st_size
+                while remaining:
+                    chunk = stream.read(min(1_048_576, remaining))
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    remaining -= len(chunk)
+                if remaining or stream.read(1):
+                    raise Failure("RUNNER_CHECKSUM_MISMATCH")
+            if copied.stat().st_size != info.st_size or file_digest(copied) != checksum:
+                raise Failure("RUNNER_CHECKSUM_MISMATCH")
+            staging = private / "staging"
+            staging.mkdir(mode=0o700)
+            unpack(copied, staging)
+            archive_binary_checked(staging)
+            current = target.stat()
+            if (current.st_dev, current.st_ino, current.st_uid, current.st_mode) != (
+                    original.st_dev, original.st_ino, original.st_uid, original.st_mode) or any(target.iterdir()):
+                raise Failure("RUNNER_DIRECTORY_CHANGED")
+            os.replace(staging, target)
+            directory = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+
+
 def execute(operation):
     if operation == "probe":
         probe()
@@ -97,7 +165,12 @@ def execute(operation):
     if sys.platform != "linux" or os.uname().machine != "x86_64":
         raise Failure("LINUX_AMD64_RUNNER_REQUIRED")
     target = runner_directory()
-    if operation == "download":
+    if operation == "import":
+        if os.getuid() == 0:
+            raise Failure("RUNNER_NON_ROOT_USER_REQUIRED")
+        import_archive(target, os.getenv("CLOUD_RUNNER_ARCHIVE"),
+                       os.getenv("CLOUD_RUNNER_VERSION"), os.getenv("CLOUD_RUNNER_SHA256"))
+    elif operation == "download":
         if any(target.iterdir()):
             raise Failure("RUNNER_DIRECTORY_NOT_EMPTY")
         checksum = os.getenv("CLOUD_RUNNER_SHA256")
@@ -159,12 +232,7 @@ def probe():
     with tempfile.TemporaryDirectory(prefix=".probe-", dir=target) as folder:
         staging = Path(folder)
         unpack(archive, staging)
-        if not all((staging / name).is_file() for name in ("config.sh", "bin/systemd.svc.sh.template", "bin/Runner.Listener")):
-            raise Failure("UNSAFE_RUNNER_ARCHIVE")
-        with (staging / "bin/Runner.Listener").open("rb") as stream:
-            header = stream.read(20)
-        if header[:4] != b"\x7fELF" or header[4] != 2 or int.from_bytes(header[18:20], "little") != 62:
-            raise Failure("RUNNER_AMD64_BINARY_REQUIRED")
+        archive_binary_checked(staging)
     print("CLOUD_RUNNER_ARCHIVE_READY version=" + version + " sha256=" + checksum
           + " platform=linux/amd64 registration=not-started")
 
