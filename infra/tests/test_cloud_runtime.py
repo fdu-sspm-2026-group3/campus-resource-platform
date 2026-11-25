@@ -56,6 +56,33 @@ class CloudRuntimeTest(unittest.TestCase):
                 cloud_config.values_checked({key: "fixture"})
         cloud_config.values_checked({"POSTGRES_PASSWORD": "fixture-password", "POSTGRES_IMAGE": "fixture"})
 
+    def test_req_p_014_offline_base_images_are_test_only_and_match_import_receipts(self):
+        import cloud_config
+        import json
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "test"
+            directory.mkdir(mode=0o700)
+            path = directory / "base-images.env"
+            path.write_text("POSTGRES_IMAGE=sha256:" + "b" * 64 + "\n")
+            path.chmod(0o600)
+            receipt = path.with_name(path.name + ".POSTGRES_IMAGE.proof.json")
+            receipt.write_text(json.dumps({
+                "reference": "registry.example/pg@sha256:" + "a" * 64,
+                "platform": "linux/amd64", "imageId": "sha256:" + "c" * 64,
+                "loadedImageId": "sha256:" + "b" * 64, "archiveSha256": "d" * 64}))
+            receipt.chmod(0o600)
+            with patch.dict(os.environ, CLOUD_OFFLINE_TEST="yes", CLOUD_OFFLINE_ENV_FILE=str(path)):
+                self.assertEqual({"POSTGRES_IMAGE": "sha256:" + "b" * 64},
+                                 cloud_config.offline_values("test", {"registry.example"}))
+                with self.assertRaisesRegex(Exception, "OFFLINE_TEST_ONLY"):
+                    cloud_config.offline_values("prod", {"registry.example"})
+                with self.assertRaises(Exception):
+                    cloud_config.offline_values("test", {"unknown.example"})
+                path.write_text("POSTGRES_IMAGE=sha256:" + "e" * 64 + "\n")
+                with self.assertRaisesRegex(Exception, "OFFLINE_IMPORT_RECEIPT_MISMATCH"):
+                    cloud_config.offline_values("test", {"registry.example"})
+
     def test_req_p_014_explicit_registry_allowlist(self):
         module = load()
         self.assertEqual("registry.example/csp/jre:17",
