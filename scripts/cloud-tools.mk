@@ -16,6 +16,10 @@ test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-clou
 test-cloud: test-cloud-offline
 .PHONY: test-cloud-python-compat
 test-cloud: test-cloud-python-compat
+.PHONY: test-cloud-identity-slots
+test-cloud: test-cloud-identity-slots
+test-cloud-identity-slots: ## 实际HTTP续期撤销及apply的全部已确认凭据用途
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_identity_slots.py' -v
 test-cloud-python-compat: ## 云端Python3.10语法、模块加载及流式哈希回归
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_python_compat.py' -v
 test-cloud-offline:
