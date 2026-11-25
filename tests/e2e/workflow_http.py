@@ -2,6 +2,7 @@
 """REQ-X-011: real M2/M3 -> M1 chains; credentials enter through private files."""
 import datetime as dt
 import json
+import ipaddress
 import os
 from pathlib import Path
 import sys
@@ -43,12 +44,26 @@ class Workflow:
             require(token["service"] == ("m2-room" if service == "m2" else "m3-ticket"),
                     "Service credential binding mismatch")
             self.actors[service] = token["accessToken"]
-        self.call("space", f"/rooms/{self.room}", role="student")
+        self.room_data = self.call("space", f"/rooms/{self.room}", role="student")
         self.configure()
 
-    def call(self, service, path, *, role=None, method="GET", body=None, expected=(200,), key=None):
+    def endpoint(self, service):
         ports = {"m1": 28081, "m2": 28082, "m3": 28083, "identity": 28084, "space": 28085, "notify": 28086}
         prefix = "/api/d/" + service + "/v1" if service in ("identity", "space", "notify") else "/api/" + service + "/v1"
+        value = self.settings.get("baseUrls", {}).get(service, f"http://localhost:{ports[service]}{prefix}")
+        require(isinstance(value, str), "Unsafe E2E endpoint")
+        url = urllib.parse.urlsplit(value)
+        try:
+            loopback = url.hostname == "localhost" or ipaddress.ip_address(url.hostname).is_loopback
+        except (ValueError, TypeError):
+            loopback = False
+        require(url.scheme in ("http", "https") and url.hostname and not url.username and not url.password
+                and not url.query and not url.fragment and url.path.endswith("/v1")
+                and (url.scheme == "https" or loopback), "Unsafe E2E endpoint")
+        return value.rstrip("/")
+
+    def call(self, service, path, *, role=None, method="GET", body=None, expected=(200,), key=None):
+        endpoint = self.endpoint(service)
         trace = str(uuid.uuid4())
         headers = {"Content-Type": "application/json", "X-Request-Id": trace}
         if role:
@@ -57,10 +72,15 @@ class Workflow:
             headers["X-Caller-Service"] = "m2-room" if role == "m2" else "m3-ticket"
         if method != "GET":
             headers["Idempotency-Key"] = key or str(uuid.uuid4())
-        request = urllib.request.Request("http://localhost:" + str(ports[service]) + prefix + path,
+        request = urllib.request.Request(endpoint + path,
             headers=headers, data=None if body is None else json.dumps(body).encode(), method=method)
+        # Do not redirect bearer credentials away from the explicitly configured endpoint.
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *_args, **_kwargs):
+                return None
+
         try:
-            with urllib.request.urlopen(request, timeout=12) as response:
+            with urllib.request.build_opener(NoRedirect).open(request, timeout=12) as response:
                 status, raw = response.status, response.read(1_048_577)
         except urllib.error.HTTPError as response:
             status, raw = response.code, response.read(1_048_577)
@@ -73,8 +93,59 @@ class Workflow:
         key = "m2.room." + str(self.room) + ".max-booking-minutes"
         value = self.call("identity", "/configs/" + key, role="admin")
         require(value["value"] >= 60, "Confirmed room duration not initialized")
+        self.max_minutes = value["value"]
+        self.original_rules = self.call("m2", "/approval-rules", role="admin")["rules"]
+        self.call("m2", "/approval-rules", role="admin", method="PUT", body={"rules": []})
         self.call("m2", f"/approval-flows/{self.room}", role="admin", method="PUT",
                   body={"approverId": self.ids["admin"]})
+
+    def load_approvers(self):
+        for role in ("approver1", "approver2"):
+            credentials = self.settings.get(role)
+            require(isinstance(credentials, dict), "Two real approver credentials required")
+            result = self.call("identity", "/auth/login", method="POST", body={
+                "username": credentials["username"], "password": credentials["password"], "channel": "WEB"})
+            self.actors[role] = result["accessToken"]
+            subject = self.call("identity", "/me", role=role)["id"]
+            require(isinstance(subject, int) and subject > 0 and subject not in self.ids.values(),
+                    "Distinct ordinary approver subjects required")
+            self.ids[role] = subject
+            for permission, wanted in (("ROOM_BOOKING_APPROVE", True), ("IDENTITY_MANAGE", False)):
+                result = self.call("identity", "/authorize", role=role, method="POST", body={
+                    "subjectId": subject, "permission": permission, "resource": {"roomId": self.room}})
+                require(result["allowed"] is wanted, "Current " + permission + (" required" if wanted else " must be absent"))
+
+    def wait_for(self, fetch, accepted, description, seconds=None):
+        seconds = seconds if seconds is not None else self.settings.get("waitSeconds", 90)
+        require(isinstance(seconds, (int, float)) and 0 < seconds <= 600, "Invalid E2E waitSeconds")
+        poll = self.settings.get("pollSeconds", 1)
+        require(isinstance(poll, (int, float)) and 0 < poll <= 5, "Invalid E2E pollSeconds")
+        deadline = time.monotonic() + seconds
+        while True:
+            result = fetch()
+            if accepted(result):
+                return result
+            require(time.monotonic() < deadline, description)
+            time.sleep(min(poll, max(0, deadline - time.monotonic())))
+
+    def detail(self, booking):
+        return self.call("m2", f"/room-bookings/{booking}", role="student")
+
+    def cancel_approved(self, booking, roles):
+        result = self.call("m2", f"/room-bookings/{booking}:cancel", role="student", method="POST", body={})
+        require(result["status"] == "CANCEL_PENDING_L1" and result["currentLevel"] == 1,
+                "Approved cancellation must enter its approval chain")
+        for level, role in enumerate(roles, 1):
+            require(self.block("M2_APPROVAL", booking)["status"] == "ACTIVE", "Cancellation released before final approval")
+            result = self.call("m2", f"/room-bookings/{booking}:approve", role=role, method="POST", body={},
+                               expected=(200, 202))
+            if level < len(roles):
+                require(result["status"] == f"CANCEL_PENDING_L{level + 1}"
+                        and result["currentLevel"] == level + 1, "Cancellation skipped a level")
+        self.wait_for(lambda: self.detail(booking),
+                      lambda d: d["status"] == "CANCELLED" and d["syncStatus"] == "SYNCED",
+                      "Cancellation release not confirmed")
+        self.await_block("M2_APPROVAL", booking, "RELEASED")
 
     def query(self, interval):
         return urllib.parse.urlencode({"roomId": self.room, "from": interval[0], "to": interval[1]})
@@ -93,8 +164,9 @@ class Workflow:
                 end = (dt.datetime.combine(date + dt.timedelta(days=1), dt.time(), CAMPUS)
                        if window["to"] == "24:00" else
                        dt.datetime.combine(date, dt.time.fromisoformat(window["to"]), CAMPUS))
+                round_up = bool(start.minute or start.second or start.microsecond)
                 start = start.replace(minute=0, second=0, microsecond=0) + (
-                    dt.timedelta(hours=1) if start.minute or start.second else dt.timedelta())
+                    dt.timedelta(hours=1) if round_up else dt.timedelta())
                 while start + dt.timedelta(hours=1) <= end:
                     interval = (start.isoformat(), (start + dt.timedelta(hours=1)).isoformat())
                     if interval not in result and self.availability(interval)["bookable"]:
@@ -116,14 +188,16 @@ class Workflow:
         require(len(matches) == 1, f"Expected one {source} record for {ref}")
         return matches[0]
 
-    def submit(self, interval):
+    def submit(self, interval, purpose="真实跨模块联调验收", expected=(201,)):
         body = {"roomId": self.room, "date": interval[0][:10], "timeFrom": interval[0], "timeTo": interval[1],
-                "purpose": "真实跨模块联调验收", "expectedAttendees": 5, "contactPhone": "13800000000"}
+                "purpose": purpose, "expectedAttendees": 5, "contactPhone": "13800000000"}
         key = str(uuid.uuid4())
         booking = self.call("m2", "/room-bookings", role="student", method="POST", body=body,
-                            expected=(201,), key=key)
+                            expected=expected, key=key)
         require(self.call("m2", "/room-bookings", role="student", method="POST", body=body,
-                         expected=(201,), key=key) == booking, "Submission receipt changed")
+                         expected=expected, key=key) == booking, "Submission receipt changed")
+        if expected != (201,):
+            return booking
         require("contactPhone" not in booking, "Contact leaked in booking response")
         require(booking["applicantId"] == self.ids["student"], "Applicant must come from JWT")
         return booking["bookingId"]
@@ -164,8 +238,8 @@ class Workflow:
                 "Approval block does not match only its requested interval")
         require(not self.availability(first)["bookable"] and not self.seats(first), "Approved interval still bookable")
         require(self.seats(second) == before, "Approval affected another interval")
-        self.call("m2", f"/room-bookings/{approved}:cancel", role="student", method="POST", body={}, expected=(409,))
-        require(self.block("M2_APPROVAL", approved)["status"] == "ACTIVE", "Illegal cancel released approved booking")
+        self.cancel_approved(approved, ("admin",))
+        require(self.availability(first)["bookable"] and self.seats(first), "Cancelled interval not restored")
         timeline = self.call("m2", f"/room-bookings/{approved}/timeline", role="student")
         require(timeline["records"], "Approval timeline is empty")
         print(f"M2_CHAIN_PASSED bookingId={approved} rejectedId={rejected} cancelledId={cancelled}")
@@ -239,8 +313,11 @@ class Workflow:
 if __name__ == "__main__":
     try:
         workflow = Workflow(sys.argv[2])
-        require(sys.argv[1] in ("m2", "m3"), "Unknown chain")
-        getattr(workflow, sys.argv[1])()
+        require(sys.argv[1] in ("m2", "m3", "approval", "approval-timeout"), "Unknown chain")
+        try:
+            getattr(workflow, sys.argv[1].replace("-", "_"))()
+        finally:
+            workflow.call("m2", "/approval-rules", role="admin", method="PUT", body={"rules": workflow.original_rules})
     except (Failure, AssertionError) as error:
         print(str(error), file=sys.stderr)
         sys.exit(1)
