@@ -123,7 +123,7 @@ public class SpaceManagementRepository {
                 long id = jdbc.queryForObject("INSERT INTO room_open_exception(room_id,exception_date,reason,created_at,updated_at)"
                         + " VALUES (?,?,?,?,?) RETURNING id",Long.class,room,java.sql.Date.valueOf(day.date()),day.reason(),time,time);
                 for (var w : day.windows()) jdbc.update("INSERT INTO room_open_exception_window"
-                        + "(exception_id,start_minute,end_minute,created_at,updated_at) VALUES (?,?,?,?,?,?)",id,w.from(),w.to(),time,time);
+                        + "(exception_id,start_minute,end_minute,created_at,updated_at) VALUES (?,?,?,?,?)",id,w.from(),w.to(),time,time);
             }
         }
     }
