@@ -25,7 +25,8 @@ class MavenTransportTest(unittest.TestCase):
                 release.wait(20)
             def log_message(self, *args):
                 pass
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Stalled)
+        image = os.getenv("CLOUD_MAVEN_TEST_IMAGE")
+        server = http.server.ThreadingHTTPServer(("0.0.0.0" if image else "127.0.0.1", 0), Stalled)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -33,7 +34,8 @@ class MavenTransportTest(unittest.TestCase):
                 private = Path(folder)
                 settings = private / "settings.xml"
                 settings.write_text("<settings><mirrors><mirror><id>fixture</id><mirrorOf>*</mirrorOf>"
-                                    "<url>http://127.0.0.1:" + str(server.server_port) +
+                                    "<url>http://" + ("host.docker.internal" if image else "127.0.0.1") +
+                                    ":" + str(server.server_port) +
                                     "</url></mirror></mirrors></settings>")
                 (private / "pom.xml").write_text("<project><modelVersion>4.0.0</modelVersion><parent>"
                     "<groupId>org.csp.fixture</groupId><artifactId>parent</artifactId><version>1</version>"
@@ -44,8 +46,20 @@ class MavenTransportTest(unittest.TestCase):
                              CSP_MAVEN_PHASE_TIMEOUT_SECONDS="60", CSP_MAVEN_CACHE_PATH=str(private / "repo"))
                 child.pop("MAVEN_ARGS", None)
                 child.pop("MAVEN_OPTS", None)
+                command = ["bash", str(shell), "go-offline"]
+                if image:
+                    command = ["docker", "run", "--rm", "--pull=never", "--user", "0",
+                               "--entrypoint", "/bin/bash", "-v", home + ":/opt/maven:ro",
+                               "-v", str(private) + ":/fixture", "-v", str(shell) + ":/opt/maven-build.sh:ro",
+                               "-w", "/fixture", "-e", "PATH=/opt/maven/bin:/usr/bin:/bin",
+                               "-e", "CSP_MAVEN_SETTINGS_PATH=/fixture/settings.xml",
+                               "-e", "CSP_MAVEN_CACHE_PATH=/fixture/repo",
+                               "-e", "CSP_MAVEN_CONNECT_TIMEOUT_MS=1000",
+                               "-e", "CSP_MAVEN_READ_TIMEOUT_MS=1000",
+                               "-e", "CSP_MAVEN_PHASE_TIMEOUT_SECONDS=60",
+                               image, "/opt/maven-build.sh", "go-offline"]
                 start = time.monotonic()
-                result = subprocess.run(["bash", str(shell), "go-offline"], cwd=private,
+                result = subprocess.run(command, cwd=private,
                                         env=child, capture_output=True, text=True, timeout=15)
                 self.assertTrue(accepted.is_set(), "Maven did not reach stalled HTTP fixture")
                 self.assertNotEqual(0, result.returncode)
