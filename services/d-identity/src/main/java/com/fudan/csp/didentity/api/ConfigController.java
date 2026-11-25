@@ -12,6 +12,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -72,5 +73,16 @@ public class ConfigController {
         String scope = "configs:" + operator + ":PUT:" + key;
         ConfigEntry entry = configs.update(key, value, operator, scope, idempotencyKey);
         return ResponseEntity.ok().eTag("\"" + entry.version() + "\"").body(entry);
+    }
+
+    @PostMapping("/configs/{key}:initialize")
+    public ResponseEntity<ConfigEntry> initialize(@PathVariable String key,
+            @RequestBody(required = false) JsonNode body,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @AuthenticationPrincipal Jwt jwt) {
+        long operator = IdentityPrincipal.subjectId(jwt);
+        String scope = "configs:" + operator + ":POST:" + key + ":initialize";
+        ConfigEntry entry = configs.initialize(key, body, operator, scope, idempotencyKey);
+        return ResponseEntity.status(201).eTag("\"" + entry.version() + "\"").body(entry);
     }
 }
