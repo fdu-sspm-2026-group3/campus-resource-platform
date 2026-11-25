@@ -71,6 +71,9 @@ class EscalationTest {
     EscalationService escalation;
 
     @Autowired
+    org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor schedules;
+
+    @Autowired
     TicketNotificationService notifications;
 
     @BeforeEach
@@ -161,7 +164,12 @@ class EscalationTest {
         jdbc.execute("ALTER TABLE m3_outbox ADD CONSTRAINT test_reject_escalation"
                 + " CHECK (action <> 'NOTIFY_REPAIR_TIMEOUT')");
         try {
-            assertThatThrownBy(escalation::poll).isInstanceOf(org.springframework.dao.DataAccessException.class);
+            Runnable scheduledPoll = schedules.getScheduledTasks().stream()
+                    .map(task -> task.getTask().getRunnable())
+                    .filter(task -> task instanceof org.springframework.scheduling.support.ScheduledMethodRunnable method
+                            && method.getMethod().getName().equals("poll"))
+                    .findFirst().orElseThrow();
+            assertThatThrownBy(scheduledPoll::run).isInstanceOf(org.springframework.dao.DataAccessException.class);
         } finally {
             jdbc.execute("ALTER TABLE m3_outbox DROP CONSTRAINT test_reject_escalation");
         }
