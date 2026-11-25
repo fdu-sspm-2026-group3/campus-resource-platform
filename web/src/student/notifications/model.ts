@@ -13,6 +13,8 @@ export function useNotifications() {
   let generation = 0
   let preferenceIntent: { order: string; key: string } | null = null
   const readKeys = new Map<string, string>()
+  let preferenceRequest: string | null = null
+  const readRequests = new Map<string, string>()
   const userId = () => identitySession.profile.value?.id
   const clear = () => {
     generation++
@@ -20,6 +22,7 @@ export function useNotifications() {
     channels.value = []; available.value = []; reading.value = []
     loading.value = false; saving.value = false; error.value = ''; notice.value = ''
     readKeys.clear(); preferenceIntent = null
+    readRequests.clear(); preferenceRequest = null
   }
   watch(userId, clear, { flush: 'sync' })
   async function load() {
@@ -49,6 +52,7 @@ export function useNotifications() {
     const run = generation
     const key = readKeys.get(item.messageId) ?? crypto.randomUUID()
     readKeys.set(item.messageId, key)
+    readRequests.set(item.messageId, key)
     reading.value = [...reading.value, item.messageId]; error.value = ''
     try {
       const receipt = await notificationsApi.read(item.messageId, key)
@@ -60,7 +64,10 @@ export function useNotifications() {
     } catch (failure) {
       if (userId() === user && run === generation) error.value = describeNotificationError(failure)
     } finally {
-      if (userId() === user && run === generation) reading.value = reading.value.filter(id => id !== item.messageId)
+      if (userId() === user && readRequests.get(item.messageId) === key) {
+        reading.value = reading.value.filter(id => id !== item.messageId)
+        readRequests.delete(item.messageId)
+      }
     }
   }
   async function savePreferences() {
@@ -68,14 +75,18 @@ export function useNotifications() {
     if (!user || saving.value) return
     const order = [...channels.value], serialized = JSON.stringify(order), run = generation
     if (preferenceIntent?.order !== serialized) preferenceIntent = { order: serialized, key: crypto.randomUUID() }
+    const key = preferenceIntent.key
+    preferenceRequest = key
     saving.value = true; error.value = ''
     try {
-      await notificationsApi.savePreferences(order, preferenceIntent.key)
+      await notificationsApi.savePreferences(order, key)
       if (userId() !== user || run !== generation) return
       notice.value = '渠道偏好已保存。'; preferenceIntent = null
     } catch (failure) {
       if (userId() === user && run === generation) error.value = describeNotificationError(failure)
-    } finally { if (userId() === user && run === generation) saving.value = false }
+    } finally {
+      if (userId() === user && preferenceRequest === key) { saving.value = false; preferenceRequest = null }
+    }
   }
   function choosePage(value: number) { page.value = value; return load() }
   function filterUnread() { page.value = 0; return load() }
