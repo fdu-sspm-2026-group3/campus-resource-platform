@@ -131,9 +131,17 @@ public class BookingWorkflowRepository {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public JsonNode page(long subject, boolean approverAllowed, Long applicant, String status, Instant from,
             Instant to, int page, int pageSize) {
+        return page(subject, approverAllowed, applicant, status, from, to, page, pageSize, false);
+    }
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public JsonNode page(long subject, boolean approverAllowed, Long applicant, String status, Instant from,
+            Instant to, int page, int pageSize, boolean legacy) {
         if (page < 1 || pageSize < 1 || pageSize > 100 || applicant != null && applicant < 1
                 || from != null && to != null && !from.isBefore(to)
                 || status != null && !status.matches("PENDING_L[1-9][0-9]*|CANCEL_PENDING_L[1-8]|APPROVAL_PENDING_SYNC|APPROVED|REJECTED|EXPIRED|CANCELLED")) {
+            throw BookingFailure.invalid();
+        }
+        if (legacy && status != null && !status.matches("PENDING_L[1-9][0-9]*|APPROVED|REJECTED|EXPIRED|CANCELLED")) {
             throw BookingFailure.invalid();
         }
         String sql = " FROM room_booking b WHERE b.deleted_at IS NULL AND (b.applicant_id=?"
@@ -144,7 +152,12 @@ public class BookingWorkflowRepository {
         List<Object> args = new ArrayList<>(); args.add(subject);
         if (approverAllowed) { args.add(subject); args.add(subject); args.add(subject); }
         if (applicant != null) { sql += " AND b.applicant_id=?"; args.add(applicant); }
-        if (status != null) { sql += " AND b.status=?"; args.add(status); }
+        if (status != null) {
+            String expression = legacy ? "CASE WHEN b.status='APPROVAL_PENDING_SYNC' THEN 'PENDING_L' ||"
+                    + " (SELECT max(n.level) FROM approval_node n WHERE n.booking_id=b.id AND n.deleted_at IS NULL)"
+                    + " WHEN b.status LIKE 'CANCEL_PENDING_L%' THEN 'APPROVED' ELSE b.status END" : "b.status";
+            sql += " AND (" + expression + ")=?"; args.add(status);
+        }
         if (from != null) { sql += " AND b.time_from>=?"; args.add(BookingSubmissionRepository.at(from)); }
         if (to != null) { sql += " AND b.time_from<?"; args.add(BookingSubmissionRepository.at(to)); }
         Long total = jdbc.queryForObject("SELECT count(*)" + sql, Long.class, args.toArray());
