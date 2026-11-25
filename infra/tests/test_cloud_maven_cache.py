@@ -113,7 +113,9 @@ class MavenCacheTest(unittest.TestCase):
         self.assertIn("FROM csp-cache-maven", text)
         self.assertIn("sharing=locked", text)
         self.assertIn("--network=none", text)
-        self.assertIn("dependency:go-offline", text)
+        self.assertIn("maven-build.sh package", text)
+        self.assertIn("COPY source/", text)
+        self.assertNotIn("go-offline", text)
         self.assertIn("csp_cache_bundle", text)
         self.assertNotIn("apt-get", text)
         self.assertNotIn("|| true", text)
@@ -134,6 +136,29 @@ class MavenCacheTest(unittest.TestCase):
         source = (ROOT / "scripts/cloud-maven-cache.py").read_text()
         self.assertNotIn("--no-cache-filter", source)
         self.assertNotIn('"--no-cache"', source)
+
+    def test_req_p_014_package_uses_exact_candidate_source_and_shell_failure_is_not_hidden(self):
+        module = self.module()
+        output = self.private / "source"
+        output.mkdir()
+        module.source_files(self.sha, output)
+        expected = subprocess.check_output(["git", "show", self.sha +
+            ":services/d-identity/src/main/resources/application.yml"], cwd=ROOT)
+        self.assertEqual(expected, (output / "services/d-identity/src/main/resources/application.yml").read_bytes())
+        self.assertFalse(list(output.rglob("target")))
+        binary = self.private / "bin"
+        binary.mkdir()
+        mvn = binary / "mvn"
+        mvn.write_text("#!/bin/sh\nexit 17\n")
+        mvn.chmod(0o700)
+        timeout = binary / "timeout"
+        timeout.write_text("#!/bin/sh\nshift; shift; shift; exec \"$@\"\n")
+        timeout.chmod(0o700)
+        result = subprocess.run(["bash", str(ROOT / "infra/docker/maven-build.sh"), "package"],
+                                env=dict(os.environ, PATH=str(binary) + ":" + os.environ["PATH"]),
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(17, result.returncode)
+        self.assertNotIn("status=completed", result.stdout)
 
 
 if __name__ == "__main__":
