@@ -122,6 +122,25 @@ with Path(os.environ['CAPTURE_DOCKER']).open('a') as stream: stream.write(json.d
         self.assertIn("--force-recreate", started[0]["args"])
         self.assertTrue(started[0]["configAuditMatch"])
 
+    def test_req_p_032_migration_uses_verified_application_startup_instead_of_unchecked_exec(self):
+        self.execute("migrate")
+        calls = self.calls()
+        self.assertEqual(7, len([row for row in calls if row["args"][0] == "pull"]))
+        started = [row for row in calls if "up" in row["args"]]
+        self.assertEqual(1, len(started))
+        self.assertIn("--force-recreate", started[0]["args"])
+        self.assertEqual(list(self.data["images"]), started[0]["args"][-7:])
+        self.assertFalse(any("exec" in row["args"] for row in calls))
+
+    def test_req_p_032_approved_shutdown_is_offline_and_preserves_volumes(self):
+        self.execute("down")
+        calls = self.calls()
+        self.assertEqual(1, len(calls))
+        self.assertEqual("down", calls[0]["args"][-1])
+        self.assertNotIn("-v", calls[0]["args"])
+        self.assertNotIn("--volumes", calls[0]["args"])
+        self.assertEqual([], self.transport.calls)
+
     def test_req_p_032_bad_registry_image_prevents_any_container_start(self):
         images = json.loads(self.registry.read_text())
         images[self.data["images"]["m1-seat"]]["Config"]["Labels"]["org.opencontainers.image.revision"] = "wrong"

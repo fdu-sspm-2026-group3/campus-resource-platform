@@ -45,7 +45,9 @@ class ProductionEntrypointTest(unittest.TestCase):
             path.chmod(0o700)
         self.env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
                         CAPTURE_DOCKER=str(self.capture), GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
-        for key in ("GITHUB_TOKEN", "GH_TOKEN", "RELEASE_RUN_ID", "VERSION", "APPROVED"):
+        # These subprocesses model fresh terminal invocations, not recursive children of the test runner.
+        for key in ("GITHUB_TOKEN", "GH_TOKEN", "RELEASE_RUN_ID", "VERSION", "APPROVED",
+                    "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "COMPOSE_FILES", "ENV_FILE", "ENV"):
             self.env.pop(key, None)
         self.tokens = self.folder / "tokens.env"
         self.tokens.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=a.b.c\n")
