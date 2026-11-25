@@ -16,22 +16,13 @@
 
 # ---- D-identity：原 9 个 HTTP 操作已有实现；后续跨组验收见 GAP-036/042 -----
 
-# ---- M2：G2-12 已交付契约草案，HTTP 实现按后续块推进（GAP-030）--------------
-m2-room  POST   /room-bookings                    # GAP-030 申请提交未实现（G2-14/15）
-m2-room  GET    /room-bookings                    # GAP-030 申请列表未实现
-m2-room  GET    /room-bookings/{id}               # GAP-030 申请详情未实现
-m2-room  POST   /room-bookings/{id}:approve       # GAP-030 审批通过未实现（G2-16/17）
-m2-room  POST   /room-bookings/{id}:reject        # GAP-030 审批驳回未实现（G2-16/17）
-m2-room  POST   /room-bookings/{id}:cancel        # GAP-030 待审批申请撤销未实现（G2-30）
-m2-room  GET    /room-bookings/{id}/timeline      # GAP-030 申请时间线未实现（G2-27）
+# ---- M2：原七业务操作和流程配置已实现，详情见 docs/05 本轮进展 ----
 
-# ---- D-space：契约已冻结，业务实现尚未开始（GAP-024）-------------------------
-d-space  POST    /rooms                          # GAP-024 房间创建未实现
+# ---- D-space：仅以下四个当前契约写操作仍无 Controller（GAP-024）----
+d-space  POST    /rooms/{roomId}/seats:batch       # GAP-024 座位批量登记未实现
 d-space  PUT     /rooms/{roomId}                 # GAP-024 房间修改未实现
 d-space  DELETE  /rooms/{roomId}                 # GAP-024 房间注销未实现
-d-space  PUT     /rooms/{roomId}/availability    # GAP-024 开放规则更新未实现
 d-space  PUT     /seats/{seatId}                 # GAP-024 座位修改未实现
-d-space  POST    /seats/{seatId}                 # GAP-024 座位状态变更未实现
 
 # ---- M3 工单：12 个契约操作已有入口，业务验收见 GAP-052/054/059 ---------
 # 2026-11-22 移除。移除后这 6 条不再按 PENDING 跳过，而由冒烟脚本按契约路径实际
