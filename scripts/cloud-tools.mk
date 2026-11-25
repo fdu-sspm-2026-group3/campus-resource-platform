@@ -9,6 +9,7 @@ export ENV
 export CLOUD_APT_SOURCE CLOUD_RUNNER_VERSION CLOUD_RUNNER_SHA256 CLOUD_RUNNER_TOKEN_FILE
 export CLOUD_RUNNER_NAME CLOUD_RUNNER_URL CLOUD_RUNNER_USER
 export IDENTITY_KEY_DIRECTORY IDENTITY_RECEIPT_KEY_DIRECTORY
+export IDENTITY_WATCH_CONFIG_FILE IDENTITY_WATCH_UNIT_DIR IDENTITY_WATCH_UNIT_FILE IDENTITY_WATCH_PYTHON
 
 .PHONY: test-cloud test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow
 test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow test-cloud-production test-cloud-images
@@ -18,6 +19,14 @@ test-cloud: test-cloud-offline
 test-cloud: test-cloud-python-compat
 .PHONY: test-cloud-identity-slots
 test-cloud: test-cloud-identity-slots
+.PHONY: test-cloud-identity-watch cloud-identity-watch-prepare cloud-identity-watch-install
+test-cloud: test-cloud-identity-watch
+test-cloud-identity-watch:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_identity_watch.py' -v
+cloud-identity-watch-prepare: ## 仅生成可审阅非root用户systemd单元，不安装启动
+	@$(PYTHON) -B scripts/cloud-identity-watch.py prepare --config "$(IDENTITY_WATCH_CONFIG_FILE)"
+cloud-identity-watch-install: ## 显式安装启动已经核验的用户watch单元
+	@$(PYTHON) -B scripts/cloud-identity-watch.py install --config "$(IDENTITY_WATCH_CONFIG_FILE)"
 test-cloud-identity-slots: ## 实际HTTP续期撤销及apply的全部已确认凭据用途
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_identity_slots.py' -v
 test-cloud-python-compat: ## 云端Python3.10语法、模块加载及流式哈希回归
