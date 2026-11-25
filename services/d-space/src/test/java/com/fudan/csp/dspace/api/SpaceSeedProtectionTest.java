@@ -88,4 +88,27 @@ class SpaceSeedProtectionTest extends ManagementHttpFixture {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM room",Integer.class)).isGreaterThanOrEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM seat",Integer.class)).isGreaterThanOrEqualTo(9);
     }
+    @Test void req_p_023_guardMarkerRollsBackWithFailedSeedAndAutocommitIsRejected() throws Exception {
+        var guard=java.util.Arrays.stream(configured.getConfiguration().getCallbacks())
+                .filter(callback -> callback.getCallbackName().equals("preserve-original-space-seed")).findFirst().orElseThrow();
+        try(var connection=java.sql.DriverManager.getConnection(PG.getJdbcUrl(),PG.getUsername(),PG.getPassword())) {
+            var context=(org.flywaydb.core.api.callback.Context)java.lang.reflect.Proxy.newProxyInstance(
+                    getClass().getClassLoader(),new Class[]{org.flywaydb.core.api.callback.Context.class},
+                    (proxy,method,args) -> method.getName().equals("getConnection")?connection:null);
+            connection.setAutoCommit(false);
+            guard.handle(org.flywaydb.core.api.callback.Event.BEFORE_EACH_MIGRATE,context);
+            try(var statement=connection.createStatement()) {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> statement.execute("SELECT 1/0"))
+                        .isInstanceOf(java.sql.SQLException.class);
+                connection.rollback();
+                try(var result=statement.executeQuery("SELECT current_setting('csp.original_space_seed',true)")) {
+                    result.next(); assertThat(result.getString(1)).isNotEqualTo("on");
+                }
+            }
+            connection.setAutoCommit(true);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    guard.handle(org.flywaydb.core.api.callback.Event.BEFORE_EACH_MIGRATE,context))
+                    .isInstanceOf(org.flywaydb.core.api.FlywayException.class);
+        }
+    }
 }
