@@ -303,14 +303,18 @@ jobs:
 
       - name: 部署并验证健康和运行提交（csp-test，端口段 2xxxx）
         env:
-          GIT_COMMIT_BRANCH: develop
+          ENV: test
           CLOUD: '1'
           CLOUD_STATE_DIR: ${{ vars.CLOUD_STATE_DIR }}
           CLOUD_ENV_FILE: ${{ vars.TEST_CLOUD_ENV_FILE }}
           CLOUD_TOKEN_ENV_FILE: ${{ vars.TEST_CLOUD_TOKEN_ENV_FILE }}
           IDENTITY_KEY_DIRECTORY: ${{ vars.TEST_IDENTITY_KEY_DIRECTORY }}
           IDENTITY_RECEIPT_KEY_DIRECTORY: ${{ vars.TEST_IDENTITY_RECEIPT_KEY_DIRECTORY }}
-        run: make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-test
+          TEST_CLOUD_OFFLINE_ENABLED: ${{ vars.TEST_CLOUD_OFFLINE_ENABLED }}
+          TEST_CLOUD_OFFLINE_ENV_FILE: ${{ vars.TEST_CLOUD_OFFLINE_ENV_FILE }}
+          TEST_CLOUD_KEY_PROBE_IMAGE: ${{ vars.TEST_CLOUD_KEY_PROBE_IMAGE }}
+          TEST_CLOUD_BUILD_LOG_FILE: ${{ vars.TEST_CLOUD_BUILD_LOG_FILE }}
+        run: make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-test-ci ENV=test CLOUD=1
 
   # ============================================================================
   # 部署到生产环境（需人工审批 —— REQ-P-015；可回滚 —— REQ-P-016）
