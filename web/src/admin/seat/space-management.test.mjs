@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { resolve, dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { readFile } from 'node:fs/promises'
 const require = createRequire(resolve('web/package.json'))
 const { createSSRApp } = require('vue')
 const { renderToString } = require('@vue/server-renderer')
@@ -213,4 +214,80 @@ test('req_d_007_invalid_room_type_blocks_request_and_forty_chars_are_valid', asy
   state.form.roomType = 'A'.repeat(40)
   await state.saveRoom()
   assert.equal(writes[0].roomType, 'A'.repeat(40))
+})
+test('req_d_008_retirement_requires_seat_confirmation_then_calls_delete_without_number_or_body', async () => {
+  const state = await model(), calls = []
+  let deleted = false
+  globalThis.fetch = async (path, options = {}) => {
+    calls.push({ path, ...options })
+    if (options.method === 'DELETE') { deleted = true; return json(null, 204) }
+    if (path.endsWith('/seats')) return json(deleted ? [] : [seat])
+    return reads(path)
+  }
+  await state.openRoom(room)
+  state.editSeat(seat)
+  await state.deleteSeat()
+  assert.equal(calls.filter(c => c.method === 'DELETE').length, 0)
+  state.seatDeleteConfirmed.value = true
+  await state.deleteSeat()
+  const removal = calls.find(c => c.method === 'DELETE')
+  assert.equal(removal.path, '/api/d/space/v2/seats/9')
+  assert.equal(removal.body, undefined)
+  assert.ok(removal.headers['Idempotency-Key'])
+  assert.equal(state.seatId.value, null)
+  assert.equal(state.seatDeleteConfirmed.value, false)
+  assert.deepEqual(state.seats.value, [])
+  assert.ok(state.notice.value.includes('注销'))
+  const source = await readFile(resolve('web/src/admin/seat/Index.vue'), 'utf8')
+  assert.ok(source.includes('@click="state.deleteSeat"'))
+  assert.ok(source.includes('v-model="seatDeleteConfirmed"'))
+  assert.ok(source.includes('已有预约'))
+})
+test('req_d_008_retirement_lost_response_keeps_same_intent_and_switching_seat_resets_confirmation', async () => {
+  const state = await model(), keys = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'DELETE') {
+      keys.push(options.headers['Idempotency-Key'])
+      if (keys.length === 1) throw new Error('response lost')
+      return json(null, 204)
+    }
+    return reads(path)
+  }
+  await state.openRoom(room)
+  state.editSeat(seat)
+  state.seatDeleteConfirmed.value = true
+  await state.deleteSeat()
+  assert.equal(state.seatId.value, 9)
+  assert.ok(state.error.value)
+  await state.deleteSeat()
+  assert.equal(keys[0], keys[1])
+  state.editSeat({ ...seat, seatId: 10 })
+  assert.equal(state.seatDeleteConfirmed.value, false)
+  state.seatDeleteConfirmed.value = true
+  await state.deleteSeat()
+  assert.notEqual(keys[2], keys[1])
+})
+test('req_d_008_parallel_retirement_and_current_permission_revocation_do_not_submit_again', async () => {
+  const state = await model()
+  let release, writes = 0
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'DELETE') {
+      writes++
+      return new Promise(resolve => { release = () => resolve(json(null, 204)) })
+    }
+    return reads(path)
+  }
+  await state.openRoom(room)
+  state.editSeat(seat)
+  state.seatDeleteConfirmed.value = true
+  const first = state.deleteSeat(), second = state.deleteSeat()
+  assert.equal(writes, 1)
+  session.profile.value = { ...session.profile.value, permissions: [] }
+  release()
+  await Promise.all([first, second])
+  await state.deleteSeat()
+  assert.equal(writes, 1)
+  assert.equal(state.canManage.value, false)
+  assert.equal(state.seatId.value, null)
+  assert.equal(state.seatDeleteConfirmed.value, false)
 })
