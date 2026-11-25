@@ -35,8 +35,9 @@ include tests/web/navigation-tools.mk
 include tests/infra/closeout-tools.mk
 include tests/infra/integration-tools.mk
 include tests/e2e/seat_closeout_tools.mk
+include scripts/contracts/gate.mk
 
-check: test-seat-closeout-tools
+check: test-seat-closeout-tools test-contract-schema
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat

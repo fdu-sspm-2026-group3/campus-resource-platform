@@ -76,6 +76,13 @@ jobs:
           make test-web-identity test-web-room-booking test-web-ticket
           make test-web-notifications test-web-space test-web-seat-operations test-web-seat-violations test-web-checkin-screen test-web-navigation-closeout
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: 安装真实HTTP响应schema测试依赖
+        run: python -m pip install -r tests/infra/requirements.txt
+
       - name: 构建 + 单元测试 + 集成测试
         run: mvn -B -ntp verify
 
@@ -132,8 +139,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: 安装字段级契约测试依赖
+        run: python -m pip install -r tests/infra/requirements.txt
+
       - name: 契约静态检查与路径解析回归测试
-        run: make check-contract
+        run: make check-contract test-contract-schema
 
   # ============================================================================
   # 静态检查（跨库 / 伪测试 / 需求追踪矩阵）
