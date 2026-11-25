@@ -14,7 +14,7 @@ class SpaceConsumerQueryTest extends ManagementHttpFixture {
         assertThat(detail.path("departmentId").isNull()).isTrue();
         assertThat(detail.path("visibility").asText()).isEqualTo("CAMPUS");
         var list=expect(call("GET",BASE+"/rooms?visibility=CAMPUS&active=true",null,null),200);
-        assertThat(list.findValues("roomId")).contains(JSON.valueToTree(room));
+        assertThat(list.findValues("roomId").stream().map(node -> node.asLong()).toList()).contains(room);
         expect(call("GET","/api/d/space/v1/rooms/"+room,null,null),404);
         expect(call("GET",BASE+"/rooms?departmentId=0",null,null),400);
     }
