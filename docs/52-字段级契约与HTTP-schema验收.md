@@ -182,3 +182,25 @@ CI需提供已有PyYAML（当前 requirements 文件已登记），
 既有make check首轮未传Docker socket失败，指定DOCKER_HOST后生产/身份工具门禁通过；
 随后共用旧依赖目录被移走导致Vue模块缺失，改用主线程当前依赖链接再验证既有网页。
 上述准备只改本地忽略的链接，不提交共享文件或修改既有断言。
+
+## runtime 环境与 D-space v2 地址增量
+
+主线程报告 `make verify ENV=test` 的 ct仍探测dev：check-contract.sh未将ENV传给smoke；
+smoke固定前缀还将 `/v2/consumer/*` 拼成 `/api/d/space/v1/v2/*`。
+主线程当前D-space新契约已为13个v2路径设置path-level
+`servers: [{url: '/api/d/space'}]`，本增量不修改冻结契约和旧v1路径。
+
+`213ce45` 新3项真实Make/check/smoke红测 → `b7f1463`旧夹具依赖补全 →
+`4e3f938`修复，契约suite36项、原解析器7项和smoke分类3项全部通过。
+检查器显式传入 `${ENV:-dev}`；smoke参数优先于ENV、缺省dev，未知环境立即失败。
+新增 `scripts/contracts/smoke_targets.py`按operation→path→root服务器优先级，
+以选定环境origin解析相对URL，根多服务器按origin或环境说明选择；
+无法唯一选定则失败，不猜v1/v2前缀。旧无servers骨架测试才使用既有服务fallback。
+已有PyYAML解释器沿用CONTRACT_SCHEMA_PYTHON/PYTHON。
+
+已只读核验主线程契约28个D-space操作（16个v2）无 `/v1/v2/`：
+v1 rooms为 `http://localhost:28085/api/d/space/v1/rooms`，
+v2 consumer rooms为 `http://localhost:28085/api/d/space/v2/consumer/rooms`。
+首次核验误猜v2操作20个的临时断言失败，实际是16，非实现失败，未改变测试或契约。
+整栈ct与业务准出由主线程使用当前完整契约运行；
+本worktree仍为旧契约基线，不冒充已完成整栈验收。
