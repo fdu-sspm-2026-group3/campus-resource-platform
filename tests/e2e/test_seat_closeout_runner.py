@@ -162,10 +162,11 @@ class Fixture:
 
 
 def support_event(row, now):
-    return {"eventId": f"m1:reservation:{row['reservationId']}:violated", "requestId": str(uuid.uuid4()),
+    return {"eventId": f"m1-seat:reservation:{row['reservationId']}:violated", "requestId": str(uuid.uuid4()),
             "service": "m1-seat", "resourceType": "SEAT_RESERVATION", "resourceId": str(row["reservationId"]),
             "action": "SEAT_RESERVATION_VIOLATED", "actorType": "SYSTEM", "actorId": None,
-            "before": {"status": "RESERVED"}, "after": {"status": "VIOLATED"}, "occurredAt": now.isoformat()}
+            "before": {"status": "RESERVED"}, "after": {"status": "VIOLATED", "source": "M1_SELF", "reason": "CHECKIN_TIMEOUT"},
+            "occurredAt": now.isoformat()}
 
 
 class ReqX008RunnerTests(unittest.TestCase):

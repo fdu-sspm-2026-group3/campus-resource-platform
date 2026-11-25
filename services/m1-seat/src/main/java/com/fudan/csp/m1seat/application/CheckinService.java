@@ -21,11 +21,13 @@ public class CheckinService {
     private final CheckinRepository repository;
     private final BookingConfigClient config;
     private final Clock clock;
+    private final ReservationAuditRepository audit;
     private final Map<Long,String> devices;
     private final SecureRandom random=new SecureRandom();
     public CheckinService(CheckinRepository repository,BookingConfigClient config,Clock clock,ObjectMapper json,
-            @Value("${m1.checkin.device-hashes:{}}") String hashes) {
+            @Value("${m1.checkin.device-hashes:{}}") String hashes,ReservationAuditRepository audit) {
         this.repository=repository; this.config=config; this.clock=clock;
+        this.audit=audit;
         try {
             Map<Long,String> parsed=hashes.isBlank()?Map.of():json.readValue(hashes,new TypeReference<Map<Long,String>>() {});
             if(parsed==null || parsed.entrySet().stream().anyMatch(e->e.getKey()<1 || e.getValue()==null
@@ -78,7 +80,10 @@ public class CheckinService {
         if(room!=b.room()) throw failure(409,"CHECKIN_CODE_ROOM_MISMATCH");
         boolean already=b.status().equals("CHECKED_IN");
         Instant checked=already?b.checkedIn():now.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        if(!already) repository.checkin(b,checked);
+        if(!already) {
+            repository.checkin(b,checked);
+            audit.enqueue(id,ReservationAuditRepository.Kind.CHECKED_IN,b.status(),user,checked,trace);
+        }
         var result=new Result(id,"CHECKED_IN",checked,already); repository.save(user,key,fingerprint,result); return result;
     }
     private static String hash(String value) {

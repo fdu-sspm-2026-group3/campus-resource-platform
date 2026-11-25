@@ -114,8 +114,10 @@ public class RoomBlockRepository {
         audit.put("resourceType","ROOM_BLOCK"); audit.put("resourceId",String.valueOf(response.get("blockId")));
         audit.put("occurredAt",now.toString()); audit.put("requestId",requestId);
         audit.put("after",Map.of("roomId",response.get("roomId"),"status",response.get("status"),"traceId",trace));
+        var payload=json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(audit);
+        payload.putNull("actorId");
         jdbc.update("INSERT INTO room_block_audit_outbox(event_id,payload,next_attempt_at,created_at) VALUES (?,CAST(? AS jsonb),?,?)",
-                event,json.valueToTree(audit).toString(),timestamp(now),timestamp(now));
+                event,payload.toString(),timestamp(now),timestamp(now));
         return result;
     }
     private JsonNode decode(String value) {

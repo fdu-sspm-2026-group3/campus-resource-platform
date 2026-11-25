@@ -32,14 +32,16 @@ public class ReservationCreationService {
     private final TransactionTemplate writes;
     private final ReservationReminderPlanner reminders;
     private final SeatViolationService violations;
+    private final ReservationAuditRepository audit;
     private final BookingTimePolicy time=new BookingTimePolicy();
     private final AvailabilityCalculator availability=new AvailabilityCalculator();
 
     public ReservationCreationService(ReservationCreationRepository repository,SeatSearchRepository stateRepository,
             DspaceSearchClient space,BookingConfigClient config,Clock clock,PlatformTransactionManager transactions,
-            ReservationReminderPlanner reminders,SeatViolationService violations) {
+            ReservationReminderPlanner reminders,SeatViolationService violations,ReservationAuditRepository audit) {
         this.repository=repository; this.stateRepository=stateRepository; this.space=space; this.config=config; this.clock=clock;
         this.reminders=reminders; this.violations=violations;
+        this.audit=audit;
         // READ_COMMITTED ensures a waiter sees the preceding transaction's committed booking after acquiring the lock.
         this.writes=new TransactionTemplate(transactions);
         this.writes.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -92,12 +94,12 @@ public class ReservationCreationService {
                 ?space.windows(criteria,jwt,trace):List.<OpenWindow>of();
 
         // ③ 事务内：取锁 → 重读本库状态 → 用同一判定器重判 → 写入
-        return writes.execute(status->persist(user,key,hash,q,room,located,windows,checkin,before,grace,policy));
+        return writes.execute(status->persist(user,key,hash,q,room,located,windows,checkin,before,grace,policy,trace));
     }
 
     private ReservationCreated persist(long user,String key,String hash,ReservationCommand q,
             DspaceSearchClient.Room room,DspaceSearchClient.LocatedSeat located,List<OpenWindow> windows,
-            int checkin,int before,int grace,ViolationBanPolicy policy) {
+            int checkin,int before,int grace,ViolationBanPolicy policy,String trace) {
         repository.lockRequest(user,key);
         // 并发同键：另一个事务可能已经写入回执
         var receipt=repository.receipt(user,key);
@@ -123,6 +125,7 @@ public class ReservationCreationService {
         repository.log(user,result,now);
         repository.saveReceipt(user,key,hash,result,now);
         reminders.plan(result,user,before,grace,now);
+        audit.enqueue(id,ReservationAuditRepository.Kind.CREATED,null,user,now,trace);
         return result;
     }
 

@@ -80,6 +80,21 @@ class ReqX008ToolTests(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaises(support.Failure):
                 support.audit_proof(rows, 12, "SEAT_RESERVATION", "SEAT_RESERVATION_VIOLATED")
 
+    def test_req_d_004_frozen_system_source_reason_and_explicit_actor_are_required(self):
+        event = self.audit()
+        for mutation in (
+            {"eventId": "m1:reservation:12:violated"},
+            {"actorType": "USER", "actorId": 91},
+            {"after": {"status": "VIOLATED", "source": "M3_MAINTENANCE", "reason": "CHECKIN_TIMEOUT"}},
+            {"after": {"status": "VIOLATED", "source": "M1_SELF", "reason": "OTHER"}},
+            {"source": "M1_SELF"},
+        ):
+            with self.subTest(mutation=mutation), self.assertRaises(support.Failure):
+                support.audit_proof([{**event, **mutation}], 12, "SEAT_RESERVATION", "SEAT_RESERVATION_VIOLATED")
+        missing_actor = {key: value for key, value in event.items() if key != "actorId"}
+        with self.assertRaises(support.Failure):
+            support.audit_proof([missing_actor], 12, "SEAT_RESERVATION", "SEAT_RESERVATION_VIOLATED")
+
     def test_req_d_005_config_change_and_restore_have_stable_receipts(self):
         journal = {"run": str(uuid.uuid4()), "configs": {}, "operations": {}}
         calls, saved = [], []
@@ -211,10 +226,10 @@ class ReqX008ToolTests(unittest.TestCase):
 
     @staticmethod
     def audit():
-        return {"eventId": "m1:reservation:12:violated", "requestId": str(uuid.uuid4()),
+        return {"eventId": "m1-seat:reservation:12:violated", "requestId": str(uuid.uuid4()),
                 "service": "m1-seat", "resourceType": "SEAT_RESERVATION", "resourceId": "12",
                 "action": "SEAT_RESERVATION_VIOLATED", "actorType": "SYSTEM", "actorId": None,
-                "before": {"status": "RESERVED"}, "after": {"status": "VIOLATED"},
+                "before": {"status": "RESERVED"}, "after": {"status": "VIOLATED", "source": "M1_SELF", "reason": "CHECKIN_TIMEOUT"},
                 "occurredAt": "2026-11-25T14:02:01+08:00"}
 
 
