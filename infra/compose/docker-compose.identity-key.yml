@@ -1,0 +1,14 @@
+# P4 opt-in signing-key mount. Preflight with make identity-key-inspect first.
+# Use a dedicated per-environment directory containing signing.jwk, never a shared credentials directory.
+services:
+  d-identity:
+    environment:
+      D_IDENTITY_JWT_KEY_FILE: /home/csp/.csp/identity/signing.jwk
+      D_IDENTITY_JWT_KEY_CREATE_ENABLED: "false"
+    volumes:
+      - type: bind
+        source: ${IDENTITY_KEY_DIRECTORY:?Set a dedicated private IDENTITY_KEY_DIRECTORY}
+        target: /home/csp/.csp/identity
+        read_only: true
+        bind:
+          create_host_path: false

@@ -17,26 +17,38 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   d-identity:
+    environment:
+      SPRING_PROFILES_ACTIVE: test
     ports:
       - "28084:8080"
 
   d-space:
+    environment:
+      SPRING_PROFILES_ACTIVE: test
     ports:
       - "28085:8080"
 
   d-notify:
+    environment:
+      SPRING_PROFILES_ACTIVE: test
     ports:
       - "28086:8080"
 
   m1-seat:
+    environment:
+      SPRING_PROFILES_ACTIVE: test
     ports:
       - "28081:8080"
 
   m2-room:
+    environment:
+      SPRING_PROFILES_ACTIVE: test
     ports:
       - "28082:8080"
 
   m3-ticket:
+    environment:
+      SPRING_PROFILES_ACTIVE: test
     ports:
       - "28083:8080"
 

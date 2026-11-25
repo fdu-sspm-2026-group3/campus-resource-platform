@@ -28,6 +28,9 @@ spring:
     locations: classpath:db/migration
     # 已合并的迁移脚本不得修改，否则 checksum 校验失败（AGENTS.md R-02）
     validate-on-migrate: true
+    placeholders:
+      # Zero leaves the optional dev-only room seed disabled.
+      m2DemoRoomId: ${M2_DEMO_ROOM_ID:0}
 
 server:
   port: ${SERVER_PORT:8080}

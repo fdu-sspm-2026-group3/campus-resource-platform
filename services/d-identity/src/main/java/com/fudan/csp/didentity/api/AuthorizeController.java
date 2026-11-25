@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 /** REQ-D-003: expose the existing permission check over the v1 HTTP contract. */
@@ -27,7 +28,8 @@ public class AuthorizeController {
     }
 
     @PostMapping("/authorize")
-    public Decision authorize(@AuthenticationPrincipal Jwt jwt, @RequestBody JsonNode body) {
+    public Decision authorize(@AuthenticationPrincipal Jwt jwt, @RequestBody JsonNode body,
+            @RequestHeader(value = "X-Caller-Service", required = false) String callerService) {
         if (!body.isObject()) {
             throw IdentityException.invalidArgument("请求体必须是 JSON 对象");
         }
@@ -41,7 +43,7 @@ public class AuthorizeController {
         }
         // Resource-specific approval rules remain with the business service.
         return authorization.authorize(IdentityPrincipal.subjectId(jwt), subjectId.longValue(),
-                permission.textValue());
+                permission.textValue(), jwt.getClaimAsString("service"), callerService);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

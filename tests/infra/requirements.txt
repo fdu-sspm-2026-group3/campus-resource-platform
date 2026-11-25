@@ -1,0 +1,2 @@
+# Test-only YAML parser for the actual GitHub Actions workflow.
+PyYAML==6.0.3

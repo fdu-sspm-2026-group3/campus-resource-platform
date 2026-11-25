@@ -314,3 +314,13 @@ make run-svc SVC=m1-seat             # 在宿主机跑，支持 IDE 断点调试
 - **规则真源**：[`AGENTS.md`](AGENTS.md)
 - **实施剧本**：[`docs/10-实施序列与提交剧本.md`](docs/10-实施序列与提交剧本.md)
 - **分工到人**：[`docs/11-六人分工与岗位职责.md`](docs/11-六人分工与岗位职责.md)
+
+### P4生产镜像门禁
+
+生产应用只使用已通过质量门禁的main标签CI镜像；不会本地构建。
+发布、重启、回滚、迁移及生产凭据重建统一核验版本、CI清单、镜像digest和最终Compose模型，
+操作须明确APPROVED=yes及VERSION。推荐同时指定RELEASE_RUN_ID固定目标CI归档。
+身份RSA与回执秘密需预置独立只读目录。当前production审批规则与runner尚未配置，
+CI会拒绝缺审批人的生产启动；本批不代表生产已部署。
+完整入口、测试证据及发布主责事项见[生产镜像门禁交付](docs/37-P4生产镜像来源交付与验收.md)。
+宿主机run-svc仅支持dev/test；make deploy-test及rollback按目标环境选择默认文件，显式覆盖保留。

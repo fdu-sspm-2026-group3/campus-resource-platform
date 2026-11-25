@@ -19,3 +19,14 @@ logging:
     com.fudan.csp: DEBUG
 
 # test 环境：集成测试与演示使用，日志保持 INFO 以上
+
+
+d-identity:
+  jwt:
+    key-file: ${D_IDENTITY_JWT_KEY_FILE:}
+    key-create-enabled: false
+    ephemeral-enabled: false
+  receipts:
+    key-file: ${D_IDENTITY_RECEIPT_KEY_FILE:}
+    key-create-enabled: false
+    ephemeral-enabled: false

@@ -11,7 +11,8 @@
  * 教室与座位选项来自 d-space 的查询接口；座位可选（整间教室的公共设施故障
  * 不指向具体座位），教室必选（契约 required: [roomId, category, description, contactPhone]）。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { authToken, setAuthToken } from '@/shared/auth/token'
 import { ApiError, http } from '@/shared/api/http'
 import {
   categoryLabels,
@@ -43,8 +44,9 @@ let seatsVersion = 0
  * 复用同一个登录契约（{@code POST /api/d/identity/v1/auth/login}），
  * 令牌仍写 {@code csp.token}，与其它学生页共享会话。</p>
  */
-const tokenKey = 'csp.token'
-const signedIn = ref(Boolean(localStorage.getItem(tokenKey)))
+const signedIn = computed(() => Boolean(authToken.value))
+let disposed = false
+onBeforeUnmount(() => { disposed = true; roomsVersion++; seatsVersion++ })
 const loginName = ref('')
 const loginPassword = ref('')
 const loggingIn = ref(false)
@@ -61,8 +63,7 @@ async function login() {
       { username: loginName.value.trim(), password: loginPassword.value, channel: 'WEB' },
       { idempotencyKey: key },
     )
-    localStorage.setItem(tokenKey, result.accessToken)
-    signedIn.value = true
+    setAuthToken(result.accessToken)
     loginPassword.value = ''
     await loadRooms()
   } catch (e) {
@@ -73,8 +74,7 @@ async function login() {
 }
 
 function logout() {
-  localStorage.removeItem(tokenKey)
-  signedIn.value = false
+  setAuthToken(null)
   roomsVersion++
   seatsVersion++
   loadingRooms.value = false
@@ -86,9 +86,8 @@ function logout() {
 }
 
 function recoverLogin(e: unknown): boolean {
-  if (!(e instanceof ApiError) || e.status !== 401) return false
-  localStorage.removeItem(tokenKey)
-  signedIn.value = false
+  if (disposed || !(e instanceof ApiError) || e.status !== 401) return false
+  setAuthToken(null)
   roomsVersion++
   seatsVersion++
   loadingRooms.value = false

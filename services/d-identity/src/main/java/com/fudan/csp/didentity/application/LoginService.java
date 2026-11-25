@@ -84,6 +84,8 @@ public class LoginService {
 
         // ② 幂等回执：同键同体返回首次签发的响应，不重复签发
         String fingerprint = IdentityUserRepository.fingerprint(username, password, channel);
+        // Serialize before lookup/issuance; an INSERT conflict alone cannot reuse the first response.
+        users.lockReceipt(SCOPE, idempotencyKey);
         var existing = users.findReceipt(SCOPE, idempotencyKey, fingerprint);
         if (existing.isPresent()) {
             if (!existing.get().sameRequest()) {
@@ -116,6 +118,8 @@ public class LoginService {
                 .subject(Long.toString(credential.id()))
                 .claim("roles", List.copyOf(roles))
                 .claim("permissions", List.copyOf(permissions));
+        // Only the current identity database can designate this account as a service.
+        users.findServiceCode(credential.id()).ifPresent(service -> claims.claim("service", service));
         if (credential.departmentId() != null) {
             // REQ-M1-001：院系可见性过滤依赖此声明，且不能由查询参数指定
             claims.claim("departmentId", credential.departmentId());

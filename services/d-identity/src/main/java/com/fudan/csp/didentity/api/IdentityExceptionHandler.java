@@ -25,7 +25,8 @@ public class IdentityExceptionHandler {
         return ResponseEntity.status(e.status()).body(ApiError.of(e.code(), e.getMessage(), request));
     }
 
-    @ExceptionHandler({ConstraintViolationException.class, MethodArgumentTypeMismatchException.class,
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            ConstraintViolationException.class, MethodArgumentTypeMismatchException.class,
             MissingRequestHeaderException.class, org.springframework.web.bind.MissingServletRequestParameterException.class})
     public ResponseEntity<ApiError> invalid(Exception e, HttpServletRequest request) {
         return ResponseEntity.badRequest()
@@ -36,6 +37,29 @@ public class IdentityExceptionHandler {
     public ResponseEntity<ApiError> missing(NoResourceFoundException e, HttpServletRequest request) {
         return ResponseEntity.status(404)
                 .body(ApiError.of("RESOURCE_NOT_FOUND", "资源不存在", request));
+    }
+
+    @ExceptionHandler({org.springframework.dao.DataAccessResourceFailureException.class,
+            org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.dao.QueryTimeoutException.class})
+    public ResponseEntity<ApiError> unavailable(Exception e, HttpServletRequest request) {
+        // No durable acknowledgement is possible; let the caller retain its pending intent.
+        LOG.warn("持久存储暂不可用 traceId={} exception={}",
+                request.getAttribute("traceId"), e.getClass().getName());
+        return ResponseEntity.status(503)
+                .body(ApiError.of("UPSTREAM_UNAVAILABLE", "持久存储暂不可用，请稍后重试", request));
+    }
+
+    @ExceptionHandler(org.springframework.transaction.TransactionSystemException.class)
+    public ResponseEntity<ApiError> failedTransaction(
+            org.springframework.transaction.TransactionSystemException e, HttpServletRequest request) {
+        // Preserve the application failure when the broken connection also prevents rollback.
+        Throwable application = e.getApplicationException();
+        if (application instanceof org.springframework.dao.DataAccessResourceFailureException
+                || application instanceof org.springframework.dao.QueryTimeoutException) {
+            return unavailable(e, request);
+        }
+        return unexpected(e, request);
     }
 
     @ExceptionHandler(Exception.class)
