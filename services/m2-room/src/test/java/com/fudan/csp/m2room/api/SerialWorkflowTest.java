@@ -3,9 +3,115 @@ package com.fudan.csp.m2room.api;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.fudan.csp.m2room.application.WorkflowNodes;
+import com.fudan.csp.m2room.infrastructure.BookingWorkflowRepository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class SerialWorkflowTest extends CompleteWorkflowFixture {
+    @Autowired WorkflowNodes nodes;
+    @Autowired BookingWorkflowRepository bookings;
+    @Autowired PlatformTransactionManager manager;
+
+    @Test void req_m2_005_lockedExpiryReturnsBoundaryResultAndPreservesTransferredSnapshot() throws Exception {
+        rules("direct-expiry", rule("ANY", "ANY", 1, 1, 240, 1, 7));
+        long id = submit("direct-expiry");
+        ok(action(id, 20, "transfer", "move-expiry", Map.of("approverId", 30, "reason", "转交后保留截止")), 200);
+        var before = detail(id).path("approvalChain").deepCopy();
+        int recordCount = jdbc.queryForObject("SELECT count(*) FROM approval_record", Integer.class);
+        int eventCount = jdbc.queryForObject("SELECT count(*) FROM m2_event_outbox", Integer.class);
+        var tx = new TransactionTemplate(manager);
+        Boolean notDue = tx.execute(s -> nodes.expireLocked(bookings.lock(id), NOW.plusSeconds(59)));
+        assertThat(notDue).isFalse();
+        assertThat(detail(id).path("approvalChain")).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record", Integer.class)).isEqualTo(recordCount);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m2_event_outbox", Integer.class)).isEqualTo(eventCount);
+        Boolean expired = tx.execute(s -> nodes.expireLocked(bookings.lock(id), NOW.plusSeconds(60)));
+        assertThat(expired).isTrue();
+        assertExpiredWithEvents(id, 60);
+        var chain = detail(id).path("approvalChain");
+        for (int i = 0; i < 2; i++) {
+            for (String field : List.of("approverId", "assignedApproverId", "timeoutMinutes", "deadlineAt")) {
+                assertThat(chain.get(i).path(field)).as("level %s %s", i + 1, field)
+                        .isEqualTo(before.get(i).path(field));
+            }
+        }
+        assertThat(chain.get(0).path("approverId").asLong()).isEqualTo(20);
+        assertThat(chain.get(0).path("assignedApproverId").asLong()).isEqualTo(30);
+        assertThat(chain.get(1).path("timeoutMinutes").asInt()).isEqualTo(7);
+        Boolean finalized = tx.execute(s -> nodes.expireLocked(bookings.lock(id), NOW.plusSeconds(60)));
+        assertThat(finalized).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record", Integer.class)).isEqualTo(recordCount + 1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m2_event_outbox", Integer.class)).isEqualTo(eventCount + 2);
+    }
+
+    @Test void req_m2_005_expirySkipsLockedAndFutureBookingsThenPersistsEachTransitionExactlyOnce() throws Exception {
+        rules("due-chain", rule("ANY", "ANY", 1, 1, 240, 1, 2));
+        long locked = submit("locked"), due = submit("due");
+        rules("future-chain", rule("ANY", "ANY", 1, 1, 240, 3, 4));
+        long future = submit("future");
+        INSTANT.set(NOW.plusSeconds(60));
+        try (var connection = jdbc.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try (var statement = connection.prepareStatement("SELECT id FROM room_booking WHERE id=? FOR UPDATE")) {
+                statement.setLong(1, locked);
+                try (var row = statement.executeQuery()) { assertThat(row.next()).isTrue(); }
+                assertThat(nodes.expireDue()).isEqualTo(1);
+                assertExpiredWithEvents(due, 60);
+                assertThat(detail(locked).path("status").asText()).isEqualTo("PENDING_L1");
+                assertThat(detail(future).path("status").asText()).isEqualTo("PENDING_L1");
+                assertThat(nodes.expireDue()).isZero();
+            } finally { connection.rollback(); }
+        }
+        nodes.expire(locked);
+        assertExpiredWithEvents(locked, 60);
+        assertThat(nodes.expireDue()).isZero();
+        INSTANT.set(NOW.plusSeconds(180));
+        assertThat(nodes.expireDue()).isEqualTo(1);
+        assertExpiredWithEvents(future, 180);
+        assertThat(nodes.expireDue()).isZero();
+        nodes.expire(due);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE action='EXPIRED'", Integer.class))
+                .isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m2_writeback_outbox", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_submission_receipt", Integer.class)).isEqualTo(3);
+        assertThat(WRITES).isEmpty();
+    }
+
+    private void assertExpiredWithEvents(long id, long seconds) throws Exception {
+        var booking = detail(id);
+        assertThat(booking.path("status").asText()).isEqualTo("EXPIRED");
+        assertThat(booking.hasNonNull("currentLevel")).isFalse();
+        assertThat(booking.path("approvalChain").get(0).path("status").asText()).isEqualTo("EXPIRED");
+        assertThat(booking.path("approvalChain").get(1).path("status").asText()).isEqualTo("CANCELLED");
+        assertThat(booking.path("approvalChain").get(1).hasNonNull("deadlineAt")).isFalse();
+        var records = jdbc.queryForList("SELECT id FROM approval_record WHERE booking_id=? AND action='EXPIRED'",
+                Long.class, id);
+        assertThat(records).hasSize(1);
+        String key = "m2-room:record:" + records.get(0);
+        var events = jdbc.queryForList("SELECT channel,event_key,payload::text AS body FROM m2_event_outbox"
+                + " WHERE booking_id=? AND (event_key=? OR event_key=?) ORDER BY channel",
+                id, key, key + ":user:10");
+        assertThat(events).hasSize(2);
+        assertThat(events.stream().map(e -> e.get("channel"))).containsExactly("AUDIT", "NOTIFY");
+        var audit = JSON.readTree(events.get(0).get("body").toString());
+        assertThat(audit.path("eventId").asText()).isEqualTo(key);
+        assertThat(audit.path("actorType").asText()).isEqualTo("SYSTEM");
+        assertThat(audit.path("actorId").isNull()).isTrue();
+        assertThat(audit.path("action").asText()).isEqualTo("ROOM_BOOKING_EXPIRED");
+        assertThat(audit.path("before").path("status").asText()).isEqualTo("PENDING_L1");
+        assertThat(audit.path("after").path("status").asText()).isEqualTo("EXPIRED");
+        assertThat(audit.path("occurredAt").asText()).isEqualTo(NOW.plusSeconds(seconds).toString());
+        assertThat(UUID.fromString(audit.path("requestId").asText()).toString()).isEqualTo(audit.path("requestId").asText());
+        var notify = JSON.readTree(events.get(1).get("body").toString());
+        assertThat(notify.path("bizKey").asText()).isEqualTo(key + ":user:10");
+        assertThat(notify.path("templateCode").asText()).isEqualTo("M2_WORKFLOW_EVENT");
+        assertThat(notify.path("recipients").get(0).path("userId").asLong()).isEqualTo(10);
+        assertThat(notify.path("variables").path("status").asText()).isEqualTo("EXPIRED");
+    }
+
     @Test void req_m2_003_nextLevelActivatesFromClockWithSnapshotTimeout() throws Exception {
         rules("serial", rule("ANY", "ANY", 1, 1, 240, 3, 7));
         long id = submit("serial");
