@@ -57,3 +57,51 @@ target-return,due-return}/run.json及test.log；当前节点的合法理由复�
 待执行最终PIT：只BookingApprovalWriter同71默认变异，原六类加本新类，
 mutationThreshold=80、budget=900s、threads=2；外部Make薄入口只追加新测试类，
 使用仓库已合prepare_pit.py/run_pit.py和完整JUnit类生命周期插件。
+
+2026-11-26 最终一次复验已结束（源码/测试候选02b9ce9，主已合7db5653）：
+71 total、70 KILLED、1 SURVIVED、0 NO_COVERAGE；98.5915%严格杀死率，
+1.4085%存活率，阈值80通过。processExit=0，run_pit单调计时610.57秒，
+PIT内部607秒；实际两个MutationTestMinion同父进程证据已保存。
+本轮墙钟从00:34跳到01:18，Maven显示44:18min，跳变原因未核验；
+不将该墙钟差伪写为900秒内墙钟完成，预算器原样按monotonic计时。
+没有第二次启动，没有降低80、改默认mutator、排除方法或改任何旧测试。
+
+报告根目录：/private/tmp/csp-writer-boundary-pit-final。
+完整report/index.html、report/mutations.xml、summary.json、run.json、pit.log，
+baseline-hashes.json、workers-observed.json、same-range-proof.json全部保留。
+XML SHA256：549c98b07267a923d46f9c81b8c0980b4fce869b66ab41745d59f59ee4bbf605。
+same-range-proof核对原报告和本报告的71个class/method/descriptor/line/
+mutator/bytecode indexes/blocks身份完全相同，确实为原完整范围复验。
+源码/测试/tool哈希与候选HEAD逐文件相同。
+
+对比原52KILL/16SURVIVE/3NO_COVERAGE，本次新增18个杀死变异。
+全部12个VOID_METHOD_CALLS与8个NULL_RETURNS被杀；line54/59/81三个原无覆盖
+入口均KILLED，requireOwner/requirePending/record调用移除均KILLED，
+approveCheck末级返回/中间级/取消链/到期条件及旧v1边界也已杀死。
+唯一剩余：requireOwner line139，NEGATE_CONDITIONALS，bytecode index36/block9，
+位于“只有申请人可以撤销申请/不是该申请的指定审批人”的message选择三元条件。
+403及错误code仍正确，原有断言验证状态码/枚举和无副作用，未固定文案；
+这是一项错误提示文案覆盖缺口，未见授权或状态机缺陷，保留真实SURVIVED。
+不为追求100%另跑或增加文案固定测试。
+
+执行命令（外部薄入口只在原m2-writer列表追加新类，未改仓库Make/POM）：
+```sh
+export PATH=/opt/homebrew/bin:$PATH TMPDIR=/private/tmp
+export DOCKER_HOST=unix:///Users/bytedance/.docker/run/docker.sock
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+make -f Makefile -f /private/tmp/csp-writer-boundary-pit.mk writer-boundary-pit \
+  PYTHON=/private/tmp/csp-workflow-tools/bin/python \
+  MVN='./mvnw -DargLine=-Djava.io.tmpdir=/private/tmp -Djunit.jupiter.tempdir.basedir=/private/tmp -Dapi.version=1.44' \
+  PIT_STAGE=m2-writer PIT_EVIDENCE=/private/tmp/csp-writer-boundary-pit-final \
+  PIT_BUDGET_SECONDS=900 PIT_THREADS=2
+make test \
+  MVN='./mvnw -DargLine=-Djava.io.tmpdir=/private/tmp -Djunit.jupiter.tempdir.basedir=/private/tmp -Dapi.version=1.44 -pl services/m2-room -Dtest=ApprovalWriterBoundaryTest,ApprovalRulesTest,SerialWorkflowTest,WorkflowSchedulingTest,RoomBookingPermissionTest,ClaimConfirmationTest,VersionCompatibilityTest'
+make check-commits check-fake-tests
+```
+外部入口脚本csp-writer-boundary-pit.py/mk与run.json均可审阅；
+重跑必须使用新鲜证据目录，本任务不再运行相同候选。
+提交检查C-01/02/03/04/08/09六项与伪测试七项全部通过，扫描器回归5项绿，
+日志/private/tmp/csp-writer-boundary-gates.log。未跑全仓verify，遵从定向预算。
+本轮新增文件仅ApprovalWriterBoundaryTest.java（303行）及本文；
+API/env/router/Make接线无新增需求，不涉及云部署、外部发信、共享deps安装。
+只增补边界测试和验收证据，没有需fix的实际业务缺陷。
