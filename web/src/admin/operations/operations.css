@@ -1,0 +1,9 @@
+.m1-operations { max-width: 1100px; margin: auto; overflow-wrap: anywhere; }
+.m1-operations article { margin: 1rem 0; }
+.m1-filters { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; margin: 1rem 0; }
+.m1-filters label { display: grid; gap: .3rem; flex: 1 1 220px; }
+.m1-filters input { min-width: 0; width: 100%; padding: .55rem; border: 1px solid var(--csp-border); border-radius: 6px; }
+.m1-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; }
+.m1-operations dd { margin: .2rem 0 .7rem; font-size: 1.1rem; }
+.m1-error { color: var(--csp-danger); }
+.m1-history { padding: 0; list-style: none; }
