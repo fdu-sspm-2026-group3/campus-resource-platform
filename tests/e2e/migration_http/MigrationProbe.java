@@ -80,6 +80,10 @@ public class MigrationProbe {
             var data = rows(c, "SELECT count(*) AS rows,md5(COALESCE(string_agg(value,E'\\n' ORDER BY value),'')) AS digest"
                     + " FROM(SELECT row_to_json(t)::text AS value FROM(SELECT " + String.join(",", names)
                     + " FROM " + identifier(entry.getKey()) + ") t) d");
+            var fingerprints = rows(c, "SELECT md5(row_to_json(t)::text) AS digest,count(*) AS occurrences"
+                    + " FROM(SELECT " + String.join(",", names) + " FROM " + identifier(entry.getKey())
+                    + ") t GROUP BY digest ORDER BY digest");
+            data.get(0).put("rowFingerprints", fingerprints);
             tables.put(entry.getKey(), data.get(0));
         }
         var schema = new TreeMap<String, Object>();
