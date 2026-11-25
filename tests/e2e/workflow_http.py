@@ -468,7 +468,7 @@ class Workflow:
         return self.call("m1", f"/rooms/{self.room}/available-seats?" + query, role="student")
 
     def blocks(self):
-        return self.call("m1", f"/room-blocks?roomId={self.room}&page=0&size=100", role="admin")["items"]
+        return self.pages("m1", f"/room-blocks?roomId={self.room}", role="admin")
 
     def block(self, source, ref):
         matches = [row for row in self.blocks() if row["source"] == source and row["sourceRef"] == str(ref)]
