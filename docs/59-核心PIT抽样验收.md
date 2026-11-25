@@ -180,6 +180,31 @@ updatedAt/sentAt清理/渠道与尝试留痕，第121行地址选择，第125/14
 失败转成功与耗尽边界，第131/138行最后错误清理/更新。
 不靠去掉难测类或无覆盖方法达标，继续通知owner独立树补有意义行为测试。
 
+通知独立补测候选最终aa8e971（测试a273aad祖先），只新增4测试文件及docs61；
+原三核心类/原四测试保留。相同59变异完整复验：56 KILLED、3 SURVIVED，
+0无覆盖/超时/错误，严格94.92%通过80，实际1worker，Maven11:31退出0。
+报告/private/tmp/csp-notify-pit-behavior-recheck/report/index.html及mutations.xml，
+summary.json/run.json记录业务a3668f3、测试a273aad、工具e704ca0。
+Inbox18/18、RetryPolicy7/8、ScheduledDispatcher31/33；原40/59失败目录保留。
+剩余地址选择、耗尽日志条件、负index归零边界3条存活不扣分母，
+详见docs61-通知核心变异行为补测.md，不宣称100%或全服务覆盖。
+
+## 本轮核心结论与未完成
+
+|抽样|KILLED/总数|存活/无覆盖|严格80结论|
+|---|---|---|---|
+|M3状态机|10/11|1/0|通过，static初始化存活未归为等价|
+|Identity两类授权|13/13|0/0|通过|
+|M1时间校验/claim补测后|29/29|0/0|通过，原三处真实红→行为补测→PIT杀死|
+|M2规则选择|17/21|4/0|通过，4边界已交Pauli|
+|M2 WorkflowNodes|30/38|8/0|未通过78.95%，到期收尾/事件/计数补测已交|
+|M2 BookingApprovalWriter|52/71|16/3|未通过73.24%，完整报告保留|
+|Notify三核心补测后|56/59|3/0|通过94.92%，首轮失败保留|
+
+全部既定抽样类都已产生完整报告；没有未跑类。M2两个分区未达80，
+因此不能宣称本轮所有核心达标。需owner有意义行为候选后验证，
+不继续重复原候选、不弱化阈值或排除难测方法。没有业务源码修复、部署或push。
+
 ## PIT生命周期问题与工具适配
 
 原identity运行/private/tmp/csp-core-pit-identity-first反复TIMED_OUT，
