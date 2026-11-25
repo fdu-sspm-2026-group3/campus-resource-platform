@@ -47,15 +47,15 @@ def http_fixture(dispatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    urlopen = urllib.request.urlopen
+    open_request = urllib.request.OpenerDirector.open
 
-    def fixture_only(request, **kwargs):
+    def fixture_only(opener, request, *args, **kwargs):
         if urllib.parse.urlsplit(request.full_url).port != server.server_port:
             raise AssertionError("Script ignored configured E2E endpoint")
-        return urlopen(request, **kwargs)
+        return open_request(opener, request, *args, **kwargs)
 
     try:
-        with patch("urllib.request.urlopen", side_effect=fixture_only):
+        with patch("urllib.request.OpenerDirector.open", new=fixture_only):
             yield f"http://127.0.0.1:{server.server_port}", requests
     finally:
         server.shutdown()
