@@ -122,7 +122,7 @@ class ReservationAuditHttpTest {
         assertThat(event(id,"violated").path("after").path("reason").asText()).isEqualTo("CHECKIN_TIMEOUT");
         assertThat(count("seat_violation")).isOne(); assertThat(count("seat_violation_outbox")).isOne();
         assertThat(count("room_block_audit_outbox")).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_reminder WHERE state='CANCEL_PENDING'",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_reminder WHERE state='SUPPRESSED' AND NOT dispatch_started",Integer.class)).isEqualTo(2);
         dispatcher.dispatch(); assertThat(HTTP.accepted).hasSize(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_audit_outbox WHERE status='SENT'",Integer.class)).isEqualTo(2);
     }
