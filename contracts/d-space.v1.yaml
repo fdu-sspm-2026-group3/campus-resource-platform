@@ -98,7 +98,7 @@ paths:
       responses:
         '200':
           description: 有效教室列表，包括新校级教室
-          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ManagedRoom'}}}}
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ConsumerRoom'}}}}
         '400': {$ref: '#/components/responses/InvalidArgument'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
   /v2/consumer/rooms/{roomId}:
@@ -108,7 +108,9 @@ paths:
       summary: 消费方教室详情（含校级）
       parameters: [{$ref: '#/components/parameters/RoomId'}]
       responses:
-        '200': {$ref: '#/components/responses/ManagedRoomSaved'}
+        '200':
+          description: 教室详情；type 总是返回持久化类型，供 M2 审批规则匹配
+          content: {application/json: {schema: {$ref: '#/components/schemas/ConsumerRoom'}}}
         '400': {$ref: '#/components/responses/InvalidArgument'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '404': {$ref: '#/components/responses/RoomNotFound'}
@@ -1219,6 +1221,9 @@ components:
         capacity: {type: integer, minimum: 1}
         floor: {type: [integer, 'null'], minimum: 1}
         visibility: {type: string, enum: [CAMPUS, DEPARTMENT]}
+        roomType:
+          $ref: '#/components/schemas/RoomType'
+          description: 可选；创建省略存 GENERAL，更新省略保留；显式 null 无效
         weeklyOpenWindows: {$ref: '#/components/schemas/WeeklyOpenWindows'}
         openWindowExceptions: {$ref: '#/components/schemas/OpenWindowExceptions'}
     ManagedRoom:
@@ -1233,6 +1238,22 @@ components:
         active: {type: boolean}
         floor: {type: [integer, 'null'], minimum: 1}
         visibility: {type: string, enum: [CAMPUS, DEPARTMENT]}
+        roomType: {$ref: '#/components/schemas/RoomType'}
+    RoomType:
+      type: string
+      minLength: 1
+      maxLength: 40
+      pattern: '^[A-Z][A-Z0-9_]{0,39}$'
+      description: D-space 持久化业务类型；旧资源迁移默认 GENERAL，不由消费方猜测
+      example: GENERAL
+    ConsumerRoom:
+      allOf:
+        - $ref: '#/components/schemas/ManagedRoom'
+        - type: object
+          properties:
+            type:
+              $ref: '#/components/schemas/RoomType'
+              description: 新实现总返回持久化类型，M2 按此字段匹配；可选以兼容旧响应
     ManagedSeat:
       type: object
       required: [seatId, roomId, seatNo, legacySeatNo, powerSocketType, active]
