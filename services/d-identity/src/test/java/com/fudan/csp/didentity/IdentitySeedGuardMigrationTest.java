@@ -92,6 +92,36 @@ class IdentitySeedGuardMigrationTest {
         assertThat(live("user_role")).isEqualTo(2);
     }
 
+    @Test void req_p_023_autocommitSeedFailsClosedBeforeItCanRestoreARevokedRelation() throws Exception {
+        Path candidate = copy("nontransactional", true);
+        fixture(candidate).migrate();
+        jdbc.update("UPDATE user_role SET deleted_at=CURRENT_TIMESTAMP WHERE user_id="
+                + "(SELECT id FROM app_user WHERE username='demo.student')");
+        Path seed = candidate.resolve("R__seed_identity.sql");
+        Files.writeString(seed, Files.readString(seed) + "\n-- changed checksum\n");
+        Files.writeString(candidate.resolve("R__seed_identity.sql.conf"), "executeInTransaction=false\n");
+        assertThatThrownBy(() -> fixture(candidate).migrate())
+                .hasMessageContaining("Identity seeds require a transactional Flyway execution");
+        assertThat(live("user_role")).isEqualTo(1);
+        Files.delete(candidate.resolve("R__seed_identity.sql.conf"));
+        assertThat(fixture(candidate).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(live("user_role")).isEqualTo(1);
+    }
+
+    @Test void req_p_023_newGuardDdlCanReplayWithoutChangingExistingRelations() throws Exception {
+        Path candidate = copy("ddl-replay", true);
+        fixture(candidate).migrate();
+        long roles = live("user_role"), permissions = live("role_permission");
+        Files.copy(candidate.resolve("V6__identity_seed_revocation_guard.sql"),
+                candidate.resolve("V7__test_guard_ddl_replay.sql"));
+        assertThat(fixture(candidate).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(live("user_role")).isEqualTo(roles);
+        assertThat(live("role_permission")).isEqualTo(permissions);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal "
+                + "AND tgname IN ('identity_seed_user_role_guard','identity_seed_role_permission_guard')",
+                Long.class)).isEqualTo(2);
+    }
+
     private Flyway fixture(Path directory, SessionProbe... probes) {
         var callbacks = new ArrayList<>(List.of(applicationFlyway.getConfiguration().getCallbacks()));
         callbacks.addAll(List.of(probes));
