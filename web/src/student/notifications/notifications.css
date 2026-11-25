@@ -1,0 +1,16 @@
+.notification-center { max-width: 54rem; margin: 0 auto; padding: 1rem; color: #172333; }
+.notification-center h1 { font-size: 1.7rem; }
+.notification-center h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
+.notification-toolbar { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; margin: 1rem 0; }
+.notification-center button, .notification-center select { min-height: 2.75rem; padding: .5rem .8rem; }
+.notification-list { list-style: none; padding: 0; }
+.notification-list li, .notification-preferences { border: 1px solid #c8d2df; border-radius: .6rem; padding: 1rem; margin: 1rem 0; }
+.notification-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notification-meta { color: #526174; font-size: .9rem; }
+.notification-error { color: #a31828; overflow-wrap: anywhere; }
+.notification-preferences label { display: block; margin-bottom: .5rem; }
+.notification-center button:disabled { opacity: .55; }
+@media (max-width: 400px) {
+  .notification-center { padding: .75rem; }
+  .notification-preferences select { max-width: 100%; }
+}
