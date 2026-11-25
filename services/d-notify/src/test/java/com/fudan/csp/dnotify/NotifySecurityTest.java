@@ -105,9 +105,9 @@ class NotifySecurityTest {
     @Test void req_d_002_identityFailureDoesNotAuthorizeFromTokenSnapshot() {
         ID.identityStatus.set(503);
         error(call(HttpMethod.POST, "/messages", ID.token(71, "m1-seat"), "m1-seat", body("outage")),
-                503, "IDENTITY_UNAVAILABLE");
+                503, "INTERNAL_ERROR");
         error(call(HttpMethod.GET, "/messages", ID.token(90, null), null, null),
-                503, "IDENTITY_UNAVAILABLE");
+                503, "INTERNAL_ERROR");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notify_message", Integer.class)).isZero();
     }
     @Test void req_d_002_disabledAccountAndCachedPublicKeyAreHandled() {

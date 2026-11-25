@@ -161,7 +161,7 @@ jobs:
         run: make -f Makefile -f scripts/cloud-tools.mk test-cloud
 
       - name: 网页CI门禁接线回归
-        run: make test-web-ci test-closeout-make test-checkin-device test-integration-gate
+        run: make test-web-ci test-closeout-make test-checkin-device test-integration-gate test-seat-closeout-tools
 
       - name: 跨库访问扫描（R-05）
         run: bash scripts/check-cross-db.sh

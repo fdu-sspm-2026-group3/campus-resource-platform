@@ -34,6 +34,9 @@ include web/src/admin/operations/behavior-tools.mk
 include tests/web/navigation-tools.mk
 include tests/infra/closeout-tools.mk
 include tests/infra/integration-tools.mk
+include tests/e2e/seat_closeout_tools.mk
+
+check: test-seat-closeout-tools
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat

@@ -1,0 +1,401 @@
+openapi: "3.1.0"
+info:
+  title: "M2 整教室预约与完整审批"
+  version: "2.0.0"
+  description: |
+    ADR-0020。共享业务内核；v2提供多级规则、撤销审批、转交、接管及补偿。
+    当前节点执行时仍校验真实在线权限，配置及节点timeout冻结快照。
+    priority越大越优先；精确或ANY类型/用途、分钟闭区间；同最高优先级歧义拒绝。
+    逐级激活期限为Clock.now+timeout，now>=deadline即过期。
+    终审先APPROVAL_PENDING_SYNC，M1原子claim确认才APPROVED；durable冲突REJECTED。
+    首次202永久回放，后台结果反映在详情；未知不能假成功。
+    批准后撤销同原始快照链；拒绝/超时保留占用，末级通过才RELEASE_ROOM。
+    业务、receipt、资源及通知审计outbox同本地事务；外部HTTP在事务外。
+servers:
+  - url: /api/m2/v2
+security:
+  - bearerAuth: []
+paths:
+  /approval-flows/{roomId}:
+    parameters: [{ $ref: "#/components/parameters/RoomId" }]
+    put:
+      operationId: configureLegacyRoomFlowV2
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [approverId], additionalProperties: false, properties: { approverId: { $ref: "#/components/schemas/Id" } } } } }
+      responses:
+        "200": { description: "legacy单级配置", content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /approval-rules:
+    get:
+      operationId: listRoomApprovalRulesV2
+      description: "当前IDENTITY_MANAGE"
+      responses:
+        "200": { description: "有效版本", content: { application/json: { schema: { $ref: "#/components/schemas/RuleVersion" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      operationId: replaceRoomApprovalRulesV2
+      description: "当前IDENTITY_MANAGE；所有目标真实subject审批授权；空rules恢复legacy模式"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RuleSet" } } } }
+      responses:
+        "200": { description: "不可变新版本", content: { application/json: { schema: { $ref: "#/components/schemas/RuleVersion" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings:
+    post:
+      operationId: submitRoomBookingV2
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateBooking" } } } }
+      responses:
+        "201": { $ref: "#/components/responses/Created" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      operationId: listRoomBookingsV2
+      parameters:
+        - { name: applicantId, in: query, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: "当前可见分页", content: { application/json: { schema: { $ref: "#/components/schemas/BookingPage" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    get:
+      operationId: getRoomBookingV2
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:approve:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: approveRoomBookingV2
+      description: "当前指定人和在线审批权限；普通/取消链逐级；末级claim或release"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: false, content: { application/json: { schema: { $ref: "#/components/schemas/Opinion" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "202": { $ref: "#/components/responses/Pending" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:reject:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: rejectRoomBookingV2
+      description: "当前指定人和在线审批权限；取消链拒绝回APPROVED保留占用"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Rejection" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "202": { $ref: "#/components/responses/Pending" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:cancel:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: cancelRoomBookingV2
+      description: "本人当前提交权限；待审直接取消；APPROVED发起原快照取消链"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:transfer:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: transferRoomApprovalV2
+      description: "当前指定人及在线审批权限；目标真实subject授权，保留原快照期限"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Transfer" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:takeover:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: takeoverRoomApprovalV2
+      description: "当前IDENTITY_MANAGE；目标真实subject审批授权，留双方ID"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Transfer" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}/timeline:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    get:
+      operationId: getRoomBookingTimelineV2
+      responses:
+        "200": { description: "完整真实记录", content: { application/json: { schema: { $ref: "#/components/schemas/Timeline" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /compensations:
+    get:
+      operationId: listRoomCompensationsV2
+      description: "当前IDENTITY_MANAGE，最多200项未确认资源及事件"
+      responses:
+        "200": { description: "持久队列", content: { application/json: { schema: { $ref: "#/components/schemas/CompensationPage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /compensations/{id}:retry:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: retryRoomCompensationV2
+      description: "当前IDENTITY_MANAGE，仅DEAD；事务内重校验因果"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Retry" } } } }
+      responses:
+        "200": { description: "重新入队", content: { application/json: { schema: { $ref: "#/components/schemas/RetryResult" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Key: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1 } }
+    BookingId: { name: id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    RoomId: { name: roomId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    RequestId: { name: X-Request-Id, in: header, required: false, schema: { type: string } }
+  responses:
+    Booking:
+      description: "真实业务详情，未确认资源占用不能显示APPROVED"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } }
+    Created:
+      description: "已受理申请，尚未占用资源"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } }
+    Pending:
+      description: "首次未知结果；receipt不反转，查询详情获取当前状态"
+      content: { application/json: { schema: { $ref: "#/components/schemas/SyncPending" } } }
+    BadRequest:
+      description: "INVALID_ARGUMENT或REJECT_REASON_REQUIRED"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unauthorized:
+      description: "UNAUTHENTICATED"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Forbidden:
+      description: "当前权限或当前节点资格不足"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: "RESOURCE_NOT_FOUND"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Conflict:
+      description: "规则歧义、幂等异体、资源冲突、非法状态或补偿因果冲突"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Unavailable:
+      description: "必要上游校验不可用，不伪造资源冲突"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Internal:
+      description: "INTERNAL_ERROR，不泄露堆栈SQL或凭据"
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Id: { type: integer, format: int64, minimum: 1 }
+    Status:
+      type: string
+      pattern: "^(PENDING_L[1-8]|CANCEL_PENDING_L[1-8]|APPROVAL_PENDING_SYNC|APPROVED|REJECTED|EXPIRED|CANCELLED)$"
+    CreateBooking:
+      type: object
+      required: [roomId, date, timeFrom, timeTo, purpose, expectedAttendees, contactPhone]
+      additionalProperties: false
+      properties:
+        roomId: { $ref: "#/components/schemas/Id" }
+        date: { type: string, format: date }
+        timeFrom: { type: string, format: date-time }
+        timeTo: { type: string, format: date-time }
+        purpose: { type: string, minLength: 1, pattern: "\\S" }
+        expectedAttendees: { type: integer, minimum: 1 }
+        contactPhone: { type: string, minLength: 1, pattern: "\\S", writeOnly: true }
+    Opinion:
+      type: object
+      additionalProperties: false
+      properties: { opinion: { type: string } }
+    Rejection:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties: { reason: { type: string, minLength: 5 } }
+    Transfer:
+      type: object
+      required: [approverId, reason]
+      additionalProperties: false
+      properties:
+        approverId: { $ref: "#/components/schemas/Id" }
+        reason: { type: string, minLength: 5 }
+    RuleSet:
+      type: object
+      required: [rules]
+      additionalProperties: false
+      properties:
+        rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Rule" } }
+    RuleVersion:
+      type: object
+      required: [rules]
+      properties:
+        version: { $ref: "#/components/schemas/Id" }
+        rules: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/Rule" } }
+    Rule:
+      type: object
+      required: [roomType, purpose, priority, minMinutes, maxMinutes, nodes]
+      additionalProperties: false
+      properties:
+        roomType: { type: string, minLength: 1 }
+        purpose: { type: string, minLength: 1 }
+        priority: { type: integer }
+        minMinutes: { type: integer, minimum: 1 }
+        maxMinutes: { type: integer, minimum: 1 }
+        nodes: { type: array, minItems: 1, maxItems: 8, items: { $ref: "#/components/schemas/RuleNode" } }
+    RuleNode:
+      type: object
+      required: [approverId, timeoutMinutes]
+      additionalProperties: false
+      properties:
+        approverId: { $ref: "#/components/schemas/Id" }
+        timeoutMinutes: { type: integer, minimum: 1, maximum: 525600 }
+    Node:
+      type: object
+      required: [level, approverId, timeoutMinutes, status]
+      properties:
+        level: { type: integer, minimum: 1, maximum: 8 }
+        approverId: { $ref: "#/components/schemas/Id" }
+        assignedApproverId: { $ref: "#/components/schemas/Id" }
+        timeoutMinutes: { type: integer, minimum: 1 }
+        status: { type: string, enum: [NOT_STARTED, PENDING, APPROVED, REJECTED, EXPIRED, CANCELLED] }
+        deadlineAt: { type: [string, "null"], format: date-time }
+    Booking:
+      type: object
+      required: [bookingId, roomId, applicantId, date, timeFrom, timeTo, purpose, expectedAttendees, status, approvalChain, createdAt]
+      not: { required: [contactPhone] }
+      properties:
+        bookingId: { $ref: "#/components/schemas/Id" }
+        roomId: { $ref: "#/components/schemas/Id" }
+        applicantId: { $ref: "#/components/schemas/Id" }
+        date: { type: string, format: date }
+        timeFrom: { type: string, format: date-time }
+        timeTo: { type: string, format: date-time }
+        purpose: { type: string }
+        expectedAttendees: { type: integer, minimum: 1 }
+        status: { $ref: "#/components/schemas/Status" }
+        currentLevel: { type: [integer, "null"], minimum: 1, maximum: 8 }
+        approvalChain: { type: array, minItems: 1, items: { $ref: "#/components/schemas/Node" } }
+        cancellationChain: { type: array, items: { $ref: "#/components/schemas/Node" } }
+        ruleVersion: { $ref: "#/components/schemas/Id" }
+        syncStatus: { type: string, enum: [NOT_REQUIRED, PENDING, SYNCED, DEAD] }
+        createdAt: { type: string, format: date-time }
+    BookingPage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Booking" } }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 100 }
+    Timeline:
+      type: object
+      required: [bookingId, records]
+      properties:
+        bookingId: { $ref: "#/components/schemas/Id" }
+        records: { type: array, items: { $ref: "#/components/schemas/Record" } }
+    Record:
+      type: object
+      required: [id, action, actorType, actorId, fromStatus, toStatus, occurredAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        action: { type: string, enum: [SUBMITTED, APPROVED, REJECTED, EXPIRED, CANCELLED, TRANSFERRED, TAKEN_OVER, CANCEL_REQUESTED, CANCEL_APPROVED, CANCEL_REJECTED, CANCEL_EXPIRED, SYNC_FAILED, SYNC_CONFIRMED, COMPENSATION_RETRIED] }
+        actorType: { type: string, enum: [USER, SYSTEM] }
+        actorId: { type: [integer, "null"], minimum: 1 }
+        level: { type: [integer, "null"], minimum: 1 }
+        fromStatus: { anyOf: [{ $ref: "#/components/schemas/Status" }, { type: "null" }] }
+        toStatus: { $ref: "#/components/schemas/Status" }
+        occurredAt: { type: string, format: date-time }
+        opinion: { type: string }
+        details: { type: object, additionalProperties: true }
+    Error:
+      type: object
+      required: [code, message, traceId]
+      properties:
+        code: { type: string, enum: [INVALID_ARGUMENT, UNAUTHENTICATED, FORBIDDEN_MISSING_PERMISSION, RESOURCE_NOT_FOUND, CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, RATE_LIMITED, UPSTREAM_UNAVAILABLE, INTERNAL_ERROR, APPROVAL_CHAIN_NOT_CONFIGURED, APPROVAL_RULE_AMBIGUOUS, COMPENSATION_CAUSALITY_CONFLICT, ILLEGAL_STATE_TRANSITION, NOT_CURRENT_APPROVER, REJECT_REASON_REQUIRED, BOOKING_ALREADY_FINALIZED, ROOM_TIME_CONFLICT, DOWNSTREAM_SYNC_PENDING] }
+        message: { type: string, minLength: 1 }
+        traceId: { type: string, minLength: 1 }
+        details: { type: object, additionalProperties: true }
+    CompensationPage:
+      type: object
+      required: [items]
+      properties: { items: { type: array, items: { type: object } } }
+    SyncPending:
+      allOf:
+        - { $ref: "#/components/schemas/Error" }
+        - type: object
+          required: [details]
+          properties:
+            code: { const: DOWNSTREAM_SYNC_PENDING }
+            details:
+              type: object
+              required: [bookingId, status, syncStatus]
+              properties:
+                bookingId: { $ref: "#/components/schemas/Id" }
+                status: { $ref: "#/components/schemas/Status" }
+                syncStatus: { const: PENDING }
+    Retry:
+      type: object
+      required: [kind]
+      additionalProperties: false
+      properties: { kind: { type: string, enum: [RESOURCE, EVENT] } }
+    RetryResult:
+      type: object
+      required: [id, kind, status]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        kind: { type: string, enum: [RESOURCE, EVENT] }
+        status: { type: string, const: PENDING }

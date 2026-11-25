@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.*;
 public class ApprovalFlowController {
     private final ApprovalFlowService flows;
     public ApprovalFlowController(ApprovalFlowService flows) { this.flows = flows; }
-    @PutMapping("/api/m2/v1/approval-flows/{roomId}")
+    @PutMapping({"/api/m2/v1/approval-flows/{roomId}", "/api/m2/v2/approval-flows/{roomId}"})
     public JsonNode configure(@PathVariable long roomId, @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = "Idempotency-Key", required = false) String key,
             @RequestBody(required = false) JsonNode body, HttpServletRequest request) {

@@ -23,7 +23,7 @@ test('req_m2_007_approved_cancel_requests_approval_without_claiming_release', as
     return new Response(JSON.stringify(path.includes('?') ? { items: [], total: 0 } : { ...b, status: 'CANCEL_PENDING_L1' }), { status: 200 })
   }
   await m.cancel(b)
-  assert.deepEqual(writes, ['/api/m2/v1/room-bookings/19:cancel'])
+  assert.deepEqual(writes, ['/api/m2/v2/room-bookings/19:cancel'])
   assert.ok(m.notice.value.includes('撤销审批'))
   assert.ok(!m.notice.value.includes('已撤销'))
   m.dispose()

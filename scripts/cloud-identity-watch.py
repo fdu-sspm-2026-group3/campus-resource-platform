@@ -7,6 +7,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from identity_credentials import Client, ENV_NAMES
 from identity_secret_files import Api, Failure, path_checked, read_json, write_text
 
@@ -24,7 +25,8 @@ def configuration(path):
     path = path_checked(path)
     data = read_json(path)
     allowed = {"environment", "service", "credentials_file", "token_file", "token_env_file",
-               "base_url", "apply", "cycles", "compose_files", "env_file"}
+               "base_url", "apply", "cycles", "compose_files", "env_file",
+               "apply_mode", "apply_commit", "state_dir"}
     if set(data) - allowed:
         raise Failure("INVALID_WATCH_CONFIG")
     environment, service = data.get("environment"), data.get("service")
@@ -54,7 +56,25 @@ def configuration(path):
         if not isinstance(data["base_url"], str):
             raise Failure("INVALID_WATCH_CONFIG")
         Api(data["base_url"])
-    if apply:
+    mode = data.get("apply_mode", "compose")
+    if mode not in ("compose", "cloud-test"):
+        raise Failure("INVALID_WATCH_CONFIG")
+    if apply and mode == "cloud-test":
+        from cloud_config import outside_checkout
+        if environment != "test" or not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", data.get("apply_commit", "")):
+            raise Failure("CLOUD_IDENTITY_TEST_ONLY")
+        if not isinstance(data.get("state_dir"), str) or not Path(data["state_dir"]).is_absolute():
+            raise Failure("WATCH_APPLY_CONFIG_REQUIRED")
+        state = outside_checkout(data["state_dir"])
+        if state.stat().st_uid != os.getuid() or state.stat().st_mode & 0o777 != 0o700:
+            raise Failure("UNSAFE_CLOUD_LOCK_DIRECTORY")
+        if "env_file" in data:
+            env_file = path_checked(data["env_file"])
+            if environment not in env_file.parts:
+                raise Failure("WATCH_ENVIRONMENT_MISMATCH")
+            data["env_file"] = str(env_file)
+        data["state_dir"] = str(state)
+    elif apply:
         if not isinstance(data.get("compose_files"), str) or not isinstance(data.get("env_file"), str):
             raise Failure("WATCH_APPLY_CONFIG_REQUIRED")
         env_file = path_checked(data["env_file"])
@@ -73,6 +93,39 @@ def configuration(path):
             raise Failure("WATCH_APPLY_CONFIG_REQUIRED")
         data["env_file"] = str(env_file)
     return path, data
+
+
+def cloud_watch(client, data):
+    from cloud_identity_apply import apply
+    cycles, attempt = data.get("cycles", 0), 0
+    while cycles == 0 or attempt < cycles:
+        try:
+            result, ttl = client.once("renew")
+        except Failure as failure:
+            if str(failure) not in {"CONNECTION_FAILED", "HTTP_500", "HTTP_502", "HTTP_503", "HTTP_504"}:
+                raise
+            print("CLOUD_IDENTITY_WATCH status=renewal-pending", flush=True)
+            time.sleep(5)
+            continue
+        refresh_at = result["expiresAt"] - min(60, max(1, ttl / 4))
+        while True:
+            try:
+                apply(data["service"], data["apply_commit"], data["state_dir"],
+                      data["token_env_file"], data.get("env_file"))
+                attempt += 1
+                break
+            except Failure as failure:
+                if str(failure) not in {"CLOUD_DEPLOYMENT_BUSY", "CLOUD_IDENTITY_COMMAND_FAILED",
+                                       "CLOUD_RUNNING_STACK_MISMATCH"}:
+                    raise
+                print("CLOUD_IDENTITY_WATCH status=pending reason=" + str(failure), flush=True)
+                time.sleep(2)
+                if time.time() >= refresh_at:
+                    break
+        if cycles == 0 or attempt < cycles:
+            delay = refresh_at - time.time()
+            if delay > 0:
+                time.sleep(delay)
 
 
 def unit_text(config, data, python):
@@ -115,18 +168,23 @@ def run_watch(config):
              ("PATH", "HOME", "TMPDIR", "DOCKER_HOST", "SSH_AUTH_SOCK")}
     child.update(IDENTITY_ENV=data["environment"], IDENTITY_SERVICE=data["service"],
                  IDENTITY_CREDENTIALS_FILE=data["credentials_file"], IDENTITY_TOKEN_FILE=data["token_file"],
-                 IDENTITY_TOKEN_ENV_FILE=data["token_env_file"], IDENTITY_APPLY="1" if data.get("apply") else "0",
+                 IDENTITY_TOKEN_ENV_FILE=data["token_env_file"],
+                 IDENTITY_APPLY="1" if data.get("apply") and data.get("apply_mode") != "cloud-test" else "0",
                  IDENTITY_WATCH_CYCLES=str(data.get("cycles", 0)))
     if "base_url" in data:
         child["IDENTITY_BASE_URL"] = data["base_url"]
-    if data.get("apply"):
+    if data.get("apply") and data.get("apply_mode") != "cloud-test":
         child["COMPOSE_FILES"] = data["compose_files"]
         child["ENV_FILE"] = data["env_file"]
     previous = os.environ.copy()
     try:
         os.environ.clear()
         os.environ.update(child)
-        Client().watch()
+        client = Client()
+        if data.get("apply") and data.get("apply_mode") == "cloud-test":
+            cloud_watch(client, data)
+        else:
+            client.watch()
     finally:
         os.environ.clear()
         os.environ.update(previous)

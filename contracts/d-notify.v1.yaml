@@ -40,7 +40,9 @@ info:
     - 普通用户只读本人的消息；列表 recipientUserId 省略时自动使用 sub，
       指定他人返回 403。响应 recipients 只含本人 userId，不返回同批收件人和地址。
       普通用户不能创建或取消消息。当前 NOTIFY_ADMIN 可读取全量及取消定时消息。
-    - 身份服务不可达或响应无效返回 503 IDENTITY_UNAVAILABLE，写操作不受理。
+    - 身份服务不可达或响应无效仍返回 503，写操作不受理、不落库或投递。
+      旧接口投影为既有 INTERNAL_ERROR，不混用具有投递失败语义的 CHANNEL_UNAVAILABLE；
+      新 inbox/read、preferences、attempts 接口使用独立 CurrentError 的 IDENTITY_UNAVAILABLE。
     - `X-Request-Id` 为 UUID；缺失、空白或不符合 UUID 格式时由服务端生成并回传。
       错误体 `traceId` 与响应追踪头一致，成功与失败均回传 `X-Service-Version`。
     - 非法 JSON、字段类型或枚举、分页越界、缺失收件人 userId、无效邮箱，
@@ -169,9 +171,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/NotifyPreferences' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
     put:
       tags: [Channels]
       summary: 保存本人AUTO渠道顺序
@@ -195,14 +197,14 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/NotifyPreferences' }
         '400': { $ref: '#/components/responses/InboxInvalid' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
         '409':
           description: IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+              schema: { $ref: '#/components/schemas/CurrentError' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
 
   /messages/{messageId}/attempts:
     get:
@@ -233,10 +235,10 @@ paths:
                     success: { type: boolean }
                     attemptedAt: { type: string, format: date-time }
                     error: { type: [string, 'null'] }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
         '404': { $ref: '#/components/responses/InboxNotFound' }
-        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
   /inbox:
     get:
       tags: [Messages]
@@ -265,9 +267,9 @@ paths:
                   page: { type: integer }
                   size: { type: integer }
         '400': { $ref: '#/components/responses/InboxInvalid' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
   /inbox/{messageId}/read:
     put:
       tags: [Messages]
@@ -293,10 +295,10 @@ paths:
                   messageId: { type: string }
                   readAt: { type: string, format: date-time }
         '400': { $ref: '#/components/responses/InboxInvalid' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
         '404': { $ref: '#/components/responses/InboxNotFound' }
-        '503': { $ref: '#/components/responses/IdentityUnavailable' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
   /messages:
     # ★ 幂等键只属于写操作，因此放在 post 的 operation 级，不能放在 path 级。
     #   OpenAPI 的 path 级 parameters 对该路径下**所有** operation 生效，
@@ -434,7 +436,7 @@ paths:
         '503':
           description: |
             渠道不可用 `CHANNEL_UNAVAILABLE`：消息已落库为 `FAILED` 并进入重试队列。
-            身份无法确认 `IDENTITY_UNAVAILABLE`：不受理消息、不落库、不投递。
+            身份无法确认投影为既有 `INTERNAL_ERROR`：不受理消息、不落库、不投递。
             **调用方不得因此回滚业务事务**（REQ-D-017）。
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
@@ -848,12 +850,12 @@ components:
       description: 参数校验失败 INVALID_ARGUMENT
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/Error' }
+          schema: { $ref: '#/components/schemas/CurrentError' }
     InboxNotFound:
       description: 本人通知不存在 RESOURCE_NOT_FOUND
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/Error' }
+          schema: { $ref: '#/components/schemas/CurrentError' }
     Unauthenticated:
       description: 未登录、令牌无效或账号停用 UNAUTHENTICATED
       content:
@@ -865,10 +867,25 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     IdentityUnavailable:
-      description: 当前身份无法确认 IDENTITY_UNAVAILABLE
+      description: 身份依赖暂不可用，旧接口 INTERNAL_ERROR；不受理、不落库或投递
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    CurrentUnauthenticated:
+      description: 未登录、令牌无效或账号停用 UNAUTHENTICATED
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CurrentError' }
+    CurrentForbidden:
+      description: 缺少当前权限、归属不符或服务证明无效 FORBIDDEN_MISSING_PERMISSION
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CurrentError' }
+    CurrentIdentityUnavailable:
+      description: 当前身份无法确认 IDENTITY_UNAVAILABLE；不受理、不落库或投递
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CurrentError' }
   securitySchemes:
     bearerAuth:
       type: http
@@ -1186,6 +1203,35 @@ components:
     ErrorCode:
       type: string
       description: 本服务的错误码枚举（与 docs/02 §1.5 保持同步）
+      enum:
+        - INVALID_ARGUMENT
+        - UNAUTHENTICATED
+        - FORBIDDEN_MISSING_PERMISSION
+        - RESOURCE_NOT_FOUND
+        - CONFLICT
+        - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+        - TEMPLATE_NOT_FOUND
+        - TEMPLATE_VARIABLE_MISSING
+        - TEMPLATE_DISABLED
+        - CHANNEL_UNAVAILABLE
+        - INTERNAL_ERROR
+    CurrentError:
+      type: object
+      description: 仅新 inbox/read、preferences、attempts 接口使用；旧 Error 保持冻结
+      required: [code, message]
+      properties:
+        code:
+          $ref: '#/components/schemas/CurrentErrorCode'
+        message:
+          type: string
+          description: 面向用户的可读信息，不得包含堆栈或 SQL
+        traceId:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    CurrentErrorCode:
+      type: string
       enum:
         - INVALID_ARGUMENT
         - UNAUTHENTICATED

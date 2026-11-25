@@ -95,10 +95,6 @@ class ContractPathsTest(unittest.TestCase):
         self.assert_operations(
             (ROOT / "contracts/m2-room.v1.yaml").read_text(),
             {
-                ("GET", "/approval-rules"), ("PUT", "/approval-rules"),
-                ("POST", "/room-bookings/{id}:transfer"),
-                ("POST", "/room-bookings/{id}:takeover"),
-                ("GET", "/compensations"), ("POST", "/compensations/{id}:retry"),
                 ("PUT", "/approval-flows/{roomId}"),
                 ("POST", "/room-bookings"),
                 ("GET", "/room-bookings"),
@@ -107,6 +103,20 @@ class ContractPathsTest(unittest.TestCase):
                 ("POST", "/room-bookings/{id}:reject"),
                 ("POST", "/room-bookings/{id}:cancel"),
                 ("GET", "/room-bookings/{id}/timeline"),
+            },
+        )
+
+    def test_req_x_013_m2_complete_v2_keeps_all_workflow_operations(self):
+        self.assert_operations(
+            (ROOT / "contracts/m2-room.v2.yaml").read_text(),
+            {
+                ("PUT", "/approval-flows/{roomId}"),
+                ("GET", "/approval-rules"), ("PUT", "/approval-rules"),
+                ("GET", "/compensations"), ("POST", "/compensations/{id}:retry"),
+                ("POST", "/room-bookings"), ("GET", "/room-bookings"),
+                ("GET", "/room-bookings/{id}"), ("GET", "/room-bookings/{id}/timeline"),
+                *{("POST", "/room-bookings/{id}:" + action) for action in
+                  ("approve", "reject", "cancel", "transfer", "takeover")},
             },
         )
 

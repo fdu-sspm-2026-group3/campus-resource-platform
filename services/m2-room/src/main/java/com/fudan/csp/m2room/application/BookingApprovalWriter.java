@@ -56,11 +56,21 @@ public class BookingApprovalWriter {
 
     @Transactional
     public Applied apply(long id, long actor, String operation, String key, String hash, String opinion, Long targetActor, String trace) {
+        return apply(id, actor, operation, key, hash, opinion, targetActor, trace, false);
+    }
+    @Transactional
+    public Applied apply(long id, long actor, String operation, String key, String hash, String opinion, Long targetActor, String trace, boolean legacy) {
         var booking = repository.lock(id);
         boolean cancel = "cancel".equals(operation);
         if (!"takeover".equals(operation)) requireOwner(id, actor, cancel, booking);
         // Lock first, then re-read the receipt: concurrent same-key retries see the committed result.
         var existing = repository.receipt(actor, id, operation, key);
+        if (legacy && (cancel && ("APPROVED".equals(booking.status()) || nodes.cancellation(booking)
+                || "APPROVAL_PENDING_SYNC".equals(booking.status()))
+                || existing.isEmpty() && nodes.cancellation(booking)
+                || existing.isPresent() && !existing.get().body().path("cancellationChain").isEmpty())) {
+            throw new BookingFailure(409, "BOOKING_ALREADY_FINALIZED", "旧入口不处理已批准申请的撤销审批，请使用v2");
+        }
         if (existing.isPresent()) {
             if (!hash.equals(existing.get().hash())) throw BookingFailure.reused();
             return new Applied(existing.get(), outbox.forBooking(id).orElse(null), false);
