@@ -49,6 +49,26 @@ class AcceptanceTest(unittest.TestCase):
             self.assertEqual(64, len(manifest["R__seed_space.sql"]))
             self.assertIn("ON CONFLICT", (target / "R__seed_space.sql").read_text())
 
+    def test_req_p_023_callback_sources_are_fixed_to_each_revision(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            candidate = runner.materialize_callbacks("3f8fe70", "d-space", target / "candidate")
+            baseline = runner.materialize_callbacks("d9d7abd", "d-space", target / "baseline")
+            self.assertEqual([], baseline)
+            self.assertEqual(1, len(candidate))
+            self.assertEqual("com.fudan.csp.dspace.infrastructure.SpaceSeedReplayGuard", candidate[0]["class"])
+            self.assertEqual(64, len(candidate[0]["sha256"]))
+            self.assertIn("R__seed_space.sql", Path(candidate[0]["source"]).read_text())
+
+    def test_req_p_023_basecallback_is_discovered_from_identity_candidate(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            callbacks = runner.materialize_callbacks("cdea430", "d-identity", Path(directory))
+            self.assertEqual(["com.fudan.csp.didentity.infrastructure.IdentitySeedGuardCallback"],
+                             [callback["class"] for callback in callbacks])
+            self.assertIn("extends BaseCallback", Path(callbacks[0]["source"]).read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

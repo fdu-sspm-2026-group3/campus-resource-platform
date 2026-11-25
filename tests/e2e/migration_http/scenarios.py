@@ -4,7 +4,8 @@ import json
 import os
 from pathlib import Path
 import time
-from acceptance import ROOT, SERVICES, IsolatedPostgres, all_passed, changed_tables, git, materialize, runtime
+from acceptance import (ROOT, SERVICES, IsolatedPostgres, all_passed, changed_tables, git, materialize,
+                        materialize_callbacks, compile_callbacks, runtime)
 
 
 def noop_failures(migration, before, after):
@@ -52,7 +53,7 @@ def expected_version(manifest):
     return str(max(int(name.split("__")[0][1:]) for name in manifest if name.startswith("V")))
 
 
-def service_scenario(pg, rt, service, baseline, candidate, manifests, directory, scenario):
+def service_scenario(pg, rt, service, baseline, candidate, manifests, directory, scenario, callbacks):
     database = SERVICES[service]
     directory.mkdir()
     failures, result = [], {"database": database, "scenario": scenario}
@@ -61,7 +62,9 @@ def service_scenario(pg, rt, service, baseline, candidate, manifests, directory,
     def probe(mode, location=None):
         nonlocal index
         index += 1
-        value = pg.probe(rt, database, mode, location, directory / f"{index:02d}-{mode}.log")
+        selected = callbacks["baseline"] if location == baseline else callbacks["candidate"]
+        value = pg.probe(rt, database, mode, location, directory / f"{index:02d}-{mode}.log",
+                         callbacks=selected)
         write(directory / f"{index:02d}-{mode}.json", value)
         return value
 
@@ -78,8 +81,9 @@ def service_scenario(pg, rt, service, baseline, candidate, manifests, directory,
     result["latest"] = migration
     if migration["version"] != expected_version(manifests["candidate"]) or migration["pending"]:
         failures.append("LATEST_VERSION_WRONG")
-    expected = len(manifests["candidate"]) if scenario == "empty" else \
-            len(set(manifests["candidate"]) - set(manifests["baseline"])) + \
+    versioned = lambda manifest: {n for n in manifest if n.startswith(("V", "R__"))}
+    expected = len(versioned(manifests["candidate"])) if scenario == "empty" else \
+            len(versioned(manifests["candidate"]) - versioned(manifests["baseline"])) + \
             sum(manifests["candidate"][n] != manifests["baseline"][n] for n in
                 set(manifests["candidate"]) & set(manifests["baseline"]) if n.startswith("R__"))
     if migration["executed"] != expected:
@@ -143,14 +147,19 @@ def run(args):
                "jarSha256": hashlib.sha256(jar.read_bytes()).hexdigest(),
                "image": args.image, "scenarios": {}, "resourcePolicy": "random-loopback/tmpfs/no-down-v"}
     runtime(jar, rt)
-    migrations, manifests = {}, {}
+    migrations, manifests, callbacks, callback_sources = {}, {}, {}, {}
     for service in SERVICES:
         migrations[service], manifests[service] = {}, {}
+        callbacks[service], callback_sources[service] = {}, {}
         for name, revision in (("baseline", baseline), ("candidate", candidate)):
             directory = output / "sql" / name / service
             manifests[service][name] = materialize(revision, service, directory)
             migrations[service][name] = directory
+            sources = materialize_callbacks(revision, service, output / "callbacks-src" / name / service)
+            callback_sources[service][name] = sources
+            callbacks[service][name] = compile_callbacks(sources, rt, output / "callbacks" / name / service)
     write(output / "sql-sha256.json", manifests)
+    write(output / "callbacks-sha256.json", callback_sources)
     for scenario in ("empty", "upgrade"):
         results = {}
         summary["scenarios"][scenario] = results
@@ -163,7 +172,7 @@ def run(args):
                 try:
                     results[service] = service_scenario(pg, rt, service,
                             migrations[service]["baseline"], migrations[service]["candidate"], manifests[service],
-                            output / f"{scenario}-{service}", scenario)
+                            output / f"{scenario}-{service}", scenario, callbacks[service])
                 except Exception as error:
                     results[service] = {"passed": False, "failures": [type(error).__name__],
                                         "message": str(error), "database": SERVICES[service]}

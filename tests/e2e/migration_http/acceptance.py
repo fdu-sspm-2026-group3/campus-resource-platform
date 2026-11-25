@@ -46,13 +46,48 @@ def materialize(revision, service, target):
     manifest = {}
     for source in paths:
         name = Path(source).name
-        if re.fullmatch(r"(V[0-9]+|R)__[A-Za-z0-9_]+\.sql", name):
+        if re.fullmatch(r"((V[0-9]+|R)__[A-Za-z0-9_]+|(before|after)[A-Za-z]+__[A-Za-z0-9_]+)\.sql", name):
             body = git("show", f"{sha}:{source}")
             (target / name).write_bytes(body)
             manifest[name] = hashlib.sha256(body).hexdigest()
     if not any(n.startswith("V") for n in manifest):
         raise ValueError("No versioned migrations")
     return manifest
+
+
+def materialize_callbacks(revision, service, target):
+    if service not in SERVICES:
+        raise ValueError("Unknown service")
+    sha = git("rev-parse", "--verify", revision + "^{commit}").decode().strip()
+    prefix = f"services/{service}/src/main/java/"
+    callbacks = []
+    for source in git("ls-tree", "-r", "--name-only", sha, "--", prefix).decode().splitlines():
+        if not source.endswith(".java"):
+            continue
+        body = git("show", f"{sha}:{source}")
+        text = body.decode()
+        direct = r"implements\s+(?:org\.flywaydb\.core\.api\.callback\.)?Callback\b"
+        base = r"extends\s+(?:org\.flywaydb\.core\.api\.callback\.)?BaseCallback\b"
+        if not re.search(direct, text) and not re.search(base, text):
+            continue
+        package = re.search(r"\bpackage\s+([A-Za-z0-9_.]+)\s*;", text)
+        declaration = re.search(r"\bpublic\s+(?:final\s+)?class\s+([A-Za-z0-9_]+)", text)
+        if not package or not declaration:
+            raise ValueError("Unrecognized Flyway Callback declaration")
+        target.mkdir(parents=True, exist_ok=True)
+        local = target / Path(source).name
+        local.write_bytes(body)
+        callbacks.append({"class": package[1] + "." + declaration[1],
+                          "source": str(local), "sha256": hashlib.sha256(body).hexdigest()})
+    return callbacks
+
+
+def compile_callbacks(callbacks, dependencies, destination):
+    destination.mkdir(parents=True)
+    if callbacks:
+        subprocess.run(["javac", "-cp", str(dependencies / "*"), "-d", str(destination),
+                        *[callback["source"] for callback in callbacks]], check=True)
+    return {"classes": [callback["class"] for callback in callbacks], "directory": str(destination)}
 
 
 def runtime(jar, destination):
@@ -107,17 +142,22 @@ class IsolatedPostgres:
         if self.started:
             self.compose("down", "--remove-orphans")  # tmpfs; never down -v
 
-    def probe(self, runtime_dir, database, mode, location=None, output=None, extra=None):
+    def probe(self, runtime_dir, database, mode, location=None, output=None, extra=None, callbacks=None):
         if database not in SERVICES.values():
             raise ValueError("Database outside the six isolated test databases")
         env = {**self.env, "MIGRATION_DB_URL": f"jdbc:postgresql://127.0.0.1:{self.port}/{database}"}
+        classpath = str(runtime_dir / "*") + os.pathsep + str(runtime_dir)
+        if callbacks:
+            classpath += os.pathsep + callbacks["directory"]
         args = ["java", "-Djava.io.tmpdir=" + os.environ.get("TMPDIR", "/private/tmp"),
-                "-cp", str(runtime_dir / "*") + os.pathsep + str(runtime_dir),
+                "-cp", classpath,
                 "MigrationProbe", mode]
         if location:
             args.append(str(location))
         if extra:
             args.extend(extra)
+        if mode == "migrate" and callbacks:
+            args.extend(callbacks["classes"])
         result = subprocess.run(args, env=env, capture_output=True, text=True)
         if output:
             output.write_text(result.stdout + result.stderr)
