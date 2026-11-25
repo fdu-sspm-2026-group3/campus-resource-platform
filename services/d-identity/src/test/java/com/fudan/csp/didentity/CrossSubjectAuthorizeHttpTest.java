@@ -98,6 +98,19 @@ class CrossSubjectAuthorizeHttpTest {
     }
 
     @Test
+    void req_x_006_selfServiceAuthorizationRequiresCurrentBindingAndMatchingCaller() throws Exception {
+        JsonNode account = service();
+        long id = account.path("id").asLong();
+        String auth = login(account.path("username").asText(), "Service-Test#2026");
+        query(auth, id, ANY, "m2-room").andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(true));
+        query(auth, id, ANY, "m3-ticket").andExpect(status().isForbidden());
+        query(token(id, null), id, ANY, "m2-room").andExpect(status().isForbidden());
+        jdbc.update("UPDATE service_identity SET deleted_at=CURRENT_TIMESTAMP WHERE user_id=?", id);
+        query(auth, id, ANY, "m2-room").andExpect(status().isForbidden());
+    }
+
+    @Test
     void req_d_003_disabledOrDeletedCallerCannotQueryOtherUsers() throws Exception {
         String auth=login("demo.admin","Admin#2026");
         jdbc.update("UPDATE app_user SET enabled=FALSE WHERE id=?",adminId());
