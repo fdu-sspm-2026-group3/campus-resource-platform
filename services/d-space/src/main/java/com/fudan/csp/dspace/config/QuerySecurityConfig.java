@@ -57,7 +57,7 @@ public class QuerySecurityConfig {
 
     @Bean
     SecurityFilterChain querySecurity(HttpSecurity http, JwtDecoder decoder, ObjectMapper json,
-            BuildProperties build) throws Exception {
+            BuildProperties build, @Value("${dspace.d-identity.base-url}") String identityBase) throws Exception {
         var authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("permissions");
         authorities.setAuthorityPrefix("");
@@ -65,10 +65,11 @@ public class QuerySecurityConfig {
         authentication.setJwtGrantedAuthoritiesConverter(authorities);
         http.csrf(csrf -> csrf.disable()).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(new ResponseHeadersFilter(build.getVersion()), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new CurrentSpacePermission(identityBase, json), BearerTokenAuthenticationFilter.class)
                 .authorizeHttpRequests(a -> a.requestMatchers("/actuator/health/**", "/actuator/info",
                         "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/d/space/v1/**").authenticated()
-                        .requestMatchers("/api/d/space/v1/**").hasAuthority("SPACE_ADMIN").anyRequest().denyAll())
+                        .requestMatchers(HttpMethod.GET, "/api/d/space/v1/**", "/api/d/space/v2/**").authenticated()
+                        .requestMatchers("/api/d/space/v1/**", "/api/d/space/v2/**").hasAuthority("SPACE_MANAGE").anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o.jwt(j -> j.decoder(decoder).jwtAuthenticationConverter(authentication))
                         .authenticationEntryPoint((r, s, e) -> ApiError.write(json, r, s, 401,
                                 "UNAUTHENTICATED", "未登录或身份认证失败")))
