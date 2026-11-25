@@ -1,0 +1,89 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted } from 'vue'
+import { statusLabels, categoryLabels } from './repairApi'
+import { useTicketWorkflow } from './workflow'
+const model = useTicketWorkflow()
+const { items, total, page, filter, detail, records, note, repairNote, reason, score, comment,
+  loading, busy, error, notice, readAllowed } = model
+function filterChanged() { page.value = 0; void model.load() }
+function move(delta: number) { page.value += delta; void model.load() }
+onMounted(() => { void model.load() })
+onBeforeUnmount(model.dispose)
+defineExpose({ refresh: model.load })
+</script>
+
+<template>
+  <section class="repair__card tw">
+    <header class="tw__head">
+      <h2>我的相关工单</h2>
+      <button type="button" :disabled="loading || !readAllowed" @click="model.load()">刷新工单</button>
+    </header>
+    <p v-if="!readAllowed">当前账号没有工单查看权限。</p>
+    <template v-else>
+      <label>状态
+        <select v-model="filter" @change="filterChanged">
+          <option value="">全部</option>
+          <option v-for="(label, value) in statusLabels" :key="value" :value="value">{{ label }}</option>
+        </select>
+      </label>
+      <p v-if="error" role="alert" class="repair__error">{{ error }}</p>
+      <p v-if="notice" role="status">{{ notice }}</p>
+      <p v-if="loading">加载中…</p>
+      <p v-else-if="!items.length">没有相关工单。</p>
+      <ul class="tw__list">
+        <li v-for="item in items" :key="item.ticketId">
+          <button type="button" @click="model.open(item.ticketId)">{{ item.ticketNo }} · {{ statusLabels[item.status] }}</button>
+          <p>教室 {{ item.roomId }} · {{ categoryLabels[item.category] }} · {{ item.description }}</p>
+        </li>
+      </ul>
+      <nav class="tw__head" aria-label="工单分页">
+        <button type="button" :disabled="loading || page === 0" @click="move(-1)">上一页</button>
+        <span>第 {{ page + 1 }} 页，共 {{ total }} 张</span>
+        <button type="button" :disabled="loading || (page + 1) * model.pageSize >= total" @click="move(1)">下一页</button>
+      </nav>
+      <section v-if="detail" class="tw__detail">
+        <header class="tw__head"><h3>{{ detail.ticketNo }}</h3>
+          <button type="button" @click="model.open(detail.ticketId)">刷新详情</button>
+        </header>
+        <p>{{ statusLabels[detail.status] }} · 教室 {{ detail.roomId }}</p>
+        <p>{{ detail.description }}</p>
+        <p v-if="detail.repairNote">维修说明：{{ detail.repairNote }}</p>
+        <p>座位下架确认：{{ detail.roomBlockActive ? '已确认生效' : '本地未标记生效' }}。同步结果以刷新后的状态为准。</p>
+        <fieldset :disabled="busy">
+          <template v-if="model.can('start')"><label>接单备注（可选）<input v-model="note" maxlength="500" /></label>
+            <button type="button" @click="model.operate('start')">接单并开工</button></template>
+          <template v-if="model.can('complete')"><label>维修说明<textarea v-model="repairNote" rows="3" maxlength="2000" /></label>
+            <button type="button" @click="model.operate('complete')">提交完工</button></template>
+          <template v-if="model.can('accept')"><label>验收备注（可选）<input v-model="note" maxlength="500" /></label>
+            <button type="button" @click="model.operate('accept')">验收通过</button>
+            <label>退回原因<textarea v-model="reason" rows="3" maxlength="500" /></label>
+            <button type="button" @click="model.operate('reject')">退回维修</button></template>
+          <template v-if="model.can('cancel')"><label>取消原因（可选）<input v-model="reason" maxlength="500" /></label>
+            <button type="button" @click="model.operate('cancel')">取消本人工单</button></template>
+          <template v-if="model.can('rating')"><label>评分<select v-model.number="score">
+            <option v-for="value in 5" :key="value" :value="value">{{ value }} 星</option></select></label>
+            <label>评价（可选）<textarea v-model="comment" rows="3" maxlength="500" /></label>
+            <button type="button" @click="model.operate('rating')">提交评价</button></template>
+        </fieldset>
+        <h3>流转时间线</h3>
+        <ol><li v-for="(record, index) in records" :key="index">
+          {{ new Date(record.occurredAt).toLocaleString('zh-CN') }} · {{ record.action }}
+          · {{ record.operatorId ? `操作人 ${record.operatorId}` : '系统' }} {{ record.note }}
+        </li></ol>
+      </section>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.tw { margin-top: 1rem; overflow-wrap: anywhere; }
+.tw__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.tw__list { padding: 0; list-style: none; }
+.tw__list li, .tw__detail { border-top: 1px solid var(--csp-border); padding-top: .7rem; margin-top: .7rem; }
+label { display: grid; gap: .35rem; margin: .7rem 0; }
+input, textarea, select { box-sizing: border-box; max-width: 100%; width: 100%; padding: .55rem; font: inherit; }
+button { max-width: 100%; padding: .55rem .7rem; font: inherit; cursor: pointer; }
+button:disabled { cursor: default; opacity: .6; }
+fieldset { min-width: 0; border: 0; padding: 0; }
+ol { padding-left: 1.2rem; }
+</style>
