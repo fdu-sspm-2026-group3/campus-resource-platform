@@ -9,6 +9,7 @@ export CLOUD_SNAPSHOT_PROBE_IMAGE
 export CLOUD_KEY_PROBE_IMAGE
 export CLOUD_KEY_DOCKER_PROBE_IMAGE
 export CLOUD_OPERATOR_USER CLOUD_STATE_TRANSFER_USER
+export CLOUD_WATCH_DEPLOY_FILE TEST_CLOUD_WATCH_DEPLOY_FILE
 export TEST_CLOUD_OFFLINE_ENABLED TEST_CLOUD_OFFLINE_ENV_FILE TEST_CLOUD_KEY_PROBE_IMAGE TEST_CLOUD_BUILD_LOG_FILE
 export CLOUD_OFFLINE_TEST CLOUD_OFFLINE_ARCHIVE CLOUD_OFFLINE_SHA256 CLOUD_OFFLINE_ENV_FILE
 export CLOUD_OFFLINE_IMAGE_KEY CLOUD_OFFLINE_SSH_TARGET CLOUD_OFFLINE_REMOTE_ARCHIVE CLOUD_REGISTRY_AUTH_HOST
@@ -28,6 +29,10 @@ test-cloud: test-cloud-python-compat
 test-cloud: test-cloud-log
 .PHONY: test-cloud-safe-apply cloud-identity-apply
 .PHONY: test-cloud-key-probe
+.PHONY: test-cloud-watch-deploy
+test-cloud: test-cloud-watch-deploy
+test-cloud-watch-deploy:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_watch_deploy.py' -v
 .PHONY: cloud-deploy-test-ci test-cloud-ci-offline
 cloud-deploy-test-ci: ## GitHub develop push专用显式test与受审离线变量映射
 	@$(PYTHON) -B scripts/cloud-ci-test.py
