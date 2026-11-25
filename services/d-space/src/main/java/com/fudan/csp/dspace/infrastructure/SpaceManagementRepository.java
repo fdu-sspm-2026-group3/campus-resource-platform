@@ -80,6 +80,11 @@ public class SpaceManagementRepository {
         jdbc.update("UPDATE seat SET " + (v2 ? "global_seat_no" : "seat_no")
                 + "=?,power_socket_type=?,active=?,updated_at=? WHERE id=?", number,socket,active,Timestamp.from(now),id);
     }
+    public void deleteSeat(long id, Instant now) {
+        // Keep identity, active state and both number projections; registries must never be freed.
+        jdbc.update("UPDATE seat SET deleted_at=?,updated_at=? WHERE id=? AND deleted_at IS NULL",
+                Timestamp.from(now),Timestamp.from(now),id);
+    }
     public void reserveNumber(long seat, String number, Instant now) {
         // Registry rows survive deletion and renaming. A previous number cannot be reused, even by its old owner.
         jdbc.update("INSERT INTO space_seat_number(seat_no,seat_id,created_at,updated_at) VALUES (?,?,?,?)",

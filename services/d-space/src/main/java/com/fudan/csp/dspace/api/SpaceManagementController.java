@@ -56,6 +56,13 @@ public class SpaceManagementController {
             @AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
         return write(jwt,"SEAT_UPDATE",seat,key,body,version.equals("v2"),request);
     }
+    @DeleteMapping("/v2/seats/{seat}")
+    public ResponseEntity<JsonNode> deleteSeat(@PathVariable @Min(1) long seat,
+            @RequestHeader("Idempotency-Key") @Size(min=1,max=128) String key,
+            @RequestBody(required=false) JsonNode body,
+            @AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
+        return write(jwt,"SEAT_DELETE",seat,key,body,true,request);
+    }
     @PutMapping("/v2/rooms/{room}/availability")
     public ResponseEntity<JsonNode> active(@PathVariable @Min(1) long room,
             @RequestHeader("Idempotency-Key") @Size(min=1,max=128) String key, @RequestBody JsonNode body,

@@ -291,6 +291,38 @@ paths:
         '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
   /v2/seats/{seatId}:
     servers: [{url: '/api/d/space'}]
+    delete:
+      operationId: deleteManagedSeatV2
+      tags: [Seats]
+      summary: 软注销单座位并永久保留编号
+      description: |
+        关联需求：REQ-D-008。当前 SPACE_ADMIN，实时权限校验先于回放。
+        无请求体；有效父教室内的启用、停用或未登记全局号座位均可注销。
+        仅写 deleted_at/updated_at，保留 seatId、legacySeatNo、全局号及编号登记，不复用。
+        注销后 v1/v2 管理和消费查询不返回该座位；已注销或父教室已注销的新意图404。
+        同操作者同操作同键同座位无体请求重放首次204，即使之后教室注销；异资源或异体409。
+        座位变更、成功回执、SEAT_DELETE审计outbox同事务，按父教室锁与其他管理写串行。
+        不跨库修改预约、工单或历史快照；已有预约的处理与补偿政策不由此接口决定。
+        无恢复入口。v1跨房间旧编号仍可重复，不改变旧v1编号语义。
+      parameters:
+        - {name: seatId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {$ref: '#/components/parameters/WriteKey'}
+        - {$ref: '#/components/parameters/RequestId'}
+        - {$ref: '#/components/parameters/CallerService'}
+      responses:
+        '204':
+          description: 已软注销或原成功意图重放，无响应体
+          headers:
+            X-Request-Id: {$ref: '#/components/headers/RequestId'}
+            X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '403': {$ref: '#/components/responses/ManageForbidden'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
+        '409':
+          description: 同操作同键对应不同座位或请求体，IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+          content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
+        '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
     put:
       operationId: updateManagedSeatV2
       summary: 修改全局编号、插座和启用状态

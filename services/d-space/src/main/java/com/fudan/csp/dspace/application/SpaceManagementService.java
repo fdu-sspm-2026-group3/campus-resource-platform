@@ -64,7 +64,13 @@ public class SpaceManagementService {
         }
         var now=clock.instant(); JsonNode before=null, after; long roomId=resource; int status=200;
         try {
-            if(operation.equals("SEAT_UPDATE")) {
+            if(operation.equals("SEAT_DELETE")) {
+                if(body!=null) throw new AvailabilityFailure.Invalid();
+                var s=repository.seat(resource); roomId=s.room(); requireRoom(roomId,true,true);
+                // Re-read after the common room lock: another writer may have retired the seat.
+                s=repository.seat(resource); before=seatReply(s,true);
+                repository.deleteSeat(resource,now); after=null; status=204;
+            } else if(operation.equals("SEAT_UPDATE")) {
                 var s=repository.seat(resource); roomId=s.room(); requireRoom(roomId,v2,true);
                 s=repository.seat(resource); before=seatReply(s,v2);
                 var number=seatInput(body,true,v2);
@@ -137,7 +143,7 @@ public class SpaceManagementService {
         UUID eventId=UUID.randomUUID();
         var event=json.createObjectNode().put("eventId",eventId.toString()).put("service","d-space").put("actorId",actor)
                 .put("actorType","USER").put("action",operation).put("resourceType",operation.startsWith("SEAT")?"SEAT":"ROOM")
-                .put("resourceId",Long.toString(operation.equals("SEAT_UPDATE")?resource:roomId))
+                .put("resourceId",Long.toString(operation.equals("SEAT_UPDATE") || operation.equals("SEAT_DELETE")?resource:roomId))
                 .put("occurredAt",now.toString()).put("requestId",trace);
         if(before!=null) event.set("before",before);
         // Audit accepts objects; batch details are wrapped without changing the response.
