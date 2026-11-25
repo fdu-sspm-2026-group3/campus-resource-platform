@@ -67,7 +67,9 @@ class Http:
             raw = response.read(1_048_577)
             require(len(raw) <= 1_048_576, "RESPONSE_TOO_LARGE")
             require(response.status in expected, "HTTP_" + name.upper() + "_" + str(response.status))
-            require(response.getheader("Content-Type", "").split(";")[0].strip() == "application/json", "JSON_REQUIRED")
+            media = response.getheader("Content-Type", "").split(";")[0].strip().lower()
+            require(media == "application/json" or media.startswith("application/") and media.endswith("+json"),
+                    "JSON_REQUIRED")
             value = json.loads(raw)
             if schema:
                 operation = self.operations[(schema, method.lower())]
