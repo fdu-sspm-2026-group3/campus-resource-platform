@@ -47,5 +47,6 @@ export function mount(Page, filename) {
   const unmount = app.unmount.bind(app)
   app.unmount = () => { unmount(); globalThis.Document = savedDocument; globalThis.ShadowRoot = savedShadow }
   return { app, find: (type, text) => nodes(root).find(node => node.type === type && (!text || node.text.includes(text))),
-    all: type => nodes(root).filter(node => node.type === type), root }
+    all: type => nodes(root).filter(node => node.type === type),
+    text: () => nodes(root).map(node => node.text).join(' '), root }
 }

@@ -28,7 +28,7 @@ test('req_m1_011_actual_vue_form_submits_contract_dates_and_preserves_null_rates
     await view.find('form').props.onSubmit({ preventDefault() {} }); await nextTick()
     assert.equal(requests.length, 1)
     assert.equal(requests[0], '/api/m1/v1/statistics/rooms?from=2026-11-25&to=2026-11-26&roomId=7')
-    assert.ok(JSON.stringify(view.root, (key, value) => key === 'parent' ? undefined : value).includes('无可用分母'))
+    assert.ok(view.text().includes('无可用分母'))
   } finally { view.app.unmount() }
 })
 test('req_m1_008_admin_pages_check_real_permissions_not_role_names', async () => {
