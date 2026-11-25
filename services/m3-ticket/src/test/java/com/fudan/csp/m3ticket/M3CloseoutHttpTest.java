@@ -38,6 +38,9 @@ class M3CloseoutHttpTest {
     static final List<JsonNode> AUTHORIZATIONS = new CopyOnWriteArrayList<>();
     static volatile boolean manager = true;
     static volatile boolean identityAvailable = true;
+    static volatile boolean auditAccepted = false;
+    static final List<JsonNode> AUDITS = new CopyOnWriteArrayList<>();
+    static final List<String> AUDIT_KEYS = new CopyOnWriteArrayList<>();
     static {
         IDENTITY.server.removeContext("/authorize");
         IDENTITY.server.createContext("/authorize", exchange -> {
@@ -49,17 +52,26 @@ class M3CloseoutHttpTest {
             respond(exchange, identityAvailable ? 200 : 503,
                     Map.of("allowed", allowed, "reason", "CURRENT", "matchedRoles", List.of()));
         });
+        IDENTITY.server.createContext("/audit-events", exchange -> {
+            AUDITS.add(TicketFixture.JSON.readTree(exchange.getRequestBody()));
+            AUDIT_KEYS.add(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
+            assertThat(exchange.getRequestHeaders().getFirst("X-Caller-Service")).isEqualTo("m3-ticket");
+            assertThat(exchange.getRequestHeaders().getFirst("Authorization")).isEqualTo("Bearer synthetic-service-token");
+            respond(exchange, auditAccepted ? 202 : 403, Map.of("code", "CURRENT_AUDIT_SUBMIT_REQUIRED"));
+        });
     }
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
+    @Autowired org.springframework.context.ApplicationContext context;
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
         IDENTITY.properties(registry);
         registry.add("m3.identity.service-token", () -> "synthetic-service-token");
         registry.add("m3.outbox.initial-delay-ms", () -> "3600000");
         registry.add("m3.escalation.initial-delay-ms", () -> "3600000");
+        registry.add("m3.audit.initial-delay-ms", () -> "3600000");
     }
     @AfterAll static void stop() { IDENTITY.close(); }
     @BeforeEach void prepare() {
@@ -71,6 +83,7 @@ class M3CloseoutHttpTest {
         TicketFixture.clear(jdbc);
         manager = true; identityAvailable = true; ELIGIBLE.clear(); ELIGIBLE.addAll(Set.of(41L, 42L));
         AUTHORIZATIONS.clear();
+        auditAccepted = false; AUDITS.clear(); AUDIT_KEYS.clear();
     }
 
     @Test void req_m3_002_coveragePersistsAndRequiresCurrentManagement() throws Exception {
@@ -123,6 +136,49 @@ class M3CloseoutHttpTest {
         assertThat(jdbc.queryForObject("SELECT assignee_id FROM tickets WHERE id=?", Long.class, id)).isEqualTo(41);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE ticket_id=? AND action='DISPATCH'",
                 Integer.class, id)).isEqualTo(1);
+    }
+
+    @Test void req_m3_009_auditSnapshotIsAtomicMinimalAndStableAcrossBusinessReplay() throws Exception {
+        long id = report();
+        var rows = jdbc.queryForList("SELECT payload::text FROM m3_audit_outbox", String.class);
+        assertThat(rows).hasSize(1);
+        JsonNode first = TicketFixture.JSON.readTree(rows.get(0));
+        assertThat(first.path("requestId").asText()).isEqualTo("10000000-0000-4000-8000-000000000001");
+        assertThat(first.path("service").asText()).isEqualTo("m3-ticket");
+        assertThat(first.path("actorId").asLong()).isEqualTo(12);
+        assertThat(first.path("after").path("status").asText()).isEqualTo("REPORTED");
+        assertThat(first.toString()).doesNotContain("13800000000", "照明设备出现故障", "contactPhone", "images");
+        report();
+        assertThat(jdbc.queryForList("SELECT payload::text FROM m3_audit_outbox", String.class)).isEqualTo(rows);
+        jdbc.execute("ALTER TABLE m3_audit_outbox ADD CONSTRAINT test_no_audit CHECK (false) NOT VALID");
+        try {
+            var failed = call("POST", "/tickets/" + id + ":dispatch", Map.of("assigneeId", 41), "atomic-dispatch");
+            assertThat(failed.getStatusCode().value()).isEqualTo(500);
+            assertThat(jdbc.queryForObject("SELECT status FROM tickets WHERE id=?", String.class, id)).isEqualTo("REPORTED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE ticket_id=? AND action='DISPATCH'",
+                    Integer.class, id)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox", Integer.class)).isZero();
+        } finally { jdbc.execute("ALTER TABLE m3_audit_outbox DROP CONSTRAINT test_no_audit"); }
+    }
+
+    @Test void req_m3_009_asyncAuditHonorsCurrentServiceGrantAndReusesOriginalEvent() throws Exception {
+        report();
+        assertThat(AUDITS).isEmpty();
+        runAudit(TicketFixture.NOW.plusSeconds(1));
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_audit_outbox", String.class)).isEqualTo("PENDING");
+        assertThat(AUDITS).hasSize(1);
+        auditAccepted = true;
+        runAudit(TicketFixture.NOW.plusSeconds(30));
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_audit_outbox", String.class)).isEqualTo("SENT");
+        assertThat(AUDITS).hasSize(2);
+        assertThat(AUDITS.get(0)).isEqualTo(AUDITS.get(1));
+        assertThat(AUDIT_KEYS).containsOnly(AUDITS.get(0).path("eventId").asText());
+    }
+
+    private void runAudit(java.time.Instant now) throws Exception {
+        assertThat(context.containsBean("ticketAuditDispatcher")).as("审计后台必须真实实现").isTrue();
+        var dispatcher = context.getBean("ticketAuditDispatcher");
+        dispatcher.getClass().getMethod("dispatchDue", java.time.Instant.class).invoke(dispatcher, now);
     }
 
     private ResponseEntity<JsonNode> auto(long id, String key) throws Exception {
