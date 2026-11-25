@@ -15,6 +15,7 @@ const destinations = [
   { path: '/student/room-booking', label: '教室申请' },
   { path: '/student/repair', label: '报修与工单' },
   { path: '/student/violations', label: '我的违约' },
+  { path: '/student/notifications', label: '我的通知' },
   { path: '/admin/seat', label: '空间管理' },
   { path: '/admin/room', label: '教室审批' },
   { path: '/admin/ticket', label: '工单管理' },

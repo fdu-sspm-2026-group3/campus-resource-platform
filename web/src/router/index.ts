@@ -23,6 +23,11 @@ const routes: RouteRecordRaw[] = [
 
   // ---- 学生端 /student/* -----------------------------------------------------
   {
+    path: '/student/notifications',
+    name: 'student-notifications',
+    component: () => import('@/student/notifications/Index.vue'),
+  },
+  {
     path: '/student/violations',
     name: 'student-violations',
     component: () => import('@/student/violations/Index.vue'),
