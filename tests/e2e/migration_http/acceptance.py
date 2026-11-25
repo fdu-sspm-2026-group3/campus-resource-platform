@@ -66,7 +66,9 @@ def materialize_callbacks(revision, service, target):
             continue
         body = git("show", f"{sha}:{source}")
         text = body.decode()
-        if not re.search(r"implements\s+(?:org\.flywaydb\.core\.api\.callback\.)?Callback\b", text):
+        direct = r"implements\s+(?:org\.flywaydb\.core\.api\.callback\.)?Callback\b"
+        base = r"extends\s+(?:org\.flywaydb\.core\.api\.callback\.)?BaseCallback\b"
+        if not re.search(direct, text) and not re.search(base, text):
             continue
         package = re.search(r"\bpackage\s+([A-Za-z0-9_.]+)\s*;", text)
         declaration = re.search(r"\bpublic\s+(?:final\s+)?class\s+([A-Za-z0-9_]+)", text)
