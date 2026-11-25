@@ -81,6 +81,8 @@ def prepare(root, service, evidence, mvn):
     child(config, "timeoutConstant", "60000")
     child(config, "threads", "1")
     child(config, "mutationThreshold", "80")
+    extra = child(config, "additionalClasspathElements")
+    child(extra, "param", str(jar))
     output = evidence / "pom.xml"
     tree.write(output, encoding="utf-8", xml_declaration=True)
     return output
