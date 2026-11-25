@@ -13,11 +13,8 @@
  * "针对一张单"的操作，两者共用一份加载版本号会表现成"点 A 显示 B 的详情"，
  * 所以拆开（R-23 / C-02）。
  *
- * 两个已知的现实约束写进界面而不是藏起来：
- *   1. 管理员视角需要 `TICKET_MANAGE`，该权限码尚未在 d-identity 登记（GAP-054），
- *      所以现在列表只能看到"与自己相关"的工单、待补偿面板一定 403；
- *   2. 待补偿里的 `DEAD` 表示"这条外发已放弃"，页面显示原因但不提供"重试"按钮 ——
- *      未判断根因就重试只会把 DEAD 变成"看起来处理过了"。
+ * 当前 TICKET_MANAGE 控制全量视图与待补偿，TICKET_DISPATCH 控制派单。
+ * DEAD 只读展示，人工处置需要先判断根因。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { ApiError } from '@/shared/api/http'
