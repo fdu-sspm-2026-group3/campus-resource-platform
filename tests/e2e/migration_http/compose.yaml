@@ -1,0 +1,26 @@
+services:
+  postgres:
+    image: ${MIGRATION_PG_IMAGE:?}
+    environment:
+      POSTGRES_USER: csp
+      POSTGRES_PASSWORD: ${MIGRATION_DB_PASSWORD:?}
+      POSTGRES_DB: postgres
+      DB_SUFFIX: test
+    ports:
+      - target: 5432
+        host_ip: ${MIGRATION_PG_BIND:?}
+        published: "0"
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - type: bind
+        source: ${MIGRATION_INIT_DIR:?}
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U csp -d postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
