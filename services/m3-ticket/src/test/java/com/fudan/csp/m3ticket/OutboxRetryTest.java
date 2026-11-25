@@ -147,7 +147,10 @@ class OutboxRetryTest {
         start(id, "stale-claim").andExpect(status().isAccepted());
         var old = outbox.claimDue(NOW.plusSeconds(30), 1).get(0);
         var newer = outbox.claimDue(NOW.plusSeconds(150), 1).get(0);
-        outbox.markSent(newer.id(), NOW.plusSeconds(151));
+        assertThat(outbox.markSent(old, NOW.plusSeconds(151))).isFalse();
+        outbox.markDead(old, "late fatal error", NOW.plusSeconds(151));
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_outbox WHERE id=?", String.class, newer.id())).isEqualTo("PENDING");
+        assertThat(outbox.markSent(newer, NOW.plusSeconds(151))).isTrue();
         outbox.markRetry(old.id(), old.attempts(), java.time.Duration.ofSeconds(15),
                 "late failure", NOW.plusSeconds(152));
         assertThat(jdbc.queryForObject("SELECT last_error FROM m3_outbox WHERE id = ?",
