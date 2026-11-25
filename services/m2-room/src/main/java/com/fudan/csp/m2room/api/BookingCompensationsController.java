@@ -11,11 +11,11 @@ import org.springframework.web.bind.annotation.*;
 public class BookingCompensationsController {
     private final BookingCompensations service;
     public BookingCompensationsController(BookingCompensations service) { this.service = service; }
-    @GetMapping("/api/m2/v1/compensations")
+    @GetMapping("/api/m2/v2/compensations")
     public JsonNode page(@AuthenticationPrincipal Jwt jwt, HttpServletRequest r) {
         return service.page(jwt, (String) r.getAttribute("traceId"));
     }
-    @PostMapping("/api/m2/v1/compensations/{id}:retry")
+    @PostMapping("/api/m2/v2/compensations/{id}:retry")
     public JsonNode retry(@PathVariable long id, @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value="Idempotency-Key", required=false) String key, @RequestBody(required=false) JsonNode body,
             HttpServletRequest r) {

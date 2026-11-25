@@ -28,7 +28,7 @@ export interface SyncPending {
   code: 'DOWNSTREAM_SYNC_PENDING'; message: string
   details: { bookingId: number; status: string; syncStatus: 'PENDING' }
 }
-export const root = '/api/m2/v1'
+export const root = '/api/m2/v2'
 export const PAGE_SIZE = 20
 export const pending = (booking: Booking) => booking.status.startsWith('PENDING_L') || booking.status.startsWith('CANCEL_PENDING_L')
 export const cancellable = (booking: Booking) => booking.status.startsWith('PENDING_L') || booking.status === 'APPROVED'

@@ -11,11 +11,11 @@ import org.springframework.web.bind.annotation.*;
 public class ApprovalRulesController {
     private final ApprovalRulesService service;
     public ApprovalRulesController(ApprovalRulesService service) { this.service = service; }
-    @GetMapping("/api/m2/v1/approval-rules")
+    @GetMapping("/api/m2/v2/approval-rules")
     public JsonNode list(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
         return service.list(jwt, (String) request.getAttribute("traceId"));
     }
-    @PutMapping("/api/m2/v1/approval-rules")
+    @PutMapping("/api/m2/v2/approval-rules")
     public JsonNode configure(@AuthenticationPrincipal Jwt jwt, @RequestHeader(value="Idempotency-Key", required=false) String key,
             @RequestBody(required=false) JsonNode body, HttpServletRequest request) {
         return service.configure(jwt, key, body, (String) request.getAttribute("traceId"));

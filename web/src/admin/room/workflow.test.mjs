@@ -45,7 +45,7 @@ test('req_m2_008_transfer_real_request_and_network_retry_keeps_intent', async ()
   }
   await m.transfer(booking, false); await m.transfer(booking, false)
   assert.equal(writes.length, 2); assert.equal(writes[0].key, writes[1].key)
-  assert.equal(writes[1].path, '/api/m2/v1/room-bookings/19:transfer')
+  assert.equal(writes[1].path, '/api/m2/v2/room-bookings/19:transfer')
   assert.deepEqual(writes[1].body, { approverId: 8, reason: '请其他审批人处理' })
   m.dispose()
 })
@@ -62,8 +62,8 @@ test('req_m2_003_manager_rules_and_compensation_use_actual_http', async () => {
     nodes: [{ approverId: 8, timeoutMinutes: 10 }] }] })
   await m.saveRules()
   await m.retryCompensation({ id: 7, kind: 'RESOURCE', status: 'DEAD', bookingId: 19 })
-  assert.ok(requests.some(r => r.options.method === 'PUT' && r.path.endsWith('/approval-rules')))
-  assert.ok(requests.some(r => r.options.method === 'POST' && r.path.endsWith('/compensations/7:retry')))
+  assert.ok(requests.some(r => r.options.method === 'PUT' && r.path === '/api/m2/v2/approval-rules'))
+  assert.ok(requests.some(r => r.options.method === 'POST' && r.path === '/api/m2/v2/compensations/7:retry'))
   session.profile.value = { ...session.profile.value, permissions: [] }
   const before = requests.length
   await m.saveRules()

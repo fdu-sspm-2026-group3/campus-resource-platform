@@ -327,9 +327,9 @@ class RoomBookingSubmissionTest {
         assertThat(operation(approved, "approve", "finish", 2048, Map.of()).getStatusCode().value()).isEqualTo(200);
         reject(operation(approved, "reject", "late", 2048, Map.of("reason", "通过以后再次驳回")),
                 409, "BOOKING_ALREADY_FINALIZED");
-        var cancelRequest = operation(approved, "cancel", "final", 1024, null);
-        assertThat(cancelRequest.getStatusCode().value()).isEqualTo(200);
-        assertThat(JSON.readTree(cancelRequest.getBody()).path("status").asText()).isEqualTo("CANCEL_PENDING_L1");
+        reject(operation(approved, "cancel", "final", 1024, null), 409, "BOOKING_ALREADY_FINALIZED");
+        assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, approved)).isEqualTo("APPROVED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cancellation_node WHERE booking_id=?", Integer.class, approved)).isZero();
     }
 
     @Test void req_m2_003_operationReplayHasOneRecordAndOneBlock() throws Exception {

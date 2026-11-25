@@ -37,6 +37,9 @@ public class BookingWorkflowService {
     }
 
     public OperationReceipt operate(long id, Jwt jwt, String action, String key, JsonNode body, String trace) {
+        return operate(id, jwt, action, key, body, trace, false);
+    }
+    public OperationReceipt operate(long id, Jwt jwt, String action, String key, JsonNode body, String trace, boolean legacy) {
         if (id < 1 || key == null || key.isBlank() || !Set.of("approve", "reject", "cancel", "transfer", "takeover").contains(action)) {
             throw BookingFailure.invalid();
         }
@@ -69,7 +72,7 @@ public class BookingWorkflowService {
             var check = writer.approvalCheck(id, actor, key, hash);
             if (check != null) checks.availability(check.roomId(), check.from(), check.to(), trace);
         }
-        var applied = writer.apply(id, actor, action, key, hash, opinion, target, trace);
+        var applied = writer.apply(id, actor, action, key, hash, opinion, target, trace, legacy);
         if (applied.receipt().finalized()) return applied.receipt();
         // Only the creator attempts the first HTTP. A retry arriving during it preserves the accepted result.
         boolean sent = applied.created() && applied.outboxId() != null && dispatcher.initial(applied.outboxId());
@@ -87,8 +90,11 @@ public class BookingWorkflowService {
     }
 
     public JsonNode page(Jwt jwt, String trace, Long applicant, String status, Instant from, Instant to, int page, int size) {
+        return page(jwt, trace, applicant, status, from, to, page, size, false);
+    }
+    public JsonNode page(Jwt jwt, String trace, Long applicant, String status, Instant from, Instant to, int page, int size, boolean legacy) {
         return queries.page(Long.parseLong(jwt.getSubject()), authorized(jwt, "ROOM_BOOKING_APPROVE", trace),
-                applicant, status, from, to, page, size);
+                applicant, status, from, to, page, size, legacy);
     }
 
     public JsonNode timeline(long id, Jwt jwt, String trace) {
