@@ -16,6 +16,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
+import CandidatePanel from './CandidatePanel.vue'
 import {
   categoryLabels,
   describe,
@@ -182,6 +183,7 @@ async function submit() {
           </template>
         </p>
         <template v-else>
+          <CandidatePanel :ticket-id="detail.ticketId" :reassign="isReassign" @changed="load(); emit('changed')" />
           <div class="ta__form">
             <label>
               维修人员用户 ID

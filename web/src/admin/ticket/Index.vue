@@ -313,6 +313,7 @@ onMounted(() => {
               <th>尝试</th>
               <th>下次重试</th>
               <th>最后错误</th>
+              <th>人工处置</th>
             </tr>
           </thead>
           <tbody>
