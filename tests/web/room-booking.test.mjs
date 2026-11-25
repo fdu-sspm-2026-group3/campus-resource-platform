@@ -94,7 +94,7 @@ test('req_m2_007_student_history_is_scoped_and_finalized_cancellation_never_sent
   }
   await model.load()
   assert.ok(requests[0].path.includes('applicantId=2'))
-  await model.cancel({ ...booking, status: 'APPROVED' })
+  await model.cancel({ ...booking, status: 'CANCELLED' })
   assert.equal(requests.filter(row => row.method === 'POST').length, 0)
   assert.ok(model.error.value.includes('待审批'))
 })
