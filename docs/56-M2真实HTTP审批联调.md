@@ -125,3 +125,32 @@ timeout为独立显式目标，配置两级每级1分钟；查询真实deadline�
 脚本写审批规则属于全局配置，只能在独占隔离test运行；结束finally恢复原rules，
 legacy教室flow按原脚本配置admin保留。失败时业务历史和未完成占用留作诊断，
 主负责fault/restart及人工清理，不自动改库。
+
+## 真实 M2 响应 schema 验证
+
+后端实际Spring随机端口/Testcontainers PG采集测试ResponseSchemaEvidenceTest，
+候选4467d45/9db1fac；原始响应写仓库外0600文件，
+M2_RESPONSE_SCHEMA_EVIDENCE=/private/tmp/csp-m2-response-schema-evidence.json。
+外部身份/JWKS/M1为HTTP基础设施夹具，响应body来自实际M2控制器和PG内核，
+不把状态化Python HTTP夹具响应当作服务输出。37响应、31成功体/6错误体，
+涵盖全部v2操作和v1旧取消/状态/时间线兼容输出。
+管理DEAD响应仅采集测试在自己的PG内设测试状态；真实云脚本不改库。
+
+535db74新增test_m2_response_schema.py，使用主线程现有
+scripts/contracts/document.py、runtime.py、validation.py，不改schema规则。
+明确三输入，缺输入失败、不静默跳过；逐实际HTTP状态选响应schema，
+未声明状态、unsupported字段、错误body均不能假绿。
+实际验证37/37通过，日志/private/tmp/csp-m2-response-schema-validate-full.log；
+后端HTTP日志/private/tmp/csp-m2-response-schema-http-full.log。
+
+```sh
+make test MVN='./mvnw -pl services/m2-room -Dtest=ResponseSchemaEvidenceTest -DargLine=-Djava.io.tmpdir=/private/tmp -Djunit.jupiter.tempdir.basedir=/private/tmp'
+make -f Makefile -f tests/e2e/approval-tools.mk test-m2-response-schema PYTHON=/private/tmp/csp-workflow-tools/bin/python
+```
+
+采集命令需通过环境注入M2_RESPONSE_SCHEMA_EVIDENCE；
+schema目标另需M2_SCHEMA_CHECKER_DIR指向主scripts/contracts，
+M2_SCHEMA_CONTRACT_DIR指向整合后的contracts；两树路径可不同。
+Docker环境沿用DOCKER_HOST=unix:///Users/bytedance/.docker/run/docker.sock，
+TMPDIR=/private/tmp、PATH含/opt/homebrew/bin。无需新增依赖或安装共享node_modules。
+该验证是本地实际服务响应schema，云上角色/凭据及调度验收仍待主线程运行。
