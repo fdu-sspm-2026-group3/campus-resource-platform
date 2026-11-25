@@ -46,6 +46,7 @@ feature/REQ-P-026-core-mutation。只新增tests/quality工具与本docs59，
 |---|---:|---:|---:|---|---:|---|
 |M3状态机|11|10|1|0/0/0|9.09%|此抽样达标，保留1存活|
 |公共授权|13|13|0|0/0/0|0%|此两类抽样达标|
+|M1校验与claim|29|26|3|0/0/0|10.34%|此两类抽样达标，3个缺口待owner补测|
 
 M3首轮用原PIT/JUnit5方法粒度，62秒含首次已声明依赖下载；
 报告/private/tmp/csp-core-pit-m3-first/report/index.html与mutations.xml。
@@ -57,6 +58,21 @@ M3首轮用原PIT/JUnit5方法粒度，62秒含首次已声明依赖下载；
 M3唯一存活：TicketStateMachine第36行lambda$static$0返回集合被替换为空集。
 原XML记录SURVIVED，尚未判定为等价或真实测试缺口，不扣除分母，不报100%。
 需要owner进一步核验初始化变异在PIT的static加载行为与原状态流测试。
+
+M1实际运行候选a8ffac6，167.27秒，报告
+/private/tmp/csp-core-pit-m1-first/report/index.html与mutations.xml。
+BookingTimePolicy与RoomClaimService均实际进入变异；没有无覆盖或超时。
+三个SURVIVED全部来自RoomClaimService.claim的VOID_METHOD_CALLS：
+
+|行|移除调用|已知证据|owner独立树的行为测试建议|
+|---|---|---|---|
+|44|RoomBlockService.validateKey|现RoomClaimHttpTest helper总构造合法键，缺少错误键请求|真实HTTP错误来源/业务单号键及超长键应拒绝；阻断、冲突回执、状态日志均零副作用|
+|45|RoomBlockRepository.lockSource|同来源事务锁7103；现并发测试仅同时启动，不固定交错|真实PG外部事务持同source/ref advisory锁，观察claim等待，释放后返回；再核验同source重放及唯一副作用|
+|66|ReservationCreationRepository.lockRoom|教室事务锁7102；同样缺少确定交错|真实PG外部事务持同room advisory锁，观察claim等待；释放前提交竞争预约，claim应读到并拒绝冲突|
+
+锁调用存活证明当前抽样测试不能杀死移除锁的变异，尚不证明原实现有缺陷。
+补测不以mock调用次数替代事务行为，不改此验收树的业务测试。
+M1上述三条与M3初始化存活均保留原分母，达80%仍需交接缺口。
 
 ## PIT生命周期问题与工具适配
 
@@ -79,7 +95,8 @@ PIT要求manifest title/vendor、priority升序、显式SUT工具jar接线问题
 这些均无可信报告，不混为业务变异结果。v6实际完整13变异通过才算有效。
 原父POM、服务源/测试全部不变；外部overlay保留mutationThreshold80、
 默认算子、1worker；每变异60秒附加执行预算只容纳真实容器启动，
-超时仍严格记失败、不算KILLED，整阶段最多900秒。
+超时仍严格记失败、不算KILLED。900秒从test-compile及PIT进程启动计时；
+此前依赖类路径准备、工具jar编译与本地安装另计，不宣称总墙钟上限。
 
 ## 复现Make命令
 
@@ -99,4 +116,4 @@ make -f Makefile -f tests/quality/core-pit.mk core-pit \
 PIT_STAGE固定选m3/identity/m1/m2/notify，每组一个新证据目录，拒绝覆盖旧报告。
 主可直接第二个-f，无需修改共享Make。PIT core使用真实数据库但不部署，
 不执行SMTP外部发信；测试SMTP夹具若被原通知测试使用仅本地测试收件。
-尚需M1/M2/通知实际报告及存活交接，不把当前工具绿宣称整轮核心全达标。
+尚需M2/通知实际报告及存活交接，不把当前工具绿宣称整轮核心全达标。
