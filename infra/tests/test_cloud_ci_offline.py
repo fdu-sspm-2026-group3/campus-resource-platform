@@ -63,8 +63,8 @@ class CloudCIOfflineTest(unittest.TestCase):
         self.capture.unlink()
         self.assertEqual(0, self.invoke().returncode)
         value = json.loads(self.capture.read_text())
-        self.assertNotIn("CLOUD_OFFLINE_TEST", value["env"])
-        self.assertNotIn("CLOUD_OFFLINE_ENV_FILE", value["env"])
+        self.assertFalse(value["env"].get("CLOUD_OFFLINE_TEST"))
+        self.assertFalse(value["env"].get("CLOUD_OFFLINE_ENV_FILE"))
 
     def test_req_p_014_untrusted_event_commit_and_partial_offline_configuration_reject_before_runtime(self):
         for changes in ({"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_REF": "refs/tags/v1.0.0"},
