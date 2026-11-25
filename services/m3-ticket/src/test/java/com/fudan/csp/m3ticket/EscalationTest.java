@@ -167,6 +167,7 @@ class EscalationTest {
             Runnable scheduledPoll = schedules.getScheduledTasks().stream()
                     .map(task -> task.getTask().getRunnable())
                     .filter(task -> task instanceof org.springframework.scheduling.support.ScheduledMethodRunnable method
+                            && method.getMethod().getDeclaringClass() == EscalationService.class
                             && method.getMethod().getName().equals("poll"))
                     .findFirst().orElseThrow();
             assertThatThrownBy(scheduledPoll::run).isInstanceOf(org.springframework.dao.DataAccessException.class);
