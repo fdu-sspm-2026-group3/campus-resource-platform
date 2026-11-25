@@ -44,13 +44,15 @@ public class DispatchTicketService {
     private final RequestFingerprint fingerprints;
     private final TicketNotificationService notifications;
     private final Clock clock;
+    private final TicketAuditService audit;
 
     public DispatchTicketService(TicketWorkflowRepository repository, RequestFingerprint fingerprints,
-            TicketNotificationService notifications, Clock clock) {
+            TicketNotificationService notifications, Clock clock, TicketAuditService audit) {
         this.repository = repository;
         this.fingerprints = fingerprints;
         this.notifications = notifications;
         this.clock = clock;
+        this.audit = audit;
     }
 
     @Transactional
@@ -87,6 +89,7 @@ public class DispatchTicketService {
         // 通知只入队（同一事务），由后台在事务外发出：通知失败不能让派单失败（R-33）
         notifications.dispatched(ticket);
         notifications.assigned(ticket, command.assigneeId(), appended.orElseThrow());
+        audit.transition(ticket.id(), planned.action(), now);
         return new TicketStateChange(ticket.id(), ticket.ticketNo(), planned.targetStatus(), now, false);
     }
 

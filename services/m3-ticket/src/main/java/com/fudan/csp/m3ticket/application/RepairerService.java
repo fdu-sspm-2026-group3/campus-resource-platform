@@ -25,11 +25,13 @@ public class RepairerService {
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final String token;
+    private final TicketAuditService audit;
     public RepairerService(M3ManagementRepository repository, TicketPermissionClient identity,
             TicketQueryRepository tickets, RequestFingerprint fingerprints, TransactionTemplate transactions,
-            Clock clock, @Value("${m3.identity.service-token:}") String token) {
+            Clock clock, @Value("${m3.identity.service-token:}") String token, TicketAuditService audit) {
         this.repository = repository; this.identity = identity; this.tickets = tickets;
         this.fingerprints = fingerprints; this.transactions = transactions; this.clock = clock; this.token = token;
+        this.audit = audit;
     }
     public List<Coverage> list() { return repository.coverages(); }
 
@@ -55,7 +57,9 @@ public class RepairerService {
             var replay = repository.receipt(actor, key, fingerprint);
             if (replay.isPresent()) return repository.decode(replay.get().response(), Coverage.class);
             repository.saveCoverage(row, clock.instant());
-            repository.saveReceipt(actor, key, fingerprint, row, clock.instant());
+            long receipt = repository.saveReceipt(actor, key, fingerprint, row, clock.instant());
+            audit.management(receipt, actor, "REPAIRER_CONFIGURED", "REPAIRER", String.valueOf(user),
+                    java.util.Map.of("enabled", enabled, "categories", row.categories(), "roomIds", row.roomIds()), clock.instant());
             return row;
         });
     }

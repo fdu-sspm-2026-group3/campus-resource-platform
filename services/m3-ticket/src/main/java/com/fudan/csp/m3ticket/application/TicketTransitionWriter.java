@@ -42,14 +42,16 @@ public class TicketTransitionWriter {
     private final RequestFingerprint fingerprints;
     private final TicketNotificationService notifications;
     private final Clock clock;
+    private final TicketAuditService audit;
 
     public TicketTransitionWriter(TicketWorkflowRepository repository, M3OutboxRepository outbox,
-            RequestFingerprint fingerprints, TicketNotificationService notifications, Clock clock) {
+            RequestFingerprint fingerprints, TicketNotificationService notifications, Clock clock, TicketAuditService audit) {
         this.repository = repository;
         this.outbox = outbox;
         this.fingerprints = fingerprints;
         this.notifications = notifications;
         this.clock = clock;
+        this.audit = audit;
     }
 
     /**
@@ -109,6 +111,7 @@ public class TicketTransitionWriter {
         if (command.action() == TicketAction.ACCEPT || command.action() == TicketAction.REJECT) {
             notifications.acceptance(ticket, command.action() == TicketAction.ACCEPT, command.note(), appended.orElseThrow());
         }
+        audit.transition(ticket.id(), command.action().name(), now);
         return new Applied(ticket.id(), ticket.ticketNo(), target, now, false);
     }
 

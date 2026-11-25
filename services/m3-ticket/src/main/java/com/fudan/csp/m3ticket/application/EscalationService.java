@@ -52,18 +52,20 @@ public class EscalationService {
     private final Duration dispatchTimeout;
     private final Duration repairTimeout;
     private final long supervisorUserId;
+    private final TicketAuditService audit;
 
     public EscalationService(EscalationRepository repository, TicketNotificationService notifications,
             Clock clock,
             @Value("${m3.escalation.dispatch-timeout:30m}") Duration dispatchTimeout,
             @Value("${m3.escalation.repair-timeout:4h}") Duration repairTimeout,
-            @Value("${m3.escalation.supervisor-user-id:0}") long supervisorUserId) {
+            @Value("${m3.escalation.supervisor-user-id:0}") long supervisorUserId, TicketAuditService audit) {
         this.repository = repository;
         this.notifications = notifications;
         this.clock = clock;
         this.dispatchTimeout = dispatchTimeout;
         this.repairTimeout = repairTimeout;
         this.supervisorUserId = supervisorUserId;
+        this.audit = audit;
     }
 
     /**
@@ -119,6 +121,7 @@ public class EscalationService {
                 continue;
             }
             notifications.escalated(row.ticketId(), row.ticketNo(), level, reason, supervisorUserId);
+            audit.transition(row.ticketId(), "ESCALATE", now);
             count++;
         }
         return count;
