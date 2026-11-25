@@ -139,6 +139,17 @@ class SmtpDeliveryTest {
         assertThat(attempts(id, 76)).hasSize(1);
     }
     @Autowired com.fudan.csp.dnotify.application.ExternalDelivery external;
+    @Test void req_d_017_exhaustedSmtpFailureIsNotManuallyRedeliveredByWorker() {
+        SMTP.reject = true;
+        var response = post("smtp-exhausted", "EMAIL", 87, true);
+        String id = (String) response.getBody().get("messageId");
+        jdbc.update("UPDATE notify_message SET attempt_count=6,next_retry_at=NULL WHERE message_id=?", id);
+        SMTP.reject = false;
+        external.deliver(id);
+        assertThat(SMTP.messages).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT attempt_count FROM notify_message WHERE message_id=?",
+                Integer.class, id)).isEqualTo(6);
+    }
     private ResponseEntity<Map> post(String key, String channel, int user, boolean email) {
         var h = new HttpHeaders(); h.setBearerAuth(ID.token(71, "m1-seat"));
         h.set("X-Caller-Service", "m1-seat"); h.set("Idempotency-Key", key);
