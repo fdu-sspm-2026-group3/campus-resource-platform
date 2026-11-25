@@ -82,7 +82,7 @@ class M3CloseoutHttpTest {
             }
         }
         TicketFixture.clear(jdbc);
-        manager = true; identityAvailable = true; ELIGIBLE.clear(); ELIGIBLE.addAll(Set.of(41L, 42L));
+        manager = true; identityAvailable = true; ELIGIBLE.clear(); ELIGIBLE.addAll(Set.of(12L, 41L, 42L));
         AUTHORIZATIONS.clear();
         auditAccepted = false; AUDITS.clear(); AUDIT_KEYS.clear();
     }
