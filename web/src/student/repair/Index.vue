@@ -5,8 +5,8 @@
  * Owner: G3（P6）｜ 路由: /student/repair
  * 后端：m3-ticket `POST /api/m3/v1/tickets`（契约 reportTicket）
  *
- * 只做上报这一个动作。M3 的其余 9 个操作（列表/详情/流转/评价等）归 P5，
- * 未实现前本页不展示工单历史——查不到的后端接口不要在前端假装存在。
+ * 上报表单与相关工单工作区复用当前会话；工作区只展示后端裁剪的结果，
+ * 维修人员与上报人动作由各自的当前权限和工单关系控制。
  *
  * 教室与座位选项来自 d-space 的查询接口；座位可选（整间教室的公共设施故障
  * 不指向具体座位），教室必选（契约 required: [roomId, category, description, contactPhone]）。
