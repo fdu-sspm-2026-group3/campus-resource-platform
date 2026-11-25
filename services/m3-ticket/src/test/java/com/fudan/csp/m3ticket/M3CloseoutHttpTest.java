@@ -65,6 +65,7 @@ class M3CloseoutHttpTest {
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
     @Autowired org.springframework.context.ApplicationContext context;
+    @Autowired com.fudan.csp.m3ticket.infrastructure.M3OutboxRepository outbox;
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
         IDENTITY.properties(registry);
@@ -179,6 +180,75 @@ class M3CloseoutHttpTest {
         assertThat(context.containsBean("ticketAuditDispatcher")).as("审计后台必须真实实现").isTrue();
         var dispatcher = context.getBean("ticketAuditDispatcher");
         dispatcher.getClass().getMethod("dispatchDue", java.time.Instant.class).invoke(dispatcher, now);
+    }
+
+    @Test void req_x_007_deadRecoveryPreservesPayloadAndKeyAndInvalidatesOldClaim() throws Exception {
+        long ticket = report();
+        call("POST", "/tickets/" + ticket + ":dispatch", Map.of("assigneeId", 12), "dispatch");
+        call("POST", "/tickets/" + ticket + ":start", Map.of(), "start");
+        long id = jdbc.queryForObject("SELECT id FROM m3_outbox WHERE ticket_id=? AND action='BLOCK_ROOM'", Long.class, ticket);
+        var old = outbox.claimDue(TicketFixture.NOW.plusSeconds(1), 200).stream().filter(r -> r.id() == id).findFirst().orElseThrow();
+        outbox.markDead(old, "failed", TicketFixture.NOW.plusSeconds(2));
+        var snapshot = jdbc.queryForMap("SELECT payload,idempotency_key FROM m3_outbox WHERE id=?", id);
+        var first = recover("outbox", id, "服务身份已修复并核对原请求", "recover");
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        assertThat(first.getBody().path("status").asText()).isEqualTo("PENDING");
+        assertThat(jdbc.queryForMap("SELECT payload,idempotency_key FROM m3_outbox WHERE id=?", id)).isEqualTo(snapshot);
+        assertThat(outbox.markSent(old, TicketFixture.NOW.plusSeconds(3))).isFalse();
+        outbox.markDead(old, "late", TicketFixture.NOW.plusSeconds(3));
+        var replay = recover("outbox", id, "服务身份已修复并核对原请求", "recover");
+        assertThat(replay.getStatusCode().value()).isEqualTo(200);
+        assertThat(replay.getBody().path("alreadyProcessed").asBoolean()).isTrue();
+        assertThat(replay.getBody().path("recoveredAt")).isEqualTo(first.getBody().path("recoveredAt"));
+        assertThat(recover("outbox", id, "另一个不同恢复原因", "recover").getStatusCode().value()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_recovery_log", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_outbox WHERE id=?", String.class, id)).isEqualTo("PENDING");
+    }
+
+    @Test void req_x_007_deadRecoveryRequiresManagementReasonAndValidWritebackCause() throws Exception {
+        long ticket = report();
+        long invalid = jdbc.queryForObject("INSERT INTO m3_outbox(ticket_id,action,idempotency_key,status,payload)"
+                + " VALUES (?,'BLOCK_ROOM','uncausal-block','DEAD','{}') RETURNING id", Long.class, ticket);
+        assertThat(recover("outbox", invalid, "已修复原因并核对请求", "cause").getStatusCode().value()).isEqualTo(409);
+        assertThat(recover("outbox", invalid, "  ", "short").getStatusCode().value()).isEqualTo(400);
+        manager = false;
+        assertThat(recover("outbox", invalid, "已修复原因并核对请求", "denied").getStatusCode().value()).isEqualTo(403);
+        manager = true;
+        long release = jdbc.queryForObject("INSERT INTO m3_outbox(ticket_id,action,idempotency_key,status,payload)"
+                + " VALUES (?,'RELEASE_ROOM','uncausal-release','DEAD','{}') RETURNING id", Long.class, ticket);
+        assertThat(recover("outbox", release, "已修复原因并核对请求", "release").getStatusCode().value()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_recovery_log", Integer.class)).isZero();
+    }
+
+    @Test void req_x_002_acceptedTicketCannotRecoverBlockAfterReleaseConfirmed() throws Exception {
+        long ticket = report();
+        call("POST", "/tickets/" + ticket + ":dispatch", Map.of("assigneeId", 12), "dispatch");
+        call("POST", "/tickets/" + ticket + ":start", Map.of(), "start");
+        call("POST", "/tickets/" + ticket + ":complete", Map.of("repairNote", "已经更换设备并核验"), "complete");
+        call("POST", "/tickets/" + ticket + ":accept", Map.of(), "accept");
+        jdbc.update("UPDATE m3_outbox SET status='SENT',sent_at=? WHERE ticket_id=? AND action='RELEASE_ROOM'",
+                TicketFixture.NOW.atOffset(java.time.ZoneOffset.UTC), ticket);
+        jdbc.update("UPDATE m3_outbox SET status='DEAD' WHERE ticket_id=? AND action='BLOCK_ROOM'", ticket);
+        long block = jdbc.queryForObject("SELECT id FROM m3_outbox WHERE ticket_id=? AND action='BLOCK_ROOM'", Long.class, ticket);
+        assertThat(recover("outbox", block, "已修复原因并核对请求", "late-block").getStatusCode().value()).isEqualTo(409);
+    }
+
+    @Test void req_m3_009_deadAuditRecoversOriginalEventAndAuditsRecoveryOnce() throws Exception {
+        report();
+        long id = jdbc.queryForObject("SELECT id FROM m3_audit_outbox", Long.class);
+        String payload = jdbc.queryForObject("SELECT payload::text FROM m3_audit_outbox WHERE id=?", String.class, id);
+        jdbc.update("UPDATE m3_audit_outbox SET status='DEAD',attempts=8 WHERE id=?", id);
+        assertThat(recover("audit-outbox", id, "当前服务审计权限已恢复", "audit-recover").getStatusCode().value()).isEqualTo(200);
+        assertThat(recover("audit-outbox", id, "当前服务审计权限已恢复", "audit-recover").getStatusCode().value()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT payload::text FROM m3_audit_outbox WHERE id=?", String.class, id)).isEqualTo(payload);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_recovery_log", Integer.class)).isEqualTo(1);
+        auditAccepted = true; runAudit(TicketFixture.NOW.plusSeconds(1));
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_audit_outbox WHERE id=?", String.class, id)).isEqualTo("SENT");
+        assertThat(AUDITS).hasSize(2);
+    }
+
+    private ResponseEntity<JsonNode> recover(String queue, long id, String reason, String key) throws Exception {
+        return call("POST", "/" + queue + "/" + id + ":retry", Map.of("reason", reason), key);
     }
 
     private ResponseEntity<JsonNode> auto(long id, String key) throws Exception {
