@@ -1,0 +1,119 @@
+# 核心PIT抽样验收
+
+TASK-REQ-P-026-CORE-MUTATION，需求 REQ-P-026、REQ-P-027。
+用户授权持续分阶段实跑；固定基线e53a946，独立工作树
+feature/REQ-P-026-core-mutation。只新增tests/quality工具与本docs59，
+不修改父POM、共享Make、契约、服务源码或现有业务测试，不部署或push。
+
+目标：使用父POM已有PIT1.15.3、JUnit5插件1.2.1、mutationThreshold=80，
+真实生成XML/HTML并记录杀死、存活、无覆盖、超时与错误。每组独立验收，
+不能用高分组稀释低分组。范围为核心抽样，不声称全服务或全仓达标。
+备选全服务PIT会大量覆盖DTO和慢HTTP测试，超出本次核心抽样与资源预算。
+
+固定被变异类与现有测试：
+
+|组|targetClasses|targetTests（包名前缀com.fudan.csp省略）|
+|---|---|---|
+|m3|m3ticket.domain.ticket.TicketStateMachine|m3ticket.domain.ticket.TicketStateMachineTest|
+|identity|didentity.application.RbacAuthorizationService、AuditAccess|didentity.application.RbacAuthorizationTest、IdentityAuthorizeHttpTest、CrossSubjectAuthorizeHttpTest、IdentityAuditHttpTest、ConfigCurrentAuthorizationHttpTest|
+|m1|m1seat.domain.BookingTimePolicy、m1seat.application.RoomClaimService|m1seat.ReservationCreationHttpTest、RoomClaimHttpTest|
+|m2|m2room.application.ApprovalRuleSelector、BookingApprovalWriter、WorkflowNodes|m2room.api.ApprovalRulesTest、SerialWorkflowTest、WorkflowSchedulingTest、RoomBookingPermissionTest、ClaimConfirmationTest、VersionCompatibilityTest|
+|notify|dnotify.application.InboxService、RetryPolicy、ScheduledDispatcher|dnotify.InboxTest、RetryOutboxTest、ScheduledDispatchTest、ScheduledFailureRecoveryTest|
+
+默认变异算子，不排除方法或行，不修改业务断言，不提高容错阈值。
+每阶段1个PIT worker，阶段预算15分钟，顺序执行，先m3验证基础能力。
+资源/工具失败、原测试失败、无报告、NO_COVERAGE/TIMED_OUT/RUN_ERROR
+均明确记录；不把超时当“测试杀死”，不能报告伪造100%。
+仅真实KILLED计入严格杀死率，未KILLED/总数也必须≤20%才能宣称本抽样达标。
+存活具体行/算子/描述交owner树独立行为红测→必要fix，验收树不修改业务。
+
+预期提交链：
+
+1 docs(docs)：任务范围、预算、执行顺序。
+2 test(repo)：报告解析与证据门禁先红，含无覆盖/超时/空报告。
+3 feat(repo)：独立Make目标、固定抽样与报告工具。
+4 docs(docs)：实际各阶段结果、日志与HTML/XML、owner缺口交接。
+
+原始报告保存仓库外私有目录，记录baseline/candidate/tool SHA与实际命令。
+执行统一经Make；新工具仅用标准库，不新增生产依赖。
+
+## 已完成阶段与可合工具
+
+工具可合候选a8ffac6，业务固定基线e53a946；tests/quality与本docs新增。
+真实报告（不是测试断言常量或人工推测）：
+
+|阶段|变异数|KILLED|SURVIVED|NO_COVERAGE/超时/错误|存活率|结论|
+|---|---:|---:|---:|---|---:|---|
+|M3状态机|11|10|1|0/0/0|9.09%|此抽样达标，保留1存活|
+|公共授权|13|13|0|0/0/0|0%|此两类抽样达标|
+|M1校验与claim|29|26|3|0/0/0|10.34%|此两类抽样达标，3个缺口待owner补测|
+
+M3首轮用原PIT/JUnit5方法粒度，62秒含首次已声明依赖下载；
+报告/private/tmp/csp-core-pit-m3-first/report/index.html与mutations.xml。
+公共授权82秒，AuditAccess 8/8、RbacAuthorizationService 5/5杀死；
+报告/private/tmp/csp-core-pit-identity-isolated-v6/report/index.html与mutations.xml。
+各目录summary.json、run.json、pit.log保存实际命令、候选与原始输出。
+公共授权实际运行候选a8ffac6；没有扩大SQL RBAC仓储或所有授权边界覆盖声明。
+
+M3唯一存活：TicketStateMachine第36行lambda$static$0返回集合被替换为空集。
+原XML记录SURVIVED，尚未判定为等价或真实测试缺口，不扣除分母，不报100%。
+需要owner进一步核验初始化变异在PIT的static加载行为与原状态流测试。
+
+M1实际运行候选a8ffac6，167.27秒，报告
+/private/tmp/csp-core-pit-m1-first/report/index.html与mutations.xml。
+BookingTimePolicy与RoomClaimService均实际进入变异；没有无覆盖或超时。
+三个SURVIVED全部来自RoomClaimService.claim的VOID_METHOD_CALLS：
+
+|行|移除调用|已知证据|owner独立树的行为测试建议|
+|---|---|---|---|
+|44|RoomBlockService.validateKey|现RoomClaimHttpTest helper总构造合法键，缺少错误键请求|真实HTTP错误来源/业务单号键及超长键应拒绝；阻断、冲突回执、状态日志均零副作用|
+|45|RoomBlockRepository.lockSource|同来源事务锁7103；现并发测试仅同时启动，不固定交错|真实PG外部事务持同source/ref advisory锁，观察claim等待，释放后返回；再核验同source重放及唯一副作用|
+|66|ReservationCreationRepository.lockRoom|教室事务锁7102；同样缺少确定交错|真实PG外部事务持同room advisory锁，观察claim等待；释放前提交竞争预约，claim应读到并拒绝冲突|
+
+锁调用存活证明当前抽样测试不能杀死移除锁的变异，尚不证明原实现有缺陷。
+补测不以mock调用次数替代事务行为，不改此验收树的业务测试。
+M1上述三条与M3初始化存活均保留原分母，达80%仍需交接缺口。
+
+## PIT生命周期问题与工具适配
+
+原identity运行/private/tmp/csp-core-pit-identity-first反复TIMED_OUT，
+thread证据显示IdentityAuditHttpTest的BeforeEach等待Hikari借连接，
+对应JUnit5插件1.2.1每方法重新启动/停止Testcontainers而Spring缓存旧context。
+停止无效运行后记录退出143、PIT_XML_REQUIRED，不报告杀死率。
+原M1的AfterAll关闭static HTTP夹具同样不适合方法逐次启动。
+
+工具在仓库外生成POM overlay与小型PIT execution plugin，
+仍用现有JUnit5 1.2.1检查环境、真实JUnit5执行原测试类全部方法/参数用例，
+每变异独立JVM（mutationUnitSize=1）以保留static容器/HTTP生命周期。
+Spring TestExecutionListener每类前后关闭旧context，不替换业务依赖。
+适配探针真实验证close/reload/close、原两测试全部执行、AfterAll一次，
+以及故意失败断言真实传给PIT；日志/private/tmp/csp-core-pit-lifecycle-green.log。
+实际minion thread确认执行PitClassTestUnit，避免只发现plugin就宣称生效。
+
+工具加载前几次失败保留identity-isolated、v2/v3/v4/v5目录：合法相对父POM、
+PIT要求manifest title/vendor、priority升序、显式SUT工具jar接线问题；
+这些均无可信报告，不混为业务变异结果。v6实际完整13变异通过才算有效。
+原父POM、服务源/测试全部不变；外部overlay保留mutationThreshold80、
+默认算子、1worker；每变异60秒附加执行预算只容纳真实容器启动，
+超时仍严格记失败、不算KILLED。900秒从test-compile及PIT进程启动计时；
+此前依赖类路径准备、工具jar编译与本地安装另计，不宣称总墙钟上限。
+
+## 复现Make命令
+
+```sh
+export PATH=/opt/homebrew/bin:$PATH
+export TMPDIR=/private/tmp
+export DOCKER_HOST=unix:///Users/bytedance/.docker/run/docker.sock
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+make -f Makefile -f tests/quality/core-pit.mk \
+  test-core-pit-tools test-core-pit-context test-core-pit-classunit \
+  PYTHON=/private/tmp/csp-workflow-tools/bin/python
+make -f Makefile -f tests/quality/core-pit.mk core-pit \
+  PYTHON=/private/tmp/csp-workflow-tools/bin/python PIT_STAGE=identity \
+  PIT_EVIDENCE=/private/tmp/csp-core-pit-identity-new-run
+```
+
+PIT_STAGE固定选m3/identity/m1/m2/notify，每组一个新证据目录，拒绝覆盖旧报告。
+主可直接第二个-f，无需修改共享Make。PIT core使用真实数据库但不部署，
+不执行SMTP外部发信；测试SMTP夹具若被原通知测试使用仅本地测试收件。
+尚需M2/通知实际报告及存活交接，不把当前工具绿宣称整轮核心全达标。
