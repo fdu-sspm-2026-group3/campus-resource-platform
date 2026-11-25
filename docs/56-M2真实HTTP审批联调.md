@@ -34,13 +34,94 @@ TASK-X-011-APPROVAL-E2E，REQ-X-011、REQ-M2-003/005/007/009。
   最小兼容备选：仅 ANY 类型规则可在缺字段时参与匹配，精确类型规则仍需
   真实字段并失败关闭；不要填造 CLASSROOM。该服务修正超出本任务写集。
   legacy 教室流程可临时运行旧单级场景，但不能据此宣称多级通过。
-- WorkflowEventDispatcher.send 用 isIntegralNumber 校验通知 messageId，
-  D-notify 契约为字符串 ntf_*。请 M2 owner 按实际契约修正并补服务红测试。
-  本任务通过通知对账和补偿查询暴露未确认的 outbox，不改服务掩盖问题。
+- 通知确认缺陷已在用户紧急授权的原M2树按真实契约修复bd0b0d8，
+  红测试77769cf，65项绿；不改D-notify。主已整合，E2E不重复实现。
 - 账号文件追加 approver1/approver2（username/password），账号彼此不同且
   不同于 admin/student/maintainer；普通审批人须当前 ROOM_BOOKING_APPROVE，
   不具备 IDENTITY_MANAGE。文件沿用外部目录0700、文件0600/0400及禁止symlink。
 - M2 服务调用通知、审计、subject授权及 M1 仍使用 M2_SERVICE_TOKEN，
   发行权限和环境注入由主线程负责。
 
-尚未执行：脚本红绿测试、云 HTTP、真实超时、fault/restart、全仓 verify。
+## 已交付与验证
+
+源码候选487ee46，19项脚本测试全部通过，
+/private/tmp/csp-approval-script-green6log。完整状态化socket编排d5c3ba2
+覆盖规则选择、两级approval/cancellation、拒绝保留占用、M3来源叠加、
+真实HTTP座位预约与取消、M1 durable409重放、M2终审冲突、inbox与audit。
+这些是客户端测试；夹具不替代真实Java/PG和云上业务验收。
+主M2候选88da28b：v2完整业务+v1准确兼容、70项Java绿、11项网页绿，
+旧v1域字段diff breaking=[]、unsupported=[]。E2E全部消费v2，拒绝旧v1。
+
+| 阶段 | 实际红结果/提交 | 绿实现 |
+| --- | --- | --- |
+| 端点/审批人/旧撤销 | 9269e97，5项2失败3缺方法错误 | 0c1e5b1 |
+| 多级与claim | 7ded8d5，9项5绿4缺方法错误 | f25a9a2 |
+| inbox/audit/期限 | 38c5c65，14项9绿5缺方法错误 | a392424 |
+| 真实负预检/null/v2 | eeeb223及v2红，17项14绿3失败 | 327e668 |
+| 阻断历史分页 | 19项18绿1失败 | 487ee46 |
+
+当前会话没有E2E_ACTORS_FILE，不读取或猜找主线程秘密文件。
+云HTTP、真实elapsed timeout、fault/restart、全仓verify尚未执行。
+主已报告Java804绿；makeverify旧dev契约探测失败，不能称全仓通过。
+本任务仅Python脚本，没有新前端修改，不重复执行M2网页UCG。
+
+## 主线程运行配置
+
+E2E_ACTORS_FILE指向已有受限JSON；目录0700、文件0600/0400、外部真实路径。
+只追加字段不记录真实值。最小结构（下列全部为占位，不能直接当凭据运行）：
+
+```json
+{
+  "roomId": 7,
+  "admin": {"username": "<actual>", "password": "<private>"},
+  "student": {"username": "<actual>", "password": "<private>"},
+  "maintainer": {"username": "<actual>", "password": "<private>"},
+  "approver1": {"username": "<actual>", "password": "<private>"},
+  "approver2": {"username": "<actual>", "password": "<private>"},
+  "m2TokenFile": "<absolute-private-json>",
+  "m3TokenFile": "<absolute-private-json>",
+  "waitSeconds": 180,
+  "pollSeconds": 1,
+  "baseUrls": {
+    "identity": "https://<test-host>/api/d/identity/v1",
+    "space": "https://<test-host>/api/d/space/v1",
+    "notify": "https://<test-host>/api/d/notify/v1",
+    "m1": "https://<test-host>/api/m1/v1",
+    "m2": "https://<test-host>/api/m2/v2",
+    "m3": "https://<test-host>/api/m3/v1"
+  }
+}
+```
+
+TokenFile结构为environment=test、service=m2-room或m3-ticket、accessToken。
+默认端点为localhost测试端口；远端仅HTTPS，禁止URL凭据/query/fragment、
+禁止Bearer重定向。admin须当前IDENTITY_MANAGE、AUDIT_READ、NOTIFY_ADMIN
+及原M2/M3能力；approver1/2当前ROOM_BOOKING_APPROVE且无IDENTITY_MANAGE。
+两普通审批人和三个基础用户必须各不相同，ID通过真实/me取得。
+M2_SERVICE_TOKEN须当前注册主体、AUDIT_SUBMIT、IDENTITY_AUTHORIZE_ANY及M1能力；
+D-notify服务授权使用AUDIT_SUBMIT，不猜造AUDIT_WRITE。
+
+通过已授权的新mk运行，不改主Makefile：
+
+```sh
+make -f Makefile -f tests/e2e/approval-tools.mk test-approval-script PYTHON=/private/tmp/csp-workflow-tools/bin/python
+make -f Makefile -f tests/e2e/approval-tools.mk e2e-approval ENV=test PYTHON=/private/tmp/csp-workflow-tools/bin/python
+make -f Makefile -f tests/e2e/approval-tools.mk e2e-approval-timeout ENV=test PYTHON=/private/tmp/csp-workflow-tools/bin/python
+make -f Makefile -f tests/e2e/approval-tools.mk check-approval-commits
+```
+
+approval使用两个未来真实开放且空闲的一小时时段；精确room.type来自D-space，
+配置高priority非匹配规则、歧义和duration下界，再匹配精确规则和ANY。
+配置后改规则验证原approver/timeout/version快照，两人顺序处理。
+取消拒绝保留M2占用；第二次取消完整通过，只移除M2来源，M3仍阻断。
+conflict先创建真实座位预约产生负claim，取消座位后同key/body原409稳定；
+M2终审复用原body/key并SYSTEM SYNC_FAILED，无block。
+通知用时间线ID精确bizKey查SENT，再查本人inbox，读取幂等与无关人隔离；
+audit逐记录核对真实状态、主体、UUID，最后补偿查询不得残留PENDING/DEAD。
+
+timeout为独立显式目标，配置两级每级1分钟；查询真实deadline并等待scheduler，
+普通超时无占用，取消超时回APPROVED保留占用，随后正常取消释放清理。
+不改DB、不改Clock、不造到期行。通知/audit异步轮询waitSeconds可选1–600。
+脚本写审批规则属于全局配置，只能在独占隔离test运行；结束finally恢复原rules，
+legacy教室flow按原脚本配置admin保留。失败时业务历史和未完成占用留作诊断，
+主负责fault/restart及人工清理，不自动改库。
