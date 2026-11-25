@@ -62,3 +62,21 @@ make check-commits check-fake-tests check-traceability \
 锁测试最多3秒轮询真实pg_locks；仅持锁连接提交后才允许claim继续，
 不靠固定sleep判定业务赢家。持锁连接关闭回滚、线程池finally关闭，
 源锁现有5秒lock_timeout仍保留。测试不宣称生产调度器或全预约并发已验收。
+
+## 实际PIT复验已完成
+
+报告/private/tmp/csp-m1-claim-pit-recheck-v2/report/index.html与mutations.xml，
+严格summary.json为PASSED：29总变异、29 KILLED、0 SURVIVED，
+NO_COVERAGE/TIMED_OUT/RUN_ERROR均0。Maven耗时3分23秒，退出0。
+范围仍为原BookingTimePolicy与RoomClaimService两类、默认算子、
+mutationThreshold80；只在原ReservationCreationHttpTest与RoomClaimHttpTest
+上追加RoomClaimBoundaryHttpTest，没有删除原测试或排除变异。
+
+XML中原44/45/66行移除校验/来源锁/房间锁三个变异均KILLED，
+killingTest均为com.fudan.csp.m1seat.RoomClaimBoundaryHttpTest.full-class。
+测试提交3b8f518、业务基线e172985、工具e704ca0；summary记录三者。
+此前recheck首目录工具路径准备失败无PIT报告，不计为业务测试结果；
+只读tests/quality工具symlink补齐后在新v2证据目录完整成功。
+
+结论仅为上述两类本次抽样29/29，不能推及全M1或全仓100%。
+主可合test 3b8f518与本docs增量，无router/Make接线或生产配置变更。
