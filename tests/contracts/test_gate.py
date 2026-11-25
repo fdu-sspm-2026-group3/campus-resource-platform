@@ -114,6 +114,24 @@ class GateTest(unittest.TestCase):
         self.assertIn("RUNTIME_PLAN_REQUIRED", result.stdout)
         self.assertEqual(self.http.received, [])
 
+    def test_req_x_013_raw_runtime_still_supports_owner_separate_error_phase(self):
+        self.http.status, self.http.body = 401, b'{"code":"UNAUTHENTICATED"}'
+        self.case["expectStatus"] = [401]
+        self.write_plan()
+        result = self.make("-f", "scripts/contracts/gate.mk", "contract-schema-runtime", "ENV=test")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["errorBodies"], 1)
+        self.assertEqual(len(self.http.received), 1)
+
+    def test_req_x_013_body_coverage_requirement_does_not_leak_into_other_make_targets(self):
+        target = self.folder / "Makefile"
+        target.write_text(f"include {ROOT / 'scripts/contracts/gate.mk'}\nprobe:\n"
+                          "\t@" + sys.executable + " -c 'import os; print(os.getenv("
+                          "\"CONTRACT_SCHEMA_REQUIRE_BODY_COVERAGE\", \"unset\"))'\n")
+        result = self.make("-f", str(target), "probe")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "unset")
+
     def test_req_x_013_ci_candidate_requires_dependency_full_history_and_no_failure_masking(self):
         snippet = yaml.safe_load((ROOT / "scripts/contracts/candidates/ci-steps.yaml").read_text())
         static = snippet["contract"]

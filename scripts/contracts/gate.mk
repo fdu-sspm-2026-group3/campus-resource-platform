@@ -3,8 +3,7 @@ ifeq (,$(filter %schema-tools.mk,$(MAKEFILE_LIST)))
 include scripts/contracts/schema-tools.mk
 endif
 ENV ?= dev
-CONTRACT_SCHEMA_REQUIRE_BODY_COVERAGE := 1
-export CONTRACT_SCHEMA_REQUIRE_BODY_COVERAGE
+ct contract-schema-acceptance: export CONTRACT_SCHEMA_REQUIRE_BODY_COVERAGE = 1
 export CONTRACT_SCHEMA_PLAN_SOURCE CONTRACT_SCHEMA_PLAN_OUTPUT CONTRACT_SCHEMA_REPO_ROOT
 
 .PHONY: contract-schema-plan contract-schema-acceptance contract-schema-ci
