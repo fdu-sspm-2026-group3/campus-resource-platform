@@ -38,8 +38,10 @@ include tests/e2e/seat_closeout_tools.mk
 include scripts/contracts/gate.mk
 include tests/e2e/approval-tools.mk
 include tests/e2e/migration-acceptance.mk
+include tests/e2e/checkin_device_http.mk
+include services/d-notify/notify-acceptance.mk
 
-check: test-seat-closeout-tools test-contract-schema test-approval-script test-migration-tools
+check: test-seat-closeout-tools test-contract-schema test-approval-script test-migration-tools test-checkin-http-tools test-notify-acceptance-tools
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat

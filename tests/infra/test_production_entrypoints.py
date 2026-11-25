@@ -28,7 +28,9 @@ class ProductionEntrypointTest(unittest.TestCase):
                          "tests/infra/integration-tools.mk",
                          "tests/e2e/seat_closeout_tools.mk",
                          "tests/e2e/approval-tools.mk",
-                         "tests/e2e/migration-acceptance.mk"):
+                         "tests/e2e/migration-acceptance.mk",
+                         "tests/e2e/checkin_device_http.mk",
+                         "services/d-notify/notify-acceptance.mk"):
             target = self.repo / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
