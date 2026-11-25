@@ -1,0 +1,154 @@
+package com.fudan.csp.m3ticket;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.net.httpserver.HttpExchange;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/** Real socket HTTP, RSA JWT and PostgreSQL; only downstream services are HTTP fixtures. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Testcontainers
+@Import(TicketFixture.FixedTime.class)
+class M3CloseoutHttpTest {
+    static final TicketFixture IDENTITY = new TicketFixture();
+    static final Set<Long> ELIGIBLE = ConcurrentHashMap.newKeySet();
+    static final List<JsonNode> AUTHORIZATIONS = new CopyOnWriteArrayList<>();
+    static volatile boolean manager = true;
+    static volatile boolean identityAvailable = true;
+    static {
+        IDENTITY.server.removeContext("/authorize");
+        IDENTITY.server.createContext("/authorize", exchange -> {
+            JsonNode body = TicketFixture.JSON.readTree(exchange.getRequestBody());
+            AUTHORIZATIONS.add(body);
+            String permission = body.path("permission").asText();
+            boolean allowed = "TICKET_MANAGE".equals(permission) ? manager
+                    : "TICKET_REPAIR".equals(permission) ? ELIGIBLE.contains(body.path("subjectId").asLong()) : true;
+            respond(exchange, identityAvailable ? 200 : 503,
+                    Map.of("allowed", allowed, "reason", "CURRENT", "matchedRoles", List.of()));
+        });
+    }
+    @Container @ServiceConnection
+    static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
+    @Autowired TestRestTemplate http;
+    @Autowired JdbcTemplate jdbc;
+
+    @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
+        IDENTITY.properties(registry);
+        registry.add("m3.identity.service-token", () -> "synthetic-service-token");
+        registry.add("m3.outbox.initial-delay-ms", () -> "3600000");
+        registry.add("m3.escalation.initial-delay-ms", () -> "3600000");
+    }
+    @AfterAll static void stop() { IDENTITY.close(); }
+    @BeforeEach void prepare() {
+        for (String table : List.of("m3_admin_receipts", "m3_recovery_log", "m3_audit_outbox", "m3_repairers")) {
+            if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table))) {
+                jdbc.update("DELETE FROM " + table);
+            }
+        }
+        TicketFixture.clear(jdbc);
+        manager = true; identityAvailable = true; ELIGIBLE.clear(); ELIGIBLE.addAll(Set.of(41L, 42L));
+        AUTHORIZATIONS.clear();
+    }
+
+    @Test void req_m3_002_coveragePersistsAndRequiresCurrentManagement() throws Exception {
+        var saved = coverage(41, true, List.of("LIGHTING"), List.of(7), "coverage");
+        assertThat(saved.getStatusCode().value()).isEqualTo(200);
+        assertThat(saved.getBody().path("userId").asLong()).isEqualTo(41);
+        var replay = coverage(41, true, List.of("LIGHTING"), List.of(7), "coverage");
+        assertThat(replay.getBody()).isEqualTo(saved.getBody());
+        assertThat(coverage(41, true, List.of("NETWORK"), List.of(7), "coverage").getStatusCode().value()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_repairers", Integer.class)).isEqualTo(1);
+        manager = false;
+        assertThat(coverage(42, true, List.of("LIGHTING"), List.of(7), "revoked").getStatusCode().value()).isEqualTo(403);
+        assertThat(call("GET", "/repairers", null, null).getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test void req_m3_002_recommendationIntersectsCategoryRoomAndCurrentQualification() throws Exception {
+        assertThat(coverage(41, true, List.of("LIGHTING"), List.of(7), "a").getStatusCode().value()).isEqualTo(200);
+        assertThat(coverage(42, true, List.of("NETWORK"), List.of(7), "b").getStatusCode().value()).isEqualTo(200);
+        long id = report();
+        var candidates = call("GET", "/tickets/" + id + "/candidates", null, null);
+        assertThat(candidates.getStatusCode().value()).isEqualTo(200);
+        assertThat(candidates.getBody().path("items")).hasSize(1);
+        assertThat(candidates.getBody().path("items").get(0).path("userId").asLong()).isEqualTo(41);
+        assertThat(AUTHORIZATIONS).anySatisfy(body -> {
+            assertThat(body.path("subjectId").asLong()).isEqualTo(41);
+            assertThat(body.path("permission").asText()).isEqualTo("TICKET_REPAIR");
+        });
+        ELIGIBLE.remove(41L);
+        assertThat(call("GET", "/tickets/" + id + "/candidates", null, null).getBody().path("items")).isEmpty();
+        assertThat(coverage(41, true, List.of("LIGHTING"), List.of(7), "no-role-bypass").getStatusCode().value()).isEqualTo(403);
+        identityAvailable = false;
+        assertThat(call("GET", "/tickets/" + id + "/candidates", null, null).getStatusCode().value()).isEqualTo(503);
+    }
+
+    @Test void req_m3_002_autoDispatchRejectsEmptyAndAmbiguousThenReplaysUniqueReceipt() throws Exception {
+        long id = report();
+        assertThat(auto(id, "none").getStatusCode().value()).isEqualTo(409);
+        assertThat(coverage(41, true, List.of("LIGHTING"), List.of(7), "a").getStatusCode().value()).isEqualTo(200);
+        assertThat(coverage(42, true, List.of("LIGHTING"), List.of(7), "b").getStatusCode().value()).isEqualTo(200);
+        assertThat(auto(id, "ambiguous").getStatusCode().value()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT assignee_id FROM tickets WHERE id=?", Long.class, id)).isNull();
+        coverage(42, false, List.of("LIGHTING"), List.of(7), "disable");
+        var first = auto(id, "unique");
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        ELIGIBLE.clear();
+        var replay = auto(id, "unique");
+        assertThat(replay.getStatusCode().value()).isEqualTo(200);
+        assertThat(replay.getBody().path("occurredAt")).isEqualTo(first.getBody().path("occurredAt"));
+        assertThat(replay.getBody().path("alreadyProcessed").asBoolean()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT assignee_id FROM tickets WHERE id=?", Long.class, id)).isEqualTo(41);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE ticket_id=? AND action='DISPATCH'",
+                Integer.class, id)).isEqualTo(1);
+    }
+
+    private ResponseEntity<JsonNode> auto(long id, String key) throws Exception {
+        return call("POST", "/tickets/" + id + ":auto-dispatch", Map.of(), key);
+    }
+    private ResponseEntity<JsonNode> coverage(long id, boolean enabled, List<String> categories, List<Integer> rooms,
+            String key) throws Exception {
+        return call("PUT", "/repairers/" + id, Map.of("enabled", enabled, "categories", categories, "roomIds", rooms), key);
+    }
+    private long report() throws Exception {
+        var result = call("POST", "/tickets", Map.of("roomId", 7, "category", "LIGHTING",
+                "description", "照明设备出现故障需要维修", "contactPhone", "13800000000"), "report");
+        assertThat(result.getStatusCode().value()).isEqualTo(201);
+        return result.getBody().path("ticketId").asLong();
+    }
+    private ResponseEntity<JsonNode> call(String method, String path, Object body, String key) throws Exception {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(IDENTITY.token("12", List.of("TICKET_MANAGE", "TICKET_DISPATCH")));
+        headers.set("X-Request-Id", "10000000-0000-4000-8000-000000000001");
+        if (key != null) headers.set("Idempotency-Key", key);
+        return http.exchange("/api/m3/v1" + path, HttpMethod.valueOf(method), new HttpEntity<>(body, headers), JsonNode.class);
+    }
+    private static void respond(HttpExchange exchange, int status, Object body) throws java.io.IOException {
+        byte[] bytes = TicketFixture.JSON.writeValueAsBytes(body);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (var out = exchange.getResponseBody()) { out.write(bytes); }
+    }
+}
