@@ -31,7 +31,8 @@ info:
 
     所有接口均需 JWT，使用缓存的 JWKS 公钥本地验签。
     写操作需当前 SPACE_ADMIN，通过 authorize 验证；以实际 identity 权限目录为准。
-    权限验证先于回放，缺权限403；无法确认权限503 UPSTREAM_UNAVAILABLE，不落库。
+    权限验证先于回放，缺权限403；无法确认权限503，不落库。
+    v1 使用 INTERNAL_ERROR 并在 details.reasonCode 返回 UPSTREAM_UNAVAILABLE；v2 直接返回该原因码。
     v1 保留整数院系和房间内 seatNo；v2 管理投影使用 nullable 院系和独立全局编号。
     同键按操作者和操作隔离，资源 ID 纳入指纹；主数据、回执、审计 outbox 同事务。
     关联需求：REQ-D-007/008/009/010/011。
