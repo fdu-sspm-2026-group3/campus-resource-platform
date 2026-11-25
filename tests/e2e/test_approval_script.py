@@ -68,6 +68,7 @@ def configured(origin):
     workflow.settings = {"baseUrls": {service: origin + "/api/" + service + ("/v2" if service == "m2" else "/v1")
                                      for service in ("identity", "m1", "m2", "notify", "space", "m3")},
                          "waitSeconds": 1, "pollSeconds": .01}
+    workflow.settings["baseUrls"]["space"] = origin + "/api/d/space/v2/consumer"
     workflow.actors = {role: role + "-fixture" for role in ("admin", "student", "maintainer", "m2", "m3")}
     workflow.ids = {"admin": 10, "student": 11, "maintainer": 12}
     workflow.room = 7
