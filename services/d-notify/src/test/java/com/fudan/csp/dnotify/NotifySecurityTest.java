@@ -60,11 +60,17 @@ class NotifySecurityTest {
     }
     @Test void req_d_016_userListAndDetailsAreOwnedAndRecipientsAreMinimized() {
         String id = create("owned", "m1-seat");
+        var unrelated = new java.util.HashMap<String, Object>(body("another-user"));
+        unrelated.put("recipients", List.of(Map.of("userId", 14)));
+        assertThat(call(HttpMethod.POST, "/messages", ID.token(71, "m1-seat"), "m1-seat", unrelated)
+                .getStatusCode().value()).isEqualTo(202);
         var list = call(HttpMethod.GET, "/messages", ID.token(12, null), null, null);
         assertThat(list.getStatusCode().value()).isEqualTo(200);
         assertThat(list.getBody().get("total")).isEqualTo(1);
         Map item = (Map) ((List) list.getBody().get("items")).get(0);
         assertThat((List) item.get("recipients")).containsExactly(Map.of("userId", 12));
+        var detail = call(HttpMethod.GET, "/messages/" + id, ID.token(12, null), null, null);
+        assertThat((List) detail.getBody().get("recipients")).containsExactly(Map.of("userId", 12));
         error(call(HttpMethod.GET, "/messages?recipientUserId=13", ID.token(12, null), null, null),
                 403, "FORBIDDEN_MISSING_PERMISSION");
         error(call(HttpMethod.GET, "/messages/" + id, ID.token(14, null), null, null),
@@ -103,6 +109,14 @@ class NotifySecurityTest {
         error(call(HttpMethod.GET, "/messages", ID.token(90, null), null, null),
                 503, "IDENTITY_UNAVAILABLE");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notify_message", Integer.class)).isZero();
+    }
+    @Test void req_d_002_disabledAccountAndCachedPublicKeyAreHandled() {
+        assertThat(call(HttpMethod.GET, "/channels", ID.token(12, null), null, null)
+                .getStatusCode().value()).isEqualTo(200);
+        int jwksRequests = ID.jwksRequests.get();
+        ID.identityStatus.set(401);
+        error(call(HttpMethod.GET, "/messages", ID.token(12, null), null, null), 401, "UNAUTHENTICATED");
+        assertThat(ID.jwksRequests.get()).isEqualTo(jwksRequests);
     }
     @Test void req_d_016_legacyUnknownSourceIsAdminOnlyForServiceOperations() {
         String id = create("legacy", "m1-seat");
