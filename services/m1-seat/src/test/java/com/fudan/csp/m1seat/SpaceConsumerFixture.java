@@ -86,6 +86,11 @@ final class SpaceConsumerFixture implements AutoCloseable {
         if (process != null) return;
         try {
             String artifact = System.getenv("CSP_SPACE_TEST_JAR");
+            if (artifact == null || artifact.isBlank()) {
+                Path root = Path.of("").toAbsolutePath();
+                while (root != null && !Files.isRegularFile(root.resolve("AGENTS.md"))) root = root.getParent();
+                if (root != null) artifact = root.resolve("services/d-space/target/d-space-0.1.0-SNAPSHOT.jar").toString();
+            }
             if (artifact == null || !Files.isRegularFile(Path.of(artifact)))
                 throw new IllegalStateException("Build D-space via make build-java and set CSP_SPACE_TEST_JAR");
             providerDb.start();
