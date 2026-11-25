@@ -15,7 +15,8 @@ public class BookingErrorHandler {
         return error(failure.status(), failure.code(), failure.getMessage(), request);
     }
 
-    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ExceptionHandler({HttpMessageNotReadableException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
     public ResponseEntity<SecurityError> invalid(HttpServletRequest request) {
         return error(400, "INVALID_ARGUMENT", "请求内容无法解析", request);
     }
