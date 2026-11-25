@@ -28,7 +28,7 @@ import org.springframework.web.client.RestClientResponseException;
  *   <li>阻断为整室无限期：{@code timeFrom} / {@code timeTo} 同为 {@code null}</li>
  * </ul>
  *
- * <p><b>服务身份尚未由 d-identity 发行</b>（GAP-036）。未配置 {@code service-token} 时
+ * <p>服务身份由 d-identity 受控发行并按环境注入。未配置 {@code service-token} 时
  * 本客户端不发请求，直接抛 {@link DownstreamUnavailableException}：让写回落到 outbox
  * 并返回 202，而不是拿一个必然 401 的请求去打 M1、把"没配身份"伪装成"M1 故障"。</p>
  *

@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>派单成功后向相关方发通知（REQ-X-010）：通知只入 outbox，由后台在事务外发出，
  * 失败按退避重试。收件人与模板语义见 {@link TicketNotificationService#dispatched} ——
- * 现有模板是给上报人的，被派维修人员的通知仍缺模板码（docs/05 GAP-058）。</p>
+ * 保留上报人模板，并按本次派单事件向新维修人员入队 TICKET_ASSIGNED。</p>
  */
 @Service
 public class DispatchTicketService {

@@ -85,7 +85,7 @@ logging:
 #  跨模块写回（REQ-X-001/002，docs/02 §9.3）
 #
 #  M1 只接受服务身份的 JWT + X-Caller-Service: m3-ticket。服务身份尚未由
-#  d-identity 发行（docs/05 GAP-036），因此 service-token 默认为空：
+#  d-identity 受控发行并按环境注入，service-token 默认为空：
 #  此时调用直接判失败 → 落 outbox → 返回 202，而不是拿必然 401 的请求去打 M1。
 # ------------------------------------------------------------------------------
 m3:

@@ -30,9 +30,8 @@ import org.springframework.web.bind.annotation.RestController;
  * 操作人一律取自令牌主体，不接受请求体传入 —— 否则任何登录用户都能以他人名义操作。</p>
  *
  * <p>契约给这些接口标注了 {@code x-required-permission}（{@code TICKET_REPORT} /
- * {@code TICKET_DISPATCH} / {@code TICKET_REPAIR}）。本服务目前只做认证、不做权限码判定：
- * 权限码需先在 d-identity 登记，否则联调时所有请求都会被判 403。
- * <b>但资源级关系（是不是我这单）已经强制校验</b> —— 那不需要身份服务，见
+ * {@code TICKET_DISPATCH} / {@code TICKET_REPAIR}）。过滤器用原用户令牌向 d-identity
+ * 查询当前权限；资源级关系仍由业务独立校验，见
  * {@code TicketTransitionWriter#requireRelation}。</p>
  */
 @RestController
