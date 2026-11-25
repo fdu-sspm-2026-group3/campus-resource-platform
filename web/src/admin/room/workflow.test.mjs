@@ -64,7 +64,7 @@ test('req_m2_003_manager_rules_and_compensation_use_actual_http', async () => {
   await m.retryCompensation({ id: 7, kind: 'RESOURCE', status: 'DEAD', bookingId: 19 })
   assert.ok(requests.some(r => r.options.method === 'PUT' && r.path.endsWith('/approval-rules')))
   assert.ok(requests.some(r => r.options.method === 'POST' && r.path.endsWith('/compensations/7:retry')))
-  session.profile.value.permissions = []
+  session.profile.value = { ...session.profile.value, permissions: [] }
   const before = requests.length
   await m.saveRules()
   assert.equal(requests.length, before)
