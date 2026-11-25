@@ -82,3 +82,7 @@ csp:
     base-url: ${D_IDENTITY_BASE_URL:}
     connect-timeout-ms: ${D_IDENTITY_CONNECT_TIMEOUT_MS:1000}
     read-timeout-ms: ${D_IDENTITY_READ_TIMEOUT_MS:3000}
+  room:
+    space-base-url: ${D_SPACE_BASE_URL:}
+    m1-base-url: ${M1_BASE_URL:}
+    service-token: ${M2_SERVICE_TOKEN:}
