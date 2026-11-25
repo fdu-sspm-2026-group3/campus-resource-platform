@@ -108,7 +108,7 @@ public class BookingApprovalWriter {
         }
         if ("CANCELLED".equals(target) && cancellation) {
             outboxId = outbox.enqueue(id, "RELEASE_ROOM", json.valueToTree(Map.of("source", "M2_APPROVAL", "sourceRef", "" + id,
-                    "reason", "撤销审批通过", "requestedBy", actor)), now);
+                    "reason", "撤销审批通过")), now);
         }
         JsonNode response = repository.projection(id);
         int httpStatus = outboxId == null ? 200 : 202;

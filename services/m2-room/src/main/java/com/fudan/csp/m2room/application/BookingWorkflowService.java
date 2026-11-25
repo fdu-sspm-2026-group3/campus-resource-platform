@@ -82,6 +82,7 @@ public class BookingWorkflowService {
     }
 
     public JsonNode detail(long id, Jwt jwt, String trace) {
+        if (authorized(jwt, "IDENTITY_MANAGE", trace)) return queries.projection(id);
         return queries.detail(id, Long.parseLong(jwt.getSubject()), authorized(jwt, "ROOM_BOOKING_APPROVE", trace));
     }
 
@@ -91,6 +92,7 @@ public class BookingWorkflowService {
     }
 
     public JsonNode timeline(long id, Jwt jwt, String trace) {
+        if (authorized(jwt, "IDENTITY_MANAGE", trace)) return queries.timelineForManager(id);
         return queries.timeline(id, Long.parseLong(jwt.getSubject()), authorized(jwt, "ROOM_BOOKING_APPROVE", trace));
     }
 

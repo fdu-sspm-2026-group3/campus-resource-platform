@@ -156,6 +156,12 @@ public class BookingWorkflowRepository {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public JsonNode timeline(long id, long subject, boolean approverAllowed) {
         detail(id, subject, approverAllowed);
+        return timelineForManager(id);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public JsonNode timelineForManager(long id) {
+        projection(id);
         var records = jdbc.query("SELECT id,action,actor_type,actor_id,level,opinion,from_status,to_status,occurred_at"
                         + " FROM approval_record WHERE booking_id=? AND deleted_at IS NULL ORDER BY occurred_at,id",
                 (rs, index) -> {
