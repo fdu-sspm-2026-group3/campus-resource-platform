@@ -38,8 +38,6 @@ def write_config(path, model):
 def execute(operation, services=None, extra_env_files=(), api=None, refresh_source=None):
     if os.getenv("RELEASE_APPROVED") != "yes":
         raise ReleaseError("PRODUCTION_APPROVAL_REQUIRED")
-    if operation == "migrate":
-        raise ReleaseError("PRODUCTION_MIGRATION_RUNS_WITH_RELEASE")
     if operation == "down":
         # Stopping creates no image; retain offline emergency access and never remove volumes.
         operator_checked(ROOT)
@@ -53,7 +51,7 @@ def execute(operation, services=None, extra_env_files=(), api=None, refresh_sour
         print("PRODUCTION_STOPPED volumes=preserved")
         return
     version = version_checked(os.getenv("VERSION"))
-    if operation not in ("up", "up-min", "up-db", "restart", "rollback"):
+    if operation not in ("up", "up-min", "up-db", "restart", "rollback", "migrate"):
         raise ReleaseError("INVALID_PRODUCTION_OPERATION")
     selected = list(services or SERVICES)
     if not selected or len(set(selected)) != len(selected) or any(name not in SERVICES for name in selected):
@@ -106,7 +104,7 @@ def execute(operation, services=None, extra_env_files=(), api=None, refresh_sour
         arguments = ["up", "--wait", "--wait-timeout", "180", "-d", "--no-build", "--pull", "never"]
         if operation == "up-db":
             arguments += ["--no-deps", "postgres"]
-        elif operation in ("restart", "rollback"):
+        elif operation in ("restart", "rollback", "migrate"):
             arguments += ["--no-deps", "--force-recreate", *selected]
         elif operation == "up-min":
             run(compose + arguments + ["--no-deps", "postgres"], child)
