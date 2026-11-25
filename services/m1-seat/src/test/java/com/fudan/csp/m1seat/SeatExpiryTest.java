@@ -111,6 +111,19 @@ class SeatExpiryTest {
                 .contains("roomName","seatNo","timeFrom");
         assertThat(jdbc.queryForObject("SELECT status FROM seat_violation_outbox",String.class)).isEqualTo("SENT");
     }
+    @Test void req_x_008_lostNotificationReplyRecognizesSuccessfulIdempotentReplay() throws Exception {
+        long id = reservation(NOW.minusSeconds(900), "RESERVED");
+        notifyStatus = 503;
+        run("seatExpiryWorker"); run("seatViolationNotifier");
+        assertThat(jdbc.queryForObject("SELECT status FROM seat_violation_outbox", String.class)).isEqualTo("PENDING");
+        // D-notify returns 200 for an already accepted business key after an uncertain first response.
+        notifyStatus = 200; clock.time.set(NOW.plusSeconds(60));
+        run("seatViolationNotifier");
+        assertThat(state(id)).isEqualTo("VIOLATED");
+        assertThat(requestKey).isEqualTo("m1:reservation:" + id + ":violated");
+        assertThat(jdbc.queryForObject("SELECT status FROM seat_violation_outbox", String.class)).isEqualTo("SENT");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_violation_outbox", Integer.class)).isOne();
+    }
     @Test void req_m1_006_concurrentSweepDoesNotDoubleCount() throws Exception {
         long id=reservation(NOW.minusSeconds(900),"RESERVED"); var pool=Executors.newFixedThreadPool(2);
         try {
