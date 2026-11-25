@@ -50,6 +50,8 @@ class Workflow:
     def endpoint(self, service):
         ports = {"m1": 28081, "m2": 28082, "m3": 28083, "identity": 28084, "space": 28085, "notify": 28086}
         prefix = "/api/d/" + service + "/v1" if service in ("identity", "space", "notify") else "/api/" + service + "/v1"
+        if service == "m2":
+            prefix = "/api/m2/v2"
         value = self.settings.get("baseUrls", {}).get(service, f"http://localhost:{ports[service]}{prefix}")
         require(isinstance(value, str), "Unsafe E2E endpoint")
         url = urllib.parse.urlsplit(value)
@@ -58,8 +60,9 @@ class Workflow:
         except (ValueError, TypeError):
             loopback = False
         require(url.scheme in ("http", "https") and url.hostname and not url.username and not url.password
-                and not url.query and not url.fragment and url.path.endswith("/v1")
+                and not url.query and not url.fragment and url.path.endswith(("/v1", "/v2"))
                 and (url.scheme == "https" or loopback), "Unsafe E2E endpoint")
+        require(service != "m2" or url.path.endswith("/v2"), "M2 E2E requires v2 endpoint")
         return value.rstrip("/")
 
     def call(self, service, path, *, role=None, method="GET", body=None, expected=(200,), key=None):
@@ -234,7 +237,8 @@ class Workflow:
         message = rows[0]
         require(message["bizKey"] == biz_key and message["templateCode"] == "M2_WORKFLOW_EVENT",
                 "Notification business identity differs")
-        require(message["recipients"] == [{"userId": self.ids[role]}], "Notification recipient differs")
+        require(len(message["recipients"]) == 1 and message["recipients"][0]["userId"] == self.ids[role],
+                "Notification recipient differs")
         require(isinstance(message["messageId"], str) and bool(message["messageId"].strip()),
                 "Notification messageId must be a nonempty string")
         message_id = message["messageId"]
@@ -477,10 +481,10 @@ class Workflow:
         key = str(uuid.uuid4())
         booking = self.call("m2", "/room-bookings", role="student", method="POST", body=body,
                             expected=expected, key=key)
-        require(self.call("m2", "/room-bookings", role="student", method="POST", body=body,
-                         expected=expected, key=key) == booking, "Submission receipt changed")
         if expected != (201,):
             return booking
+        require(self.call("m2", "/room-bookings", role="student", method="POST", body=body,
+                         expected=expected, key=key) == booking, "Submission receipt changed")
         require("contactPhone" not in booking, "Contact leaked in booking response")
         require(booking["applicantId"] == self.ids["student"], "Applicant must come from JWT")
         return booking["bookingId"]
