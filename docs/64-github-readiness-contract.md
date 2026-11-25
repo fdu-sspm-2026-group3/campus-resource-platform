@@ -2,6 +2,7 @@
 
 只读交付，不注册runner、不修改GitHub设置、不部署云应用、不索取凭据。
 顺序：本契约 → Make真实HTTP/文件边界红测试 → 最小核验脚本 → 三项落地清单。
+docs63由主writer占用，本线使用docs64契约、docs65交付清单。
 原docs20/23的规则不重写；本轮清单引用当前CI、docs46与现Make入口。
 
 `make cloud-repo-readiness` 读取 GH_TOKEN；也可使用
