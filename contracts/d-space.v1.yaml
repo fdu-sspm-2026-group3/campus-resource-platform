@@ -82,6 +82,103 @@ tags:
 #   - 所有可能的错误码（与 components.schemas.ErrorCode 对应）
 # ==============================================================================
 paths:
+  /v2/consumer/rooms:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: listConsumerRoomsV2
+      summary: 消费方查询教室（含校级，支持筛选）
+      description: |
+        登录用户查询，不需管理权限。CAMPUS 可为 null 院系，DEPARTMENT 必须正整数。
+        未指定院系返回全量；指定院系仅返回该院系，校级筛选用 visibility=CAMPUS。
+        本接口不替代业务服务的用户可见范围与预约权限校验。
+      parameters:
+        - {name: departmentId, in: query, schema: {type: integer, minimum: 1}}
+        - {name: visibility, in: query, schema: {type: string, enum: [CAMPUS, DEPARTMENT]}}
+        - {name: active, in: query, schema: {type: boolean}}
+      responses:
+        '200':
+          description: 有效教室列表，包括新校级教室
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ManagedRoom'}}}}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+  /v2/consumer/rooms/{roomId}:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: getConsumerRoomV2
+      summary: 消费方教室详情（含校级）
+      parameters: [{$ref: '#/components/parameters/RoomId'}]
+      responses:
+        '200': {$ref: '#/components/responses/ManagedRoomSaved'}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+  /v2/consumer/rooms/{roomId}/seats:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: listConsumerSeatsV2
+      summary: 消费方座位列表
+      description: 稳定 seatId/roomId；seatNo 使用已登记全局号，否则显式回退旧房间内编号。
+      parameters:
+        - {$ref: '#/components/parameters/RoomId'}
+        - {name: active, in: query, schema: {type: boolean}}
+        - {name: powerSocketType, in: query, schema: {$ref: '#/components/schemas/PowerSocketType'}}
+      responses:
+        '200':
+          description: 座位列表；globalNumberRegistered=false 不能视为全局唯一
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ConsumerSeat'}}}}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+  /v2/consumer/seats/{seatId}:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: getConsumerSeatV2
+      summary: 消费方座位详情
+      parameters:
+        - {name: seatId, in: path, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: 座位及编号登记状态
+          content: {application/json: {schema: {$ref: '#/components/schemas/ConsumerSeat'}}}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+  /v2/consumer/seats:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: bulkConsumerSeatsV2
+      summary: 批量查询稳定座位ID
+      description: 1至100个不同正整数，逗号分隔；按 seatId 升序；任一缺失或父教室注销则整批404。
+      parameters:
+        - name: seatIds
+          in: query
+          required: true
+          style: form
+          explode: false
+          schema: {type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: 一致数据库快照中的完整结果
+          content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ConsumerSeat'}}}}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
+  /v2/consumer/rooms/{roomId}/open-windows:
+    servers: [{url: '/api/d/space'}]
+    get:
+      operationId: getConsumerOpenWindowsV2
+      summary: 消费方查询含校级教室的单日开放窗口
+      description: 与v1解析规则相同，Asia/Shanghai、例外覆盖、24:00；不叠加active或预约维修阻断。
+      parameters:
+        - {$ref: '#/components/parameters/RoomId'}
+        - {name: date, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: 单日开放窗口
+          content: {application/json: {schema: {$ref: '#/components/schemas/RoomOpenWindows'}}}
+        '400': {$ref: '#/components/responses/InvalidArgument'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/RoomNotFound'}
   /v2/rooms:
     servers: [{url: '/api/d/space'}]
     get:
@@ -1094,6 +1191,17 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    ConsumerSeat:
+      type: object
+      required: [seatId, roomId, seatNo, legacySeatNo, globalNumberRegistered, powerSocketType, active]
+      properties:
+        seatId: {type: integer, minimum: 1}
+        roomId: {type: integer, minimum: 1}
+        seatNo: {type: string, description: 已登记全局编号优先，否则旧房间内编号，禁止用作关联键}
+        legacySeatNo: {type: string}
+        globalNumberRegistered: {type: boolean, description: false表示全局号未完成登记，seatNo仅为旧编号}
+        powerSocketType: {$ref: '#/components/schemas/PowerSocketType'}
+        active: {type: boolean}
     OpeningRules:
       type: object
       required: [weeklyOpenWindows, openWindowExceptions]
