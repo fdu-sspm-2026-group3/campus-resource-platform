@@ -89,6 +89,44 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /approval-flows/{roomId}:
+    parameters:
+      - { $ref: "#/components/parameters/RequestId" }
+      - { $ref: "#/components/parameters/CallerService" }
+      - { name: roomId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    put:
+      operationId: configureRoomApprovalFlow
+      summary: "管理员绑定教室单级审批人"
+      x-requirements: ["REQ-M2-003"]
+      description: |
+        当前 IDENTITY_MANAGE 权限；通过 D-space 确认教室存在，并由 M2 受控服务
+        经 D-identity 查询指定真实用户当前 ROOM_BOOKING_APPROVE。调用服务还须
+        IDENTITY_AUTHORIZE_ANY；不能猜审批人 ID 或只信角色名。
+        body 仅 approverId；原子新增不可变流程版本和一级节点，停用旧版本。
+        在途申请快照保持不变。相同主体、教室、键、body 回放首次结果；异体 409。
+        首次配置无需手工 SQL；生产同样使用受控接口，不提供 demo 默认审批人。
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [approverId], additionalProperties: false, properties: { approverId: { $ref: "#/components/schemas/Id" } } }
+      responses:
+        "200":
+          description: "教室审批流程版本及指定一级审批人"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roomId, version, approverId]
+                properties: { roomId: { $ref: "#/components/schemas/Id" }, version: { type: integer, minimum: 1 }, approverId: { $ref: "#/components/schemas/Id" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /room-bookings:
     parameters:
       - { $ref: "#/components/parameters/RequestId" }
