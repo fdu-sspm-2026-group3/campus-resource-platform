@@ -33,6 +33,13 @@ export ENV
 export CLOUD_APT_SOURCE CLOUD_RUNNER_VERSION CLOUD_RUNNER_SHA256 CLOUD_RUNNER_TOKEN_FILE
 export CLOUD_RUNNER_NAME CLOUD_RUNNER_URL CLOUD_RUNNER_USER
 export CLOUD_RUNNER_ARCHIVE
+export CLOUD_REPO_TOKEN_FILE
+.PHONY: cloud-repo-readiness test-cloud-repo-readiness
+cloud-repo-readiness: ## 仅GET核验GitHub保护审批runner与变量，输出无秘密JSON
+	@$(PYTHON) -B scripts/cloud-repo-readiness.py
+test-cloud-repo-readiness:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_repo_readiness.py' -v
+test-cloud: test-cloud-repo-readiness
 export CLOUD_CACHE_REPOSITORY CLOUD_CACHE_ARCHIVE CLOUD_CACHE_SHA256 CLOUD_CACHE_CANDIDATE
 export CLOUD_CACHE_OFFLINE_ENV_FILE CLOUD_CACHE_TRUSTED_REGISTRIES CLOUD_CACHE_BUILD_LOG_FILE
 .PHONY: cloud-maven-cache-export cloud-maven-cache-verify cloud-maven-cache-seed test-cloud-maven-cache
