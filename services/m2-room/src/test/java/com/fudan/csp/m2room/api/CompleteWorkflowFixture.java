@@ -134,7 +134,8 @@ abstract class CompleteWorkflowFixture {
             s.createContext("/jwks", e -> respond(e, 200, Map.of("keys", List.of(KEY.toPublicJWK().toJSONObject()))));
             s.createContext("/identity/authorize", e -> {
                 JsonNode b = JSON.readTree(e.getRequestBody()); AUTH.add(b);
-                boolean allowed = !denyPermission.equals(b.path("permission").asText()) && denySubject != b.path("subjectId").asLong();
+                boolean allowed = !denyPermission.equals(b.path("permission").asText()) && denySubject != b.path("subjectId").asLong()
+                        && (!"IDENTITY_MANAGE".equals(b.path("permission").asText()) || b.path("subjectId").asLong() == 99);
                 respond(e, 200, Map.of("allowed", allowed, "reason", allowed ? "ALLOWED" : "DENIED", "matchedRoles", List.of()));
             });
             s.createContext("/identity/configs", e -> respond(e, 200, Map.of("key", "m2.room.7.max-booking-minutes", "value", 240, "version", 1)));

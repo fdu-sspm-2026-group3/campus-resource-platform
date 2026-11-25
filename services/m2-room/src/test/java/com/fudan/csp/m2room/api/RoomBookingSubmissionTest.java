@@ -513,7 +513,10 @@ class RoomBookingSubmissionTest {
             server.createContext("/jwks", e -> respond(e, 200, Map.of("keys", List.of(KEY.toPublicJWK().toJSONObject()))));
             server.createContext("/identity/authorize", e -> {
                 CALLS.add("authorize");
-                respond(e, 200, Map.of("allowed", allowed, "reason", allowed ? "ALLOWED" : "DENIED",
+                JsonNode request = JSON.readTree(e.getRequestBody());
+                boolean granted = allowed && (!"IDENTITY_MANAGE".equals(request.path("permission").asText())
+                        || request.path("subjectId").asLong() == 2048);
+                respond(e, 200, Map.of("allowed", granted, "reason", granted ? "ALLOWED" : "DENIED",
                         "matchedRoles", List.of()));
             });
             server.createContext("/identity/configs/", e -> {
