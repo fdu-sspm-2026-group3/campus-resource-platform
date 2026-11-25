@@ -28,6 +28,14 @@ x-audit-policy:
   registeredServices: [m1-seat, m2-room, m3-ticket, d-space, d-notify]
   durableReceipt: 持久事务提交后返回 202；不等同查询立即可见
   idempotency: eventId 全局唯一，幂等键按已认证主体隔离；同内容重放 202，不同内容 409
+x-seed-grant-policy:
+  requirements: [REQ-P-023, REQ-D-001]
+  history: user_role 与 role_permission 的软删除关系保留撤权历史
+  replay: Flyway 种子重跑不得为有撤权历史的同一关系恢复有效授权
+  firstGrant: 空库或无历史关系允许种子首次授予，不覆盖现有有效关系
+  explicitRegrant: 受权管理 API 仍可显式重授并新增关系行，保留旧撤权记录
+  currentAuthorization: 重跑种子不能使旧 JWT 的 current /me 或 authorize 重新获得已撤权限
+  lifecycle: 保护仅作用于种子会话，成功或失败后清除标志；不影响普通管理事务
 x-pending-decisions:
   - docs/02 登录示例含 refreshToken，但刷新、撤销和轮换流程未定义；该字段暂为可选，不新增刷新端点。
   - GAP-003 完整权限码待冻结；权限字段为可扩展字符串，不凭本契约示例冻结权限全集。
