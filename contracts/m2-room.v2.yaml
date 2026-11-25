@@ -15,7 +15,192 @@ servers:
   - url: /api/m2/v2
 security:
   - bearerAuth: []
-paths: {}
+paths:
+  /approval-flows/{roomId}:
+    parameters: [{ $ref: "#/components/parameters/RoomId" }]
+    put:
+      operationId: configureLegacyRoomFlowV2
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [approverId], additionalProperties: false, properties: { approverId: { $ref: "#/components/schemas/Id" } } } } }
+      responses:
+        "200": { description: "legacy单级配置", content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /approval-rules:
+    get:
+      operationId: listRoomApprovalRulesV2
+      description: "当前IDENTITY_MANAGE"
+      responses:
+        "200": { description: "有效版本", content: { application/json: { schema: { $ref: "#/components/schemas/RuleVersion" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      operationId: replaceRoomApprovalRulesV2
+      description: "当前IDENTITY_MANAGE；所有目标真实subject审批授权；空rules恢复legacy模式"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RuleSet" } } } }
+      responses:
+        "200": { description: "不可变新版本", content: { application/json: { schema: { $ref: "#/components/schemas/RuleVersion" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings:
+    post:
+      operationId: submitRoomBookingV2
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CreateBooking" } } } }
+      responses:
+        "201": { $ref: "#/components/responses/Created" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      operationId: listRoomBookingsV2
+      parameters:
+        - { name: applicantId, in: query, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: "当前可见分页", content: { application/json: { schema: { $ref: "#/components/schemas/BookingPage" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    get:
+      operationId: getRoomBookingV2
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:approve:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: approveRoomBookingV2
+      description: "当前指定人和在线审批权限；普通/取消链逐级；末级claim或release"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: false, content: { application/json: { schema: { $ref: "#/components/schemas/Opinion" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "202": { $ref: "#/components/responses/Pending" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:reject:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: rejectRoomBookingV2
+      description: "当前指定人和在线审批权限；取消链拒绝回APPROVED保留占用"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Rejection" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "202": { $ref: "#/components/responses/Pending" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:cancel:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: cancelRoomBookingV2
+      description: "本人当前提交权限；待审直接取消；APPROVED发起原快照取消链"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:transfer:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: transferRoomApprovalV2
+      description: "当前指定人及在线审批权限；目标真实subject授权，保留原快照期限"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Transfer" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:takeover:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: takeoverRoomApprovalV2
+      description: "当前IDENTITY_MANAGE；目标真实subject审批授权，留双方ID"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Transfer" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}/timeline:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    get:
+      operationId: getRoomBookingTimelineV2
+      responses:
+        "200": { description: "完整真实记录", content: { application/json: { schema: { $ref: "#/components/schemas/Timeline" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /compensations:
+    get:
+      operationId: listRoomCompensationsV2
+      description: "当前IDENTITY_MANAGE，最多200项未确认资源及事件"
+      responses:
+        "200": { description: "持久队列", content: { application/json: { schema: { $ref: "#/components/schemas/CompensationPage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /compensations/{id}:retry:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: retryRoomCompensationV2
+      description: "当前IDENTITY_MANAGE，仅DEAD；事务内重校验因果"
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Retry" } } } }
+      responses:
+        "200": { description: "重新入队", content: { application/json: { schema: { $ref: "#/components/schemas/RetryResult" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
