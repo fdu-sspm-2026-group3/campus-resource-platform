@@ -125,8 +125,10 @@ class OutboxRetryTest {
         writer.apply(new TransitionCommand(id, ASSIGNEE, TicketAction.COMPLETE, "维修完成且现场验证"),
                 "order-complete", "{\"note\":\"维修完成且现场验证\"}");
         accept(id, "order-accept").andExpect(status().isAccepted());
-        assertThat(jdbc.queryForList("SELECT action FROM m3_outbox WHERE ticket_id = ? ORDER BY id",
+        assertThat(jdbc.queryForList("SELECT action FROM m3_outbox WHERE ticket_id = ? AND action IN ('BLOCK_ROOM','RELEASE_ROOM') ORDER BY id",
                 String.class, id)).containsExactly("BLOCK_ROOM", "RELEASE_ROOM");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox WHERE ticket_id=? AND action='NOTIFY_ACCEPTANCE_RESULT'",
+                Integer.class, id)).isEqualTo(1);
         assertThat(RoomBlockStub.CALLS).containsExactly("block:" + id);
         RoomBlockStub.failing = false;
         assertThat(dispatcher.dispatchDue(NOW.plusSeconds(30))).isEqualTo(1);
@@ -134,7 +136,7 @@ class OutboxRetryTest {
         assertThat(RoomBlockStub.CALLS).containsExactly("block:" + id, "block:" + id, "release:" + id);
         assertThat(jdbc.queryForObject("SELECT room_block_active FROM tickets WHERE id = ?",
                 Boolean.class, id)).isFalse();
-        assertThat(jdbc.queryForList("SELECT status FROM m3_outbox WHERE ticket_id = ?", String.class, id))
+        assertThat(jdbc.queryForList("SELECT status FROM m3_outbox WHERE ticket_id = ? AND action IN ('BLOCK_ROOM','RELEASE_ROOM')", String.class, id))
                 .containsOnly("SENT").hasSize(2);
     }
 
@@ -221,7 +223,7 @@ class OutboxRetryTest {
         RoomBlockStub.failing = false;
         dispatcher.dispatchDue(NOW.plusSeconds(30));
 
-        assertThat(jdbc.queryForObject("SELECT action FROM m3_outbox WHERE ticket_id = ?",
+        assertThat(jdbc.queryForObject("SELECT action FROM m3_outbox WHERE ticket_id = ? AND action='RELEASE_ROOM'",
                 String.class, id)).isEqualTo("RELEASE_ROOM");
         assertThat(jdbc.queryForObject("SELECT room_block_active FROM tickets WHERE id = ?",
                 Boolean.class, id)).as("恢复补偿成功后座位不再算下架").isEqualTo(false);
