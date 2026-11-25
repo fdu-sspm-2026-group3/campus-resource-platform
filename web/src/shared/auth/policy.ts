@@ -3,7 +3,7 @@ const policies: Record<string, string[]> = {
   '/admin/identity': ['IDENTITY_MANAGE', 'SYSTEM_CONFIG_WRITE', 'AUDIT_READ'],
   '/admin/room': ['ROOM_BOOKING_APPROVE'],
   '/admin/seat': ['SPACE_ADMIN', 'STATISTICS_READ', 'SEAT_STATE_HISTORY_READ'],
-  '/admin/ticket': ['FACILITY_ADMIN'],
+  '/admin/ticket': ['TICKET_DISPATCH', 'TICKET_MANAGE'],
   '/admin/notify': ['NOTIFY_ADMIN'],
 }
 export function mayVisit(profile: IdentityProfile, path: string): boolean {
