@@ -11,8 +11,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="csp-pit-context-", dir=os.getenv("TMPDIR", "/private/tmp")) as temp:
         directory = Path(temp)
         cpfile = directory / "classpath"
-        subprocess.run(["make", "-f", "Makefile", "test", "MVN=./mvnw -pl services/d-identity "
-                        "dependency:build-classpath -Dmdep.outputFile=" + str(cpfile)], cwd=ROOT, check=True)
+        mk = directory / "classpath.mk"
+        mk.write_text("pit-context-classpath:\n\t@./mvnw -B -ntp -pl services/d-identity "
+                      "dependency:build-classpath -Dmdep.outputFile=$(CP_FILE)\n")
+        subprocess.run(["make", "-f", str(mk), "pit-context-classpath", "CP_FILE=" + str(cpfile)],
+                       cwd=ROOT, check=True)
         classpath = cpfile.read_text().strip()
         sources = [ROOT / "tests/quality/PitContextIsolationProbe.java"]
         listener = ROOT / "tests/quality/PitContextIsolationListener.java"
