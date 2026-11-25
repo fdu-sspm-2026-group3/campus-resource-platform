@@ -12,8 +12,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
@@ -122,7 +122,7 @@ public class M1RoomBlockClient implements RoomBlockPort {
                     throw new DownstreamUnavailableException(
                             "M1 拒绝写回：" + e.getStatusCode() + " " + e.getResponseBodyAsString(), e);
                 }
-            } catch (ResourceAccessException e) {
+            } catch (RestClientException e) {
                 last = e;
             }
             log.warn("M1 写回失败，第 {} 次重试（{} {}）", attempt + 1, path, idempotencyKey);
