@@ -1,0 +1,72 @@
+import { before, after, afterEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { resolve, dirname } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { readFile } from 'node:fs/promises'
+
+const require = createRequire(resolve('web/package.json'))
+const { createSSRApp } = require('vue')
+const { renderToString } = require('@vue/server-renderer')
+const { createRouter, createMemoryHistory } = require('vue-router')
+const { createServer } = await import(pathToFileURL(resolve(dirname(require.resolve('vite/package.json')), 'dist/node/index.js')).href)
+let server, App, session, policy
+const profile = permissions => ({ id: 2, username: 'fixture', displayName: '导航验收',
+  departmentId: null, roles: ['SYSTEM_ADMIN'], permissions })
+before(async () => {
+  server = await createServer({ root: resolve('web'), server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+  App = (await server.ssrLoadModule('/src/App.vue')).default
+  session = (await server.ssrLoadModule('/src/shared/auth/session.ts')).identitySession
+  policy = await server.ssrLoadModule('/src/shared/auth/policy.ts')
+})
+afterEach(() => { session.profile.value = null })
+after(async () => { await server?.close() })
+async function render(path, permissions) {
+  session.profile.value = profile(permissions)
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/:pathMatch(.*)*', component: { render: () => null } },
+  ] })
+  await router.push(path); await router.isReady()
+  return renderToString(createSSRApp(App).use(router))
+}
+
+test('req_m1_011_operations_routes_require_their_own_current_permissions', () => {
+  const operations = [
+    ['/admin/operations/statistics', 'STATISTICS_READ'],
+    ['/admin/operations/violations', 'SEAT_VIOLATION_READ_ALL'],
+    ['/admin/operations/history', 'SEAT_STATE_HISTORY_READ'],
+  ]
+  for (const [path, permission] of operations) {
+    assert.equal(policy.mayVisit(profile([permission]), path), true, path)
+    assert.equal(policy.mayVisit(profile(['SPACE_ADMIN']), path), false, path)
+    assert.equal(policy.mayVisit(profile([]), path), false, path)
+  }
+})
+test('req_m1_008_self_violation_page_requires_current_booking_permission', () => {
+  assert.equal(policy.mayVisit(profile(['SEAT_BOOK']), '/student/violations'), true)
+  assert.equal(policy.mayVisit(profile(['SEAT_VIOLATION_READ_ALL']), '/student/violations'), false)
+})
+test('req_d_002_shell_hides_unavailable_admin_entries_and_exposes_permitted_operations', async () => {
+  const html = await render('/student/seat', ['SEAT_BOOK', 'STATISTICS_READ'])
+  assert.ok(html.includes('href="/admin/operations/statistics"'))
+  assert.ok(html.includes('href="/student/violations"'))
+  assert.ok(!html.includes('href="/admin/identity"'))
+  assert.ok(!html.includes('href="/admin/room"'))
+  assert.ok(!html.includes('href="/admin/operations/violations"'))
+})
+test('req_m1_005_device_shell_and_guard_do_not_refresh_or_display_user_identity', async () => {
+  let loads = 0
+  const guard = policy.createNavigationGuard(async () => { loads++; throw new Error('identity unavailable') })
+  assert.equal(await guard({ path: '/device/checkin', fullPath: '/device/checkin' }), true)
+  assert.equal(loads, 0)
+  const html = await render('/device/checkin', ['IDENTITY_MANAGE'])
+  assert.ok(!html.includes('导航验收'))
+  assert.ok(!html.includes('href="/login"'))
+  assert.ok(!html.includes('href="/admin/identity"'))
+})
+test('req_m1_013_operations_and_device_components_are_registered_in_the_application_router', async () => {
+  const source = await readFile(resolve('web/src/router/index.ts'), 'utf8')
+  for (const path of ['/admin/operations/statistics', '/admin/operations/violations',
+    '/admin/operations/history', '/student/violations', '/device/checkin'])
+    assert.ok(source.includes(`path: '${path}'`), path + ' lacks a route')
+})
