@@ -27,12 +27,14 @@ def main():
             raise ValueError("CLOUD_TEST_OFFLINE_CONFIG_REQUIRED")
         child = {key: value for key, value in os.environ.items()
                  if not key.startswith("CLOUD_OFFLINE_") and key not in
-                 ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "CLOUD_KEY_PROBE_IMAGE", "CLOUD_BUILD_LOG_FILE")}
+                 ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "CLOUD_KEY_PROBE_IMAGE", "CLOUD_BUILD_LOG_FILE",
+                  "CLOUD_WATCH_DEPLOY_FILE")}
         child.update(ENV="test", CLOUD="1")
         if enabled == "true":
             child.update(CLOUD_OFFLINE_TEST="yes", CLOUD_OFFLINE_ENV_FILE=offline)
         for source, target in (("TEST_CLOUD_KEY_PROBE_IMAGE", "CLOUD_KEY_PROBE_IMAGE"),
-                               ("TEST_CLOUD_BUILD_LOG_FILE", "CLOUD_BUILD_LOG_FILE")):
+                               ("TEST_CLOUD_BUILD_LOG_FILE", "CLOUD_BUILD_LOG_FILE"),
+                               ("TEST_CLOUD_WATCH_DEPLOY_FILE", "CLOUD_WATCH_DEPLOY_FILE")):
             if os.getenv(source):
                 child[target] = os.environ[source]
         result = subprocess.run(["make", "-f", "Makefile", "-f", "scripts/cloud-tools.mk",
