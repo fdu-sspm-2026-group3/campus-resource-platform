@@ -211,4 +211,8 @@ def run():
               "errorBodies": sum(item["classification"] == "error_body" for item in results),
               "noBodyResponses": sum(item["classification"] == "no_body" for item in results)}
     code = 2 if any(item["unsupported"] for item in results) else 1 if any(item["errors"] for item in results) else 0
+    if (os.environ.get("CONTRACT_SCHEMA_REQUIRE_BODY_COVERAGE") == "1"
+            and (not report["successBodies"] or not report["errorBodies"])):
+        report["error"] = "SUCCESS_AND_ERROR_BODY_COVERAGE_REQUIRED"
+        code = code or 1
     return report, code
