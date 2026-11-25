@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import sys
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -27,6 +28,7 @@ class ContractSmokeTest(unittest.TestCase):
                 target = repo / file
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / file, target)
+            shutil.copytree(ROOT / "scripts/contracts", repo / "scripts/contracts")
             (repo / "contracts").mkdir()
             for service in ("m1-seat", "m2-room", "m3-ticket", "d-identity", "d-notify"):
                 (repo / f"contracts/{service}.v1.yaml").write_text("paths: {}\n")
@@ -47,7 +49,8 @@ esac
             return subprocess.run(
                 ["bash", "tests/e2e/contract-smoke.sh"], cwd=repo,
                 capture_output=True, text=True, timeout=10,
-                env={**os.environ, "PATH": f"{repo}{os.pathsep}{os.environ['PATH']}",
+                env={**os.environ, "ENV": "dev", "PYTHON": sys.executable,
+                     "PATH": f"{repo}{os.pathsep}{os.environ['PATH']}",
                      "STRICT": str(strict), "SMOKE_COLLECTION_STATUS": str(collection_status),
                      "SMOKE_DETAIL_STATUS": str(detail_status)},
             )
