@@ -342,7 +342,7 @@ e2e-down: ## 清理 E2E 环境
 
 .PHONY: test-web-identity check-web
 test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状态
-	@node --test tests/web/identity.test.mjs
+	@node --test tests/web/identity.test.mjs tests/web/config-initialize.test.mjs
 
 .PHONY: test-web-room-booking
 test-web-room-booking: ## 验证教室申请审批页面的Vue行为与请求意图
