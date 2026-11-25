@@ -17,7 +17,7 @@ class CloseoutMakeTest(unittest.TestCase):
                        "room/workflow.test.mjs", "room-booking/workflow.test.mjs",
                        "ticket/closeout.test.mjs", "identity.test.mjs", "test_checkin_device",
                        "test_seat_closeout*.py", "test_approval*.py", "test_acceptance.py",
-                       "test_scenarios.py"):
+                       "test_scenarios.py", "test_checkin_http.py", "services/d-notify/tools"):
             with self.subTest(script=script):
                 self.assertIn(script, result.stdout)
 
