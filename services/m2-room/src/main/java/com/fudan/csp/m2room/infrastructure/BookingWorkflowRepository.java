@@ -33,7 +33,9 @@ public class BookingWorkflowRepository {
 
     public boolean isApprover(long booking, long subject) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM approval_node"
-                + " WHERE booking_id=? AND approver_user_id=? AND deleted_at IS NULL)", Boolean.class, booking, subject));
+                + " WHERE booking_id=? AND (approver_user_id=? OR assigned_approver_id=?) AND deleted_at IS NULL)"
+                + " OR EXISTS(SELECT 1 FROM cancellation_node WHERE booking_id=? AND assigned_approver_id=? AND deleted_at IS NULL)",
+                Boolean.class, booking, subject, subject, booking, subject));
     }
 
     public long currentApprover(long booking, int level) {
@@ -109,6 +111,17 @@ public class BookingWorkflowRepository {
                     return n;
                 }, id);
         body.set("approvalChain", json.valueToTree(nodes));
+        var cancellation = jdbc.query("SELECT level,approver_user_id,assigned_approver_id,timeout_minutes,status,deadline_at"
+                        + " FROM cancellation_node WHERE booking_id=? AND round=(SELECT cancellation_round FROM room_booking WHERE id=?)"
+                        + " AND deleted_at IS NULL ORDER BY level",
+                (rs, i) -> {
+                    ObjectNode n = json.createObjectNode(); n.put("level", rs.getInt(1)); n.put("approverId", rs.getLong(2));
+                    n.put("assignedApproverId", rs.getLong(3)); n.put("timeoutMinutes", rs.getInt(4)); n.put("status", rs.getString(5));
+                    var d = rs.getObject(6, OffsetDateTime.class);
+                    if (d != null) n.put("deadlineAt", d.toInstant().toString());
+                    return n;
+                }, id, id);
+        body.set("cancellationChain", json.valueToTree(cancellation));
         var statuses = jdbc.queryForList("SELECT status FROM m2_writeback_outbox WHERE booking_id=? ORDER BY id", String.class, id);
         body.put("syncStatus", statuses.isEmpty() ? "NOT_REQUIRED" : statuses.contains("DEAD") ? "DEAD"
                 : statuses.contains("PENDING") ? "PENDING" : "SYNCED");
