@@ -75,6 +75,18 @@ def configured(origin):
 
 
 class ApprovalScriptTests(unittest.TestCase):
+    def test_req_x_011_block_queries_page_past_old_history(self):
+        def dispatch(request):
+            page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(request["path"]).query).get("page", [0])[0])
+            items = [{"source": "M2_APPROVAL", "sourceRef": str(i), "status": "RELEASED"}
+                     for i in range(page * 100, min(101, (page + 1) * 100))]
+            return 200, {"items": items, "total": 101}
+
+        with http_fixture(dispatch) as (origin, requests):
+            block = configured(origin).block("M2_APPROVAL", 100)
+            self.assertEqual("100", block["sourceRef"])
+            self.assertEqual(2, len(requests))
+
     def test_req_x_011_new_m2_consumers_require_v2_endpoint(self):
         with http_fixture(lambda _: (200, {"ok": True})) as (origin, requests):
             workflow = configured(origin)
