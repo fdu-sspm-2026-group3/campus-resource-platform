@@ -12,18 +12,21 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.*;
+import org.springframework.context.annotation.*;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Actual notification service/PG executes the same cloud CLI with test credentials. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "notify.scheduling.enabled=false")
+        properties = {"notify.scheduling.enabled=false", "spring.main.allow-bean-definition-overriding=true"})
 @Testcontainers
+@Import(CloudAcceptanceScriptTest.Metadata.class)
 class CloudAcceptanceScriptTest {
     static final NotifyIdentityFixture ID = new NotifyIdentityFixture();
     static final com.sun.net.httpserver.HttpServer IDENTITY_PROXY = identityProxy();
@@ -129,5 +132,14 @@ class CloudAcceptanceScriptTest {
             proxy.start();
             return proxy;
         } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+    }
+    @TestConfiguration
+    static class Metadata {
+        // CI need not mutate its environment; the TCP suite separately rejects incorrect metadata.
+        @Bean(name = "appInfoContributor")
+        org.springframework.boot.actuate.info.InfoContributor testBuildMetadata() {
+            return builder -> builder.withDetail("service", "d-notify")
+                    .withDetail("git", Map.of("commit", Map.of("id", "a".repeat(40))));
+        }
     }
 }
