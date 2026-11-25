@@ -41,6 +41,8 @@ def targets(document, rows, env, origin, fallback):
         item = expand(document, document["paths"][path])
         operation = item[method.lower()]
         servers = operation.get("servers", item.get("servers", document.get("servers")))
+        if servers is None and not fallback:
+            raise ContractError("VERSIONED_OPERATION_SERVER_REQUIRED")
         base = server_url(servers, env, origin) if servers is not None else origin + fallback
         if not path.startswith("/") or re.search(r"\s", path):
             raise ContractError("INVALID_OPERATION_PATH")
