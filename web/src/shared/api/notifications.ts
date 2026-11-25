@@ -17,7 +17,7 @@ export interface InboxPage {
   page: number
   size: number
 }
-export interface ChannelInfo { code: string; enabled: boolean; priority: number }
+export interface ChannelInfo { channel: string; enabled: boolean; priority: number }
 const base = '/api/d/notify/v1'
 export const notificationsApi = {
   inbox: (page: number, unreadOnly: boolean) =>
