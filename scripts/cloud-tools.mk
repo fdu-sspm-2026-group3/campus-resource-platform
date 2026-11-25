@@ -32,6 +32,13 @@ export CLOUD_OFFLINE_IMAGE_KEY CLOUD_OFFLINE_SSH_TARGET CLOUD_OFFLINE_REMOTE_ARC
 export ENV
 export CLOUD_APT_SOURCE CLOUD_RUNNER_VERSION CLOUD_RUNNER_SHA256 CLOUD_RUNNER_TOKEN_FILE
 export CLOUD_RUNNER_NAME CLOUD_RUNNER_URL CLOUD_RUNNER_USER
+export CLOUD_RUNNER_ARCHIVE
+.PHONY: cloud-runner-import test-cloud-runner-archive
+cloud-runner-import: ## 精确官方归档SHA与ELF核验后仅解包到空私有目录，不网络不注册
+	@$(PYTHON) -B scripts/cloud-runner.py import
+test-cloud-runner-archive:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_runner_archive.py' -v
+test-cloud: test-cloud-runner-archive
 export IDENTITY_KEY_DIRECTORY IDENTITY_RECEIPT_KEY_DIRECTORY
 export IDENTITY_WATCH_CONFIG_FILE IDENTITY_WATCH_UNIT_DIR IDENTITY_WATCH_UNIT_FILE IDENTITY_WATCH_PYTHON
 
