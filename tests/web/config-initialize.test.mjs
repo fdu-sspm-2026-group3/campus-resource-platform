@@ -187,11 +187,12 @@ test('req_d_005_existing_configuration_conflict_never_falls_back_to_put', async 
   const form = await model()
   globalThis.fetch = async (path, options) => {
     calls.push({ path, ...options })
-    return response(409, { code: 'CONFLICT', message: 'Configuration already exists', traceId: 'cfg-trace' })
+    return response(409, { code: 'CONFLICT', message: 'Configuration already exists',
+      traceId: 'b3f1c2a4-0000-4000-8000-000000000003', details: {} })
   }
   assert.equal(await form.submit(), null)
   assert.match(form.error.value, /已有配置.*修改/)
-  assert.match(form.error.value, /cfg-trace/)
+  assert.match(form.error.value, /b3f1c2a4-0000-4000-8000-000000000003/)
   assert.equal(form.note.value, '')
   assert.equal(form.roomId.value, '73')
   assert.equal(form.minutes.value, '120')
