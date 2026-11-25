@@ -85,8 +85,12 @@ class CloudAcceptanceScriptTest {
                 .isEqualTo("[\"EMAIL\", \"LOG\"]");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notify_message WHERE biz_key=?", Integer.class,
                 journal.path("operations").path("message").path("key").asText())).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT recipients::text FROM notify_message WHERE message_id=?", String.class, message))
-                .isEqualTo("[{\"userId\": 12}]");
+        var recipients = json.readTree(jdbc.queryForObject(
+                "SELECT recipients::text FROM notify_message WHERE message_id=?", String.class, message));
+        assertThat(recipients.size()).isEqualTo(1);
+        assertThat(recipients.get(0).path("userId").asLong()).isEqualTo(12);
+        assertThat(recipients.get(0).path("email").isNull()).isTrue();
+        assertThat(recipients.get(0).path("wechatOpenId").isNull()).isTrue();
         assertThat(jdbc.queryForObject("SELECT channel FROM notify_message WHERE message_id=?", String.class, message))
                 .isEqualTo("LOG");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notify_message_read WHERE message_id=? AND user_id=12",
