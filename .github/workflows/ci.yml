@@ -27,8 +27,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # develop 流水线会更新共享 test 环境，不能中途取消部署。
-  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+  # Never cancel develop or tag runs that can mutate a shared environment.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -155,6 +155,9 @@ jobs:
       - name: 环境凭据与生产工具回归
         run: make test-compose-isolation test-identity-tools test-production
 
+      - name: 云端编排与服务器工具回归
+        run: make -f Makefile -f scripts/cloud-tools.mk test-cloud
+
       - name: 网页CI门禁接线回归
         run: make test-web-ci
 
@@ -268,30 +271,46 @@ jobs:
   # ============================================================================
   deploy-test:
     name: 部署到测试环境
-    runs-on: [self-hosted, csp]
+    runs-on: [self-hosted, Linux, X64, csp-cloud]
     needs: quality-gate
-    if: github.ref == 'refs/heads/develop' && vars.SELF_HOSTED_RUNNER == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.CLOUD_RUNNER_READY == 'true'
+    timeout-minutes: 60
+    concurrency:
+      group: csp-cloud-deployment
+      cancel-in-progress: false
     environment:
       name: test
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: 部署并验证健康和运行提交（csp-test，端口段 2xxxx）
         env:
           GIT_COMMIT_BRANCH: develop
-        run: make deploy-test
+          CLOUD: '1'
+          CLOUD_STATE_DIR: ${{ vars.CLOUD_STATE_DIR }}
+          CLOUD_ENV_FILE: ${{ vars.TEST_CLOUD_ENV_FILE }}
+          CLOUD_TOKEN_ENV_FILE: ${{ vars.TEST_CLOUD_TOKEN_ENV_FILE }}
+          IDENTITY_KEY_DIRECTORY: ${{ vars.TEST_IDENTITY_KEY_DIRECTORY }}
+          IDENTITY_RECEIPT_KEY_DIRECTORY: ${{ vars.TEST_IDENTITY_RECEIPT_KEY_DIRECTORY }}
+        run: make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-test
 
   # ============================================================================
   # 部署到生产环境（需人工审批 —— REQ-P-015；可回滚 —— REQ-P-016）
   # ============================================================================
   deploy-prod:
     name: 部署到生产环境
-    runs-on: [self-hosted, csp]
+    runs-on: [self-hosted, Linux, X64, csp-cloud]
     needs: [quality-gate, publish-images]
-    if: startsWith(github.ref, 'refs/tags/v') && vars.SELF_HOSTED_RUNNER == 'true'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.CLOUD_RUNNER_READY == 'true'
+    timeout-minutes: 60
+    concurrency:
+      group: csp-cloud-deployment
+      cancel-in-progress: false
     environment:
       name: production          # ← 在 GitHub 仓库设置里为该环境配置 Required reviewers
-      url: http://localhost:38080
+      url: ${{ vars.PRODUCTION_WEB_URL }}
     permissions:
       contents: read
       actions: read
@@ -315,12 +334,16 @@ jobs:
           VERSION: ${{ github.ref_name }}
           RELEASE_RUN_ID: ${{ github.run_id }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLOUD: '1'
+          CLOUD_STATE_DIR: ${{ vars.CLOUD_STATE_DIR }}
+          CLOUD_ENV_FILE: ${{ vars.PROD_CLOUD_ENV_FILE }}
+          CLOUD_TOKEN_ENV_FILE: ${{ vars.PROD_CLOUD_TOKEN_ENV_FILE }}
           IDENTITY_KEY_DIRECTORY: ${{ vars.PROD_IDENTITY_KEY_DIRECTORY }}
           IDENTITY_RECEIPT_KEY_DIRECTORY: ${{ vars.PROD_IDENTITY_RECEIPT_KEY_DIRECTORY }}
-          COMPOSE_FILES: -f infra/compose/docker-compose.base.yml -f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.identity-key.yml -f infra/compose/docker-compose.identity-receipt-key.yml
+          COMPOSE_FILES: -f infra/compose/docker-compose.base.yml -f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.cloud.yml -f infra/compose/docker-compose.cloud-prod.yml -f infra/compose/docker-compose.identity-key.yml -f infra/compose/docker-compose.identity-receipt-key.yml
         run: |
-          make env-init
-          make deploy-prod APPROVED=yes
+          # The cloud wrapper retains make deploy-prod's trusted production.py gate.
+          make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-prod APPROVED=yes
 
       - name: 部署后验证（能说明当前运行的是哪个版本 —— REQ-P-015）
         run: make info ENV=prod

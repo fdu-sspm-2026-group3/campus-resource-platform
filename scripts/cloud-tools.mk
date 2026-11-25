@@ -1,0 +1,41 @@
+# Standalone until the integrating agent includes this file from Makefile.
+CLOUD_STATE_DIR ?= /var/lib/csp
+CLOUD_RUNNER_DIR ?= /opt/csp-runner
+export CLOUD CLOUD_STATE_DIR CLOUD_ENV_FILE CLOUD_TOKEN_ENV_FILE CLOUD_RUNNER_DIR
+export CLOUD_APT_SOURCE CLOUD_RUNNER_VERSION CLOUD_RUNNER_SHA256 CLOUD_RUNNER_TOKEN_FILE
+export CLOUD_RUNNER_NAME CLOUD_RUNNER_URL CLOUD_RUNNER_USER
+export IDENTITY_KEY_DIRECTORY IDENTITY_RECEIPT_KEY_DIRECTORY
+
+.PHONY: test-cloud test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow
+test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow test-cloud-production
+.PHONY: test-cloud-production
+test-cloud-production:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_production.py' -v
+test-cloud-compose:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_compose.py' -v
+test-cloud-bootstrap:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_bootstrap.py' -v
+test-cloud-runtime:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_runtime.py' -v
+test-cloud-workflow:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_workflow.py' -v
+
+.PHONY: cloud-bootstrap cloud-doctor cloud-deploy-test cloud-deploy-prod cloud-rollback
+cloud-bootstrap: ## Ubuntu22.04 amd64 安装签名 Docker 包及工具，不注册 runner
+	@bash scripts/cloud-bootstrap.sh
+cloud-doctor: ## 只读验证云主机、Docker、配置、秘密文件及可信来源
+	@$(PYTHON) -B scripts/cloud-runtime.py doctor "$(ENV)"
+cloud-deploy-test: ## 加锁构建与部署云test并检查运行提交
+	@$(PYTHON) -B scripts/cloud-runtime.py deploy test
+cloud-deploy-prod: ## 加锁复用人工审批与main标签digest生产门禁
+	@$(PYTHON) -B scripts/cloud-runtime.py deploy prod
+cloud-rollback: ## 加锁复用生产回滚门禁，保留数据库
+	@$(PYTHON) -B scripts/cloud-runtime.py rollback prod
+
+.PHONY: cloud-runner-download cloud-runner-register cloud-runner-service
+cloud-runner-download: ## 下载指定版本runner并核对独立SHA256
+	@$(PYTHON) -B scripts/cloud-runner.py download
+cloud-runner-register: ## 显式注册csp-cloud runner，令牌来自受限文件
+	@$(PYTHON) -B scripts/cloud-runner.py register
+cloud-runner-service: ## 显式安装启动runner systemd服务
+	@$(PYTHON) -B scripts/cloud-runner.py service

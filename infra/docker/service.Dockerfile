@@ -30,8 +30,8 @@ COPY services/m1-seat/pom.xml    services/m1-seat/
 COPY services/m2-room/pom.xml    services/m2-room/
 COPY services/m3-ticket/pom.xml  services/m3-ticket/
 
-# 预热依赖（失败不致命：可能只是某个模块尚无源码）
-RUN mvn -B -ntp -q dependency:go-offline -DskipTests || true
+# Dependency download failure is a build failure; never mask unavailable repositories.
+RUN mvn -B -ntp -q dependency:go-offline -DskipTests
 
 # 复制源码并整体打包（一次构建产出 6 个 jar）
 COPY services/ services/
@@ -52,7 +52,7 @@ ENV SERVICE_NAME=${SERVICE} \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl tzdata \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --shell /bin/bash csp
+ && useradd --uid 10001 --create-home --shell /bin/bash csp
 
 USER csp
 WORKDIR /app
