@@ -31,7 +31,12 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)/lib/common.s
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 1
 cd "${REPO_ROOT}" || exit 1
 
-ENV="${1:-dev}"
+ENV="${1:-${ENV:-dev}}"
+case "${ENV}" in
+  dev|test|prod) ;;
+  *) printf '不支持的契约验收环境：使用 dev/test/prod\n' >&2; exit 1 ;;
+esac
+CONTRACT_PYTHON="${CONTRACT_SCHEMA_PYTHON:-${PYTHON:-python3}}"
 PENDING_FILE="tests/e2e/smoke-pending.txt"
 GAP_DOC="docs/05-未完成项.md"
 
@@ -140,7 +145,7 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   fi
 
   port="${band}08${digit}"
-  base="http://localhost:${port}${prefix}"
+  origin="http://localhost:${port}"
 
   if [ ! -f "${contract}" ]; then
     warn "${svc}：契约文件不存在（${contract}）"
@@ -165,6 +170,13 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
     END { flush() }
   ' "${contract}" | sort -u)"
 
+  if ! ops="$(printf '%s\n' "${ops}" | "${CONTRACT_PYTHON}" -B scripts/contracts/smoke_targets.py \
+      --contract "${contract}" --env "${ENV}" --origin "${origin}" --fallback "${prefix}")"; then
+    fail "${svc}：无法按契约服务器解析当前环境地址"
+    failed=$((failed + 1))
+    continue
+  fi
+
   n_ops="$(printf '%s\n' "${ops}" | grep -c . || true)"
   total_ops=$((total_ops + n_ops))
 
@@ -184,11 +196,7 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
 
   while IFS= read -r op; do
     [ -z "${op}" ] && continue
-    method="${op%% *}"
-    rest="${op#* }"
-    path="${rest% *}"
-    decl404="${rest##* }"
-    url="${base}${path}"
+    read -r method path decl404 url <<< "${op}"
 
     # 只读接口直接 GET；写接口需要合法请求体，此处仅探测「路由是否存在」
     # （完整校验见 docs/10 的 I-01 块，需配合测试数据隔离方案，GAP-018）
