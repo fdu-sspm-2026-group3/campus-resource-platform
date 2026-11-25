@@ -282,12 +282,13 @@ test('req_d_005_server_revocation_or_missing_permission_is_never_shown_as_succes
   const form = await model()
   globalThis.fetch = async (path, options) => {
     calls.push({ path, ...options })
-    return response(403, { code: 'FORBIDDEN', message: 'Current permission denied', traceId: 'auth-trace' })
+    return response(403, { code: 'FORBIDDEN_MISSING_PERMISSION', message: 'Current permission denied',
+      traceId: 'b3f1c2a4-0000-4000-8000-000000000001', details: {} })
   }
   assert.equal(await form.submit(), null)
   assert.equal(form.note.value, '')
   assert.match(form.error.value, /权限/)
-  assert.match(form.error.value, /auth-trace/)
+  assert.match(form.error.value, /b3f1c2a4-0000-4000-8000-000000000001/)
   assert.equal(calls.length, 1)
 })
 
@@ -377,4 +378,19 @@ test('req_d_005_real_vue_legacy_save_is_blocked_after_current_permission_loss', 
     await form.props.onSubmit({ preventDefault() {} })
     assert.equal(calls.filter(call => call.method !== 'GET').length, 0)
   } finally { mounted.app.unmount() }
+})
+
+test('req_d_005_different_body_receipt_conflict_keeps_its_distinct_contract_error', async () => {
+  const form = await model()
+  globalThis.fetch = async (path, options) => {
+    calls.push({ path, ...options })
+    return response(409, { code: 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY',
+      message: '幂等键已用于不同请求', traceId: 'b3f1c2a4-0000-4000-8000-000000000002', details: {} })
+  }
+  assert.equal(await form.submit(), null)
+  assert.match(form.error.value, /幂等键已用于不同请求/)
+  assert.ok(!form.error.value.includes('该教室已有配置'))
+  assert.equal(form.note.value, '')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].method, 'POST')
 })
