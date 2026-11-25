@@ -28,7 +28,7 @@ class CloudCIOfflineTest(unittest.TestCase):
             "import json,os,sys\nfrom pathlib import Path\n"
             "Path(os.environ['CI_CAPTURE']).write_text(json.dumps({'args':sys.argv[1:],"
             "'env':{k:v for k,v in os.environ.items() if k in ('ENV','CLOUD','CLOUD_OFFLINE_TEST',"
-            "'CLOUD_OFFLINE_ENV_FILE','CLOUD_OFFLINE_CONTEXTS','CLOUD_KEY_PROBE_IMAGE')}}))\n")
+            "'CLOUD_OFFLINE_ENV_FILE','CLOUD_OFFLINE_CONTEXTS','CLOUD_KEY_PROBE_IMAGE','CLOUD_WATCH_DEPLOY_FILE')}}))\n")
         for args in (["init", "-b", "develop"], ["config", "user.name", "CI Fixture"],
                      ["config", "user.email", "ci@example.invalid"], ["add", "."],
                      ["-c", "commit.gpgsign=false", "commit", "-m", "fixture"]):
@@ -38,8 +38,10 @@ class CloudCIOfflineTest(unittest.TestCase):
         self.child = dict(os.environ, GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="push",
                           GITHUB_REF="refs/heads/develop", GITHUB_SHA=self.sha, CI_CAPTURE=str(self.capture),
                           CLOUD_OFFLINE_TEST="yes", CLOUD_OFFLINE_ENV_FILE="/stale/prod/env",
-                          CLOUD_OFFLINE_CONTEXTS='{"fake":"untrusted"}', CLOUD="0", ENV="dev")
-        for key in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "TEST_CLOUD_OFFLINE_ENABLED", "TEST_CLOUD_OFFLINE_ENV_FILE"):
+                          CLOUD_OFFLINE_CONTEXTS='{"fake":"untrusted"}', CLOUD="0", ENV="dev",
+                          CLOUD_WATCH_DEPLOY_FILE="/stale/prod/watch-deploy.json")
+        for key in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "TEST_CLOUD_OFFLINE_ENABLED", "TEST_CLOUD_OFFLINE_ENV_FILE",
+                    "TEST_CLOUD_WATCH_DEPLOY_FILE"):
             self.child.pop(key, None)
 
     def tearDown(self):
@@ -87,6 +89,20 @@ class CloudCIOfflineTest(unittest.TestCase):
         jobs = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
         production = json.dumps(jobs["deploy-prod"])
         self.assertNotIn("OFFLINE", production)
+
+    def test_req_p_014_test_watch_registration_is_explicit_and_stale_host_registration_is_removed(self):
+        result = self.invoke(TEST_CLOUD_WATCH_DEPLOY_FILE="/private/test/watch-deploy.json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("/private/test/watch-deploy.json",
+                         json.loads(self.capture.read_text())["env"]["CLOUD_WATCH_DEPLOY_FILE"])
+        self.capture.unlink()
+        self.assertEqual(0, self.invoke().returncode)
+        self.assertFalse(json.loads(self.capture.read_text())["env"].get("CLOUD_WATCH_DEPLOY_FILE"))
+        step = yaml.load((ROOT / "infra/ci/cloud-deploy-test-step.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual("${{ vars.TEST_CLOUD_WATCH_DEPLOY_FILE }}",
+                         step["env"]["TEST_CLOUD_WATCH_DEPLOY_FILE"])
+        jobs = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
+        self.assertNotIn("WATCH_DEPLOY", json.dumps(jobs["deploy-prod"]))
 
 
 if __name__ == "__main__":
