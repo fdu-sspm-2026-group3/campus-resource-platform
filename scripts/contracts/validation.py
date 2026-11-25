@@ -81,8 +81,12 @@ def valid_format(value, kind):
         if kind == "date":
             return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)) and date.fromisoformat(value).isoformat() == value
         if kind == "date-time":
-            return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})", value)) \
-                and datetime.fromisoformat(value.replace("Z", "+00:00")).tzinfo is not None
+            matched = re.fullmatch(
+                r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})", value)
+            # RFC3339 allows any positive fraction precision; Python 3.10 accepts only
+            # three or six digits. The fraction cannot affect calendar/offset validity.
+            return bool(matched) and datetime.fromisoformat(
+                matched[1] + ("+00:00" if matched[2] == "Z" else matched[2])).tzinfo is not None
         if kind == "uuid":
             return str(uuid.UUID(value)) == value.lower()
         if kind == "email":
