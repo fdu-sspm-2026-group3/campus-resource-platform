@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { resolve, dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { readFileSync } from 'node:fs'
 export const require = createRequire(resolve('web/package.json'))
 export const { createSSRApp, createRenderer, nextTick } = require('vue')
 export const { renderToString } = require('@vue/server-renderer')
@@ -8,8 +9,22 @@ export const { createServer } = await import(pathToFileURL(resolve(dirname(requi
 export const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
 export const profile = permissions => ({ id: 2, username: 'fixture', displayName: '测试用户',
   departmentId: null, roles: ['SYSTEM_ADMIN'], permissions })
-export function mount(Page) {
-  const element = type => ({ type, children: [], props: {}, text: '', parent: null })
+export function mount(Page, filename) {
+  const savedDocument = globalThis.Document, savedShadow = globalThis.ShadowRoot
+  globalThis.Document ??= class Document {}
+  globalThis.ShadowRoot ??= class ShadowRoot {}
+  const { parse, compileScript, compileTemplate } = require('@vue/compiler-sfc')
+  const { descriptor } = parse(readFileSync(filename, 'utf8'))
+  const script = compileScript(descriptor, { id: filename })
+  const compiled = compileTemplate({ source: descriptor.template.content, id: filename, filename,
+    compilerOptions: { bindingMetadata: script.bindings } })
+  if (compiled.errors.length) throw new Error(String(compiled.errors))
+  const code = compiled.code.replace(/import \{([^}]+)\} from "vue"/g, (_, names) =>
+    `const {${names.replaceAll(' as ', ': ')}} = Vue`).replace('export function render', 'function render')
+  Page.render = new Function('Vue', code + '\nreturn render')(require('vue'))
+  const element = type => ({ type, children: [], props: {}, text: '', parent: null, value: '',
+    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {},
+    getRootNode: () => ({ activeElement: null }), tagName: type.toUpperCase() })
   const renderer = createRenderer({
     createElement: element, createText: text => ({ ...element('#text'), text }),
     createComment: text => ({ ...element('#comment'), text }),
@@ -26,8 +41,11 @@ export function mount(Page) {
     nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1],
   })
   const root = element('root'), app = renderer.createApp(Page)
+  app.provide(Symbol.for('v-scx'), { modules: new Set() })
   app.mount(root)
   const nodes = node => [node, ...node.children.flatMap(nodes)]
+  const unmount = app.unmount.bind(app)
+  app.unmount = () => { unmount(); globalThis.Document = savedDocument; globalThis.ShadowRoot = savedShadow }
   return { app, find: (type, text) => nodes(root).find(node => node.type === type && (!text || node.text.includes(text))),
     all: type => nodes(root).filter(node => node.type === type), root }
 }

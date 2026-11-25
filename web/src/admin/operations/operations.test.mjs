@@ -20,7 +20,7 @@ test('req_m1_011_actual_vue_form_submits_contract_dates_and_preserves_null_rates
   const Page = (await server.ssrLoadModule('/src/admin/operations/Statistics.vue')).default
   const requests = []
   globalThis.fetch = async path => { requests.push(path); return json(report) }
-  const view = mount(Page)
+  const view = mount(Page, 'web/src/admin/operations/Statistics.vue')
   try {
     const inputs = view.all('input')
     for (const [index, value] of ['2026-11-25', '2026-11-26', '7'].entries()) inputs[index].props['onUpdate:modelValue'](value)
