@@ -74,6 +74,9 @@ if args[0]=='ps': print('\\n'.join(x['Id'] for x in items))
 elif args[0]=='inspect': print(json.dumps(items))
 elif args[:2]==['image','inspect']: print(json.dumps([{'Id':args[2],'Architecture':'amd64','Os':'linux'}]))
 elif args[:2]==['network','inspect']: print(json.dumps([{'Name':'csp-test_csp','Driver':'bridge','Labels':{'com.docker.compose.project':'csp-test'}}]))
+elif args[0]=='exec':
+    item=next(x for x in items if x['Id']==args[1]); values=dict(x.split('=',1) for x in item['Config']['Env'])
+    print(json.dumps({'service':item['Config']['Labels']['com.docker.compose.service'],'git':{'commit':{'id':values['GIT_COMMIT_ID']}},'build':{'version':'fixture'}}))
 elif args[0]=='compose':
     model=json.loads(Path(args[args.index('-f')+1]).read_text())
     Path(os.environ['DOCKER_MODEL']).write_text(json.dumps(model))
