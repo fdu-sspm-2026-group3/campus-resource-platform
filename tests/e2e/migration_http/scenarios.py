@@ -128,8 +128,9 @@ def service_scenario(pg, rt, service, baseline, candidate, manifests, directory,
 
 
 def run(args):
-    output = Path(args.output).expanduser().absolute()
-    if output.exists() or ROOT == output or ROOT in output.parents or output.is_symlink():
+    requested = Path(args.output).expanduser().absolute()
+    output = requested.resolve()
+    if requested.is_symlink() or output.exists() or ROOT == output or ROOT in output.parents:
         raise ValueError("Evidence must be a new directory outside the repository")
     output.mkdir(mode=0o700, parents=True)
     os.chmod(output, 0o700)
