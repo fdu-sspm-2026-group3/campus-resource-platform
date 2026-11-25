@@ -51,7 +51,7 @@ public class CurrentSpacePermission extends OncePerRequestFilter {
             for (int attempt = 0; attempt < 3; attempt++) {
                 try {
                     result = http.postForObject(endpoint, new HttpEntity<>(Map.of("subjectId", actor,
-                            "permission", "SPACE_MANAGE"), headers), JsonNode.class); break;
+                            "permission", "SPACE_ADMIN"), headers), JsonNode.class); break;
                 } catch (RestClientResponseException e) {
                     if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403) {
                         ApiError.write(json, request, response, e.getStatusCode().value(),
@@ -63,7 +63,7 @@ public class CurrentSpacePermission extends OncePerRequestFilter {
             }
             if (result == null || !result.path("allowed").isBoolean()) throw new RestClientException("Invalid authorization");
             if (!result.path("allowed").booleanValue()) {
-                ApiError.write(json, request, response, 403, "FORBIDDEN_MISSING_PERMISSION", "当前缺少 SPACE_MANAGE 权限");
+                ApiError.write(json, request, response, 403, "FORBIDDEN_MISSING_PERMISSION", "当前缺少 SPACE_ADMIN 权限");
                 return;
             }
         } catch (RestClientException e) {

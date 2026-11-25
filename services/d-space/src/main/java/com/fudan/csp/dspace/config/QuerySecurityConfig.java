@@ -69,7 +69,7 @@ public class QuerySecurityConfig {
                 .authorizeHttpRequests(a -> a.requestMatchers("/actuator/health/**", "/actuator/info",
                         "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/d/space/v1/**", "/api/d/space/v2/**").authenticated()
-                        .requestMatchers("/api/d/space/v1/**", "/api/d/space/v2/**").hasAuthority("SPACE_MANAGE").anyRequest().denyAll())
+                        .requestMatchers("/api/d/space/v1/**", "/api/d/space/v2/**").hasAuthority("SPACE_ADMIN").anyRequest().denyAll())
                 .oauth2ResourceServer(o -> o.jwt(j -> j.decoder(decoder).jwtAuthenticationConverter(authentication))
                         .authenticationEntryPoint((r, s, e) -> ApiError.write(json, r, s, 401,
                                 "UNAUTHENTICATED", "未登录或身份认证失败")))
