@@ -35,6 +35,7 @@ def main(arguments=None):
                          "plan": plan_times(dt.datetime.now(CAMPUS), settings.get("timeFrom")),
                          "phase": "prepare", "configs": {}, "operations": {}, "evidence": {}}
             if args[0] == "plan":
+                write_json(state_file, state)
                 print(json.dumps({"status": "PLANNED", **state["plan"]}))
                 return 0
             save = lambda: write_json(state_file, state)
