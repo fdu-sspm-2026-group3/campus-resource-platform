@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount } from 'vue'
 import { useRoomBooking } from './model'
-import { campusTime, pending, statusLabel, syncLabels } from './types'
+import { campusTime, PAGE_SIZE, pending, statusLabel, syncLabels } from './types'
 import Detail from './Detail.vue'
 import './booking.css'
 const model = useRoomBooking()
@@ -50,7 +50,7 @@ function changeFilter() { page.value = 1; void model.load() }
           <button v-if="pending(booking) && canSubmit" class="csp-btn" :disabled="busy" @click="model.cancel(booking)">撤销申请</button></div>
       </li></ul>
       <div class="m2-actions"><button class="csp-btn" :disabled="loading || page === 1" @click="changePage(-1)">上一页</button>
-        <span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="csp-btn" :disabled="loading || page * 20 >= total" @click="changePage(1)">下一页</button></div>
+        <span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="csp-btn" :disabled="loading || page * PAGE_SIZE >= total" @click="changePage(1)">下一页</button></div>
     </section>
     <Detail v-if="detail" :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
   </section>

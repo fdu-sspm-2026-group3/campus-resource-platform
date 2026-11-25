@@ -2,7 +2,7 @@ import { computed, reactive, ref } from 'vue'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { createIntent } from '@/admin/identity/intent'
-import { describe, pending, root, type Booking, type BookingPage, type TimelineRecord } from './types'
+import { describe, PAGE_SIZE, pending, root, type Booking, type BookingPage, type TimelineRecord } from './types'
 
 export function useRoomBooking() {
   const form = reactive({ roomId: 0, date: '', fromHour: '09', toHour: '10', purpose: '', expectedAttendees: 1, contactPhone: '' })
@@ -21,7 +21,7 @@ export function useRoomBooking() {
     if (!id) return
     loading.value = true; error.value = ''
     try {
-      const query = new URLSearchParams({ applicantId: String(id), page: String(page.value), pageSize: '20' })
+      const query = new URLSearchParams({ applicantId: String(id), page: String(page.value), pageSize: String(PAGE_SIZE) })
       if (filter.value) query.set('status', filter.value)
       const result = await http.get<BookingPage>(root + '/room-bookings?' + query)
       if (!current(id) || version !== listVersion) return

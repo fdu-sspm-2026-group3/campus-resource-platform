@@ -23,6 +23,7 @@ export interface SyncPending {
   details: { bookingId: number; status: string; syncStatus: 'PENDING' }
 }
 export const root = '/api/m2/v1'
+export const PAGE_SIZE = 20
 export const pending = (booking: Booking) => booking.status.startsWith('PENDING_L')
 export function statusLabel(status: string): string {
   if (status.startsWith('PENDING_L')) return `待第 ${status.slice(9)} 级审批`
