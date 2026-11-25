@@ -105,7 +105,7 @@ public class M3OutboxRepository {
                 OutboxAction.valueOf(rs.getString("action")),
                 rs.getInt("attempts"),
                 rs.getObject("recipient_id", Long.class),
-                rs.getString("payload"), rs.getString("idempotency_key"));
+                rs.getString("payload"), rs.getString("idempotency_key"), rs.getInt("retry_base"));
         List<OutboxRow> rows = named.query(
                 "UPDATE m3_outbox SET next_retry_at = :claimedUntil, attempts = attempts"
                         + (id == null ? " + 1," : ",")
@@ -117,8 +117,11 @@ public class M3OutboxRepository {
                         + " AND (o.action <> 'RELEASE_ROOM' OR NOT EXISTS"
                         + " (SELECT 1 FROM m3_outbox b WHERE b.ticket_id = o.ticket_id"
                         + " AND b.action = 'BLOCK_ROOM' AND b.status <> 'SENT'))"
+                        + " AND (o.action <> 'BLOCK_ROOM' OR NOT EXISTS"
+                        + " (SELECT 1 FROM m3_outbox r WHERE r.ticket_id=o.ticket_id"
+                        + " AND r.action='RELEASE_ROOM' AND r.status='SENT'))"
                         + " ORDER BY o.next_retry_at, o.id LIMIT :limit FOR UPDATE OF o SKIP LOCKED)"
-                        + " RETURNING id, ticket_id, action, attempts, recipient_id, payload, idempotency_key",
+                        + " RETURNING id, ticket_id, action, attempts, recipient_id, payload, idempotency_key, retry_base",
                 new MapSqlParameterSource("now", at(now))
                         .addValue("claimedUntil", at(now.plus(CLAIM_WINDOW)))
                         .addValue("id", id)
@@ -262,7 +265,8 @@ public class M3OutboxRepository {
      * @param payloadJson 通知模板变量或 M1 写回参数快照；历史写回记录可为空
      */
     public record OutboxRow(long id, long ticketId, OutboxAction action, int attempts,
-            Long recipientId, String payloadJson, String idempotencyKey) {
+            Long recipientId, String payloadJson, String idempotencyKey, int retryBase) {
+        public int retryAttempts() { return attempts - retryBase; }
     }
 
     /** 待补偿列表的一行（含工单编号，便于人工直接定位）。 */

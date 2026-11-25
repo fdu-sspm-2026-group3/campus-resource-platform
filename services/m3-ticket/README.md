@@ -14,6 +14,30 @@
 
 上报 / 派单 / 流转 / 评价
 
+### 收尾管理能力（V8）
+
+`GET /repairers`、`PUT /repairers/{userId}` 维护维修人的类别/roomId覆盖，
+管理操作需当前 `TICKET_MANAGE`。真实主体 ID 来自身份管理，启用与候选推荐通过
+HTTP authorizeSubject 核对当前 `TICKET_REPAIR`；失败拒绝保存/推荐，不凭角色放行。
+`GET /tickets/{id}/candidates` 提供交集推荐，`POST /tickets/{id}:auto-dispatch`
+仅在明确请求且唯一候选时派单，空集合/歧义409。原人工派单兼容。
+
+每次实际业务写入同事务入集中审计待发，后台以 m3-ticket 服务身份上报；
+`M3_IDENTITY_SERVICE_TOKEN` 需当前 `IDENTITY_AUTHORIZE_ANY` 和 `AUDIT_SUBMIT`，
+地址沿用 `D_IDENTITY_BASE_URL`。缺配置/依赖拒绝时保持待发，业务正常保存；
+集中审计202表示可靠接收，不表示查询已可见。仅保留主体引用、状态/评分等
+必要变更，原eventId/requestId固定，不外发完整描述、说明、联系方式或图片。
+
+`POST /outbox/{id}:retry` 和 `POST /audit-outbox/{id}:retry` 需当前管理权限、
+5–500字原因和幂等键，只恢复原DEAD记录。修复服务身份/依赖后在管理页填原因，
+后台重放原payload/key；确认下架及恢复顺序后再核查工单。缺原快照的历史记录
+不能通过此接口重建请求；已确认RELEASE后拒绝BLOCK恢复。管理回执/原因/审计同事务，
+预算重置但认领代数不回退。`GET /audit-outbox` 展示待发集中审计。
+
+管理页已接原 `/admin/ticket`，覆盖维护、明确候选和DEAD处置使用现有会话。
+新Vue行为suite位于 `web/src/admin/ticket/closeout.test.mjs`，主代理需接入Make/CI；
+本轮使用仓库外Make操作层验证，未修改共享入口或Compose。
+
 2026-11-25 集成候选已实现 12 个契约操作。JWT 本地验签后使用原令牌在线查询
 TICKET_REPORT/READ/DISPATCH/REPAIR/MANAGE，读操作仍按工单关系裁剪，身份依赖
 故障返回 503，不放行写入。Compose 须注入 D_IDENTITY_BASE_URL。

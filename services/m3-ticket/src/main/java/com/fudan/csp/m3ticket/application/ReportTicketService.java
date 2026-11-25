@@ -30,11 +30,13 @@ public class ReportTicketService {
     private final TicketRepository repository;
     private final RequestFingerprint fingerprints;
     private final Clock clock;
+    private final TicketAuditService audit;
 
-    public ReportTicketService(TicketRepository repository, RequestFingerprint fingerprints, Clock clock) {
+    public ReportTicketService(TicketRepository repository, RequestFingerprint fingerprints, Clock clock, TicketAuditService audit) {
         this.repository = repository;
         this.fingerprints = fingerprints;
         this.clock = clock;
+        this.audit = audit;
     }
 
     @Transactional
@@ -61,6 +63,7 @@ public class ReportTicketService {
 
         long ticketId = insertedId.get();
         repository.insertReportTransition(ticketId, command.reporterId(), now);
+        audit.transition(ticketId, "REPORT", now);
         return new ReportedTicket(ticketId, ticketNo, TicketStatus.REPORTED, command.roomId(),
                 command.seatId(), command.category(), now, false);
     }

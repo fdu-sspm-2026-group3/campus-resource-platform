@@ -21,6 +21,8 @@ import { ApiError } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { authToken } from '@/shared/auth/token'
 import TicketDetailPanel from './TicketDetailPanel.vue'
+import TicketCloseoutPanel from './TicketCloseoutPanel.vue'
+import DeadRecoveryButton from './DeadRecoveryButton.vue'
 import {
   categoryLabels,
   describe,
@@ -299,7 +301,7 @@ onMounted(() => {
         <p class="ta__hint">
           <code>PENDING</code> 会由后台按 5s→15s→45s→5min→15min→1h 自动重试；
           <code>DEAD</code> 表示已放弃，需要人工判断根因（服务身份未配置？下游真的挂了？）。
-          本页只读，不提供重试按钮。
+          修复根因后填写处置原因，恢复原请求等待后台同步。
         </p>
         <p v-if="outboxError" class="ta__error">{{ outboxError }}</p>
         <table v-else-if="outboxLoaded && outbox.length" class="ta__table">
@@ -311,6 +313,7 @@ onMounted(() => {
               <th>尝试</th>
               <th>下次重试</th>
               <th>最后错误</th>
+              <th>人工处置</th>
             </tr>
           </thead>
           <tbody>
@@ -323,11 +326,13 @@ onMounted(() => {
               <td>{{ row.attempts }}</td>
               <td class="ta__mono">{{ formatTime(row.nextRetryAt) }}</td>
               <td class="ta__ellipsis" :title="row.lastError ?? ''">{{ row.lastError ?? '—' }}</td>
+              <td><DeadRecoveryButton :row="row" /></td>
             </tr>
           </tbody>
         </table>
         <p v-else-if="outboxLoaded" class="ta__hint">没有待补偿记录。</p>
       </section>
+      <TicketCloseoutPanel v-if="canManage" />
     </template>
   </section>
 </template>

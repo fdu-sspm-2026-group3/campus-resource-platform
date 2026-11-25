@@ -91,6 +91,7 @@ logging:
 m3:
   identity:
     base-url: ${D_IDENTITY_BASE_URL:}
+    service-token: ${M3_IDENTITY_SERVICE_TOKEN:}
   downstream:
     m1:
       base-url: ${M1_BASE_URL:http://m1-seat:8080/api/m1/v1}

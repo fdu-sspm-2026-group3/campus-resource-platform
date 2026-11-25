@@ -38,16 +38,18 @@ public class RateTicketService {
     private final TicketNotificationService notifications;
     private final RequestFingerprint fingerprints;
     private final Clock clock;
+    private final TicketAuditService audit;
 
     public RateTicketService(TicketWorkflowRepository tickets, TicketRatingRepository ratings,
             TicketQueryRepository queries, TicketNotificationService notifications,
-            RequestFingerprint fingerprints, Clock clock) {
+            RequestFingerprint fingerprints, Clock clock, TicketAuditService audit) {
         this.tickets = tickets;
         this.ratings = ratings;
         this.queries = queries;
         this.notifications = notifications;
         this.fingerprints = fingerprints;
         this.clock = clock;
+        this.audit = audit;
     }
 
     /** @return 评价结果；{@code alreadyProcessed=true} 表示同键重放 */
@@ -85,6 +87,7 @@ public class RateTicketService {
             throw new TicketAlreadyRatedException(ticketId);
         }
         notifications.rated(ticketId, ticket.ticketNo(), score, operatorId);
+        audit.rating(inserted.orElseThrow(), ticketId, operatorId, score, now);
         return new RatingOutcome(ticketId, score, comment, now, false);
     }
 
