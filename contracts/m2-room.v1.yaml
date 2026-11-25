@@ -107,6 +107,85 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /approval-rules:
+    get:
+      operationId: listApprovalRules
+      summary: "当前 IDENTITY_MANAGE 查询有效规则版本"
+      x-requirements: ["REQ-M2-003"]
+      responses:
+        "200": { description: "规则版本", content: { application/json: { schema: { type: object } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      operationId: replaceApprovalRules
+      summary: "当前 IDENTITY_MANAGE 原子替换多级规则"
+      x-requirements: ["REQ-M2-003"]
+      description: |
+        每个 approverId 经受控服务真实 subject ROOM_BOOKING_APPROVE 授权。
+        priority 越大越优先；roomType/purpose 为 ANY 或精确字符串，时长闭区间。
+        最高 priority 多条匹配拒绝 APPROVAL_RULE_AMBIGUOUS。1–8级冻结节点及timeout。
+        空 rules 停用规则模式，兼容 legacy PUT approverId 按教室配置。
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RuleSet" } } } }
+      responses:
+        "200": { description: "不可变规则版本", content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:transfer:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: transferRoomApproval
+      summary: "当前指定审批人转交当前节点"
+      x-requirements: ["REQ-M2-008"]
+      description: "当前 ROOM_BOOKING_APPROVE；目标真实subject授权。保留原快照与期限，记录双方ID。"
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Transfer" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/BookingResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /room-bookings/{id}:takeover:
+    parameters: [{ $ref: "#/components/parameters/BookingId" }]
+    post:
+      operationId: takeoverRoomApproval
+      summary: "当前 IDENTITY_MANAGE 接管指派当前节点"
+      x-requirements: ["REQ-M2-008"]
+      description: "目标真实subject ROOM_BOOKING_APPROVE授权；保留期限、原始快照与转交留痕。"
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Transfer" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/BookingResult" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /compensations:
+    get:
+      operationId: listRoomCompensations
+      summary: "当前 IDENTITY_MANAGE 查询资源及事件补偿"
+      x-requirements: ["REQ-X-007"]
+      responses:
+        "200": { description: "持久队列", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object } } } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /compensations/{id}:retry:
+    parameters: [{ name: id, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }]
+    post:
+      operationId: retryRoomCompensation
+      summary: "当前 IDENTITY_MANAGE 重校验因果后重试 DEAD"
+      x-requirements: ["REQ-X-007"]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [kind], additionalProperties: false, properties: { kind: { type: string, enum: [RESOURCE, EVENT] } } } } }
+      responses:
+        "200": { description: "重新入队", content: { application/json: { schema: { type: object } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /approval-flows/{roomId}:
     parameters:
       - { $ref: "#/components/parameters/RequestId" }
@@ -242,12 +321,16 @@ paths:
         均保持申请、节点及时间线不变，不创建操作回执或阻断待发记录。
         HTTP 预校验在本地事务外执行，提交事务持锁后再次检查资格、状态和幂等回执。
         既有成功或已受理的同键回放仍检查当前权限与归属，返回首次结果，不重新查询 M1。
-        只处理 PENDING_Ln；有下一节点时进入 PENDING_L(n+1)，最后节点通过才进入 APPROVED。
+        处理 PENDING_Ln 或 CANCEL_PENDING_Ln；串行激活下一节点，now>=deadlineAt即超时。
+        激活期限为Clock.now+timeoutMinutes快照。撤销超时/拒绝回APPROVED保留占用。
+        终审节点通过先进入 APPROVAL_PENDING_SYNC，currentLevel null，成功确认才APPROVED。
         申请状态、节点及业务审批记录原子更新，并发竞争只能一个结果成功，其余返回 409。
         终审的原始 M1 写回请求与审批状态、业务记录及操作回执必须同事务保存。
         首次 HTTP 在事务外执行；进程在提交后中断，后台仍可恢复同一幂等请求。
         回放返回首次业务响应和 HTTP 状态；详情的 syncStatus 展示当前同步进展。
-        终审后调用 M1 room-blocks:block，仅占用申请时段，幂等键 M2_APPROVAL:{id}:block。
+        终审后持久CLAIM_ROOM调用M1 room-blocks:claim，原body与M2_APPROVAL:{id}:block。
+        durable409 ROOM_TIME_CONFLICT收敛REJECTED并SYSTEM SYNC_FAILED，初次确知返回409。
+        未知响应202永久保存原回执，后台收敛仅反映详情。撤销末级通过才RELEASE_ROOM。
         先提交本地状态，再调用外部服务；M1 超时/5xx 等失败返回 202，待补偿可见，不能宣称已同步。
         终态再次操作返回 BOOKING_ALREADY_FINALIZED；同键重试返回首次结果，不重复审批。
       parameters:
@@ -438,7 +521,43 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
     Id: { type: "integer", format: "int64", minimum: 1 }
-    BookingStatus: { type: "string", pattern: "^(PENDING_L[1-9][0-9]*|APPROVED|REJECTED|EXPIRED|CANCELLED)$", description: "PENDING_Ln 表示当前待审批级别，级数来自配置，不固定为两级。", examples: ["PENDING_L1", "PENDING_L2", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED"] }
+    BookingStatus: { type: "string", pattern: "^(PENDING_L[1-9][0-9]*|CANCEL_PENDING_L[1-8]|APPROVAL_PENDING_SYNC|APPROVED|REJECTED|EXPIRED|CANCELLED)$", description: "APPROVAL_PENDING_SYNC尚未确认占用。" }
+    RuleSet:
+      type: object
+      required: [rules]
+      additionalProperties: false
+      properties:
+        rules:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [roomType, purpose, minMinutes, maxMinutes, priority, nodes]
+            additionalProperties: false
+            properties:
+              roomType: { type: string, minLength: 1 }
+              purpose: { type: string, minLength: 1 }
+              minMinutes: { type: integer, minimum: 1 }
+              maxMinutes: { type: integer, minimum: 1 }
+              priority: { type: integer }
+              nodes:
+                type: array
+                minItems: 1
+                maxItems: 8
+                items:
+                  type: object
+                  required: [approverId, timeoutMinutes]
+                  additionalProperties: false
+                  properties:
+                    approverId: { $ref: "#/components/schemas/Id" }
+                    timeoutMinutes: { type: integer, minimum: 1, maximum: 525600 }
+    Transfer:
+      type: object
+      required: [approverId, reason]
+      additionalProperties: false
+      properties:
+        approverId: { $ref: "#/components/schemas/Id" }
+        reason: { type: string, minLength: 5 }
     CreateBooking:
       type: "object"
       required: ["roomId", "date", "timeFrom", "timeTo", "purpose", "expectedAttendees", "contactPhone"]
@@ -467,6 +586,8 @@ components:
         level: { type: "integer", minimum: 1 }
         approverId: { type: "integer", format: "int64", minimum: 1, readOnly: true, description: "指定审批人的 D-identity 用户 ID 快照；单级指定用户方案返回此字段，示例 2048 为虚构值，不是 demo.admin 固定 ID" }
         approverRole: { type: "string", description: "配置中的角色标识，仅用于展示/解析，不可代替权限判断或硬编码比较" }
+        assignedApproverId: { $ref: "#/components/schemas/Id" }
+        timeoutMinutes: { type: integer, minimum: 1 }
         status: { type: "string", enum: ["NOT_STARTED", "PENDING", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED"] }
         deadlineAt: { type: ["string", "null"], format: "date-time", description: "节点激活后的期限，具体配置和边界待确认" }
     Booking:
@@ -485,6 +606,8 @@ components:
         status: { $ref: "#/components/schemas/BookingStatus" }
         currentLevel: { type: ["integer", "null"], minimum: 1, description: "待审批时返回当前级别，终态可为 null 或省略" }
         approvalChain: { type: "array", items: { $ref: "#/components/schemas/ApprovalNode" }, minItems: 1 }
+        cancellationChain: { type: array, items: { $ref: "#/components/schemas/ApprovalNode" } }
+        ruleVersion: { type: integer, minimum: 1 }
         conflictCheck:
           type: "object"
           required: ["bookable", "warnings"]
@@ -507,7 +630,7 @@ components:
       required: ["id", "action", "actorType", "actorId", "fromStatus", "toStatus", "occurredAt"]
       properties:
         id: { $ref: "#/components/schemas/Id" }
-        action: { type: "string", enum: ["SUBMITTED", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED"] }
+        action: { type: "string", enum: ["SUBMITTED", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED", "TRANSFERRED", "TAKEN_OVER", "CANCEL_REQUESTED", "CANCEL_APPROVED", "CANCEL_REJECTED", "CANCEL_EXPIRED", "SYNC_FAILED", "SYNC_CONFIRMED", "COMPENSATION_RETRIED"] }
         actorType: { type: "string", enum: ["USER", "SYSTEM"] }
         actorId: { type: ["integer", "null"], format: "int64", minimum: 1, description: "用户操作填主体标识，系统超时等动作填 null" }
         level: { type: ["integer", "null"], minimum: 1 }
@@ -528,6 +651,8 @@ components:
         - "UPSTREAM_UNAVAILABLE"
         - "INTERNAL_ERROR"
         - "APPROVAL_CHAIN_NOT_CONFIGURED"
+        - "APPROVAL_RULE_AMBIGUOUS"
+        - "COMPENSATION_CAUSALITY_CONFLICT"
         - "ILLEGAL_STATE_TRANSITION"
         - "NOT_CURRENT_APPROVER"
         - "REJECT_REASON_REQUIRED"
