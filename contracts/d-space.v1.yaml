@@ -99,8 +99,8 @@ paths:
         '200':
           description: 有效教室列表，包括新校级教室
           content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ConsumerRoom'}}}}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
   /v2/consumer/rooms/{roomId}:
     servers: [{url: '/api/d/space'}]
     get:
@@ -111,9 +111,9 @@ paths:
         '200':
           description: 教室详情；type 总是返回持久化类型，供 M2 审批规则匹配
           content: {application/json: {schema: {$ref: '#/components/schemas/ConsumerRoom'}}}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
   /v2/consumer/rooms/{roomId}/seats:
     servers: [{url: '/api/d/space'}]
     get:
@@ -128,9 +128,9 @@ paths:
         '200':
           description: 座位列表；globalNumberRegistered=false 不能视为全局唯一
           content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ConsumerSeat'}}}}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
   /v2/consumer/seats/{seatId}:
     servers: [{url: '/api/d/space'}]
     get:
@@ -142,9 +142,9 @@ paths:
         '200':
           description: 座位及编号登记状态
           content: {application/json: {schema: {$ref: '#/components/schemas/ConsumerSeat'}}}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
   /v2/consumer/seats:
     servers: [{url: '/api/d/space'}]
     get:
@@ -162,9 +162,9 @@ paths:
         '200':
           description: 一致数据库快照中的完整结果
           content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ConsumerSeat'}}}}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
   /v2/consumer/rooms/{roomId}/open-windows:
     servers: [{url: '/api/d/space'}]
     get:
@@ -178,9 +178,9 @@ paths:
         '200':
           description: 单日开放窗口
           content: {application/json: {schema: {$ref: '#/components/schemas/RoomOpenWindows'}}}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
   /v2/rooms:
     servers: [{url: '/api/d/space'}]
     get:
@@ -190,7 +190,7 @@ paths:
         '200':
           description: 有效教室列表
           content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ManagedRoom'}}}}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
     post:
       operationId: createManagedRoomV2
       summary: 登记教室
@@ -201,8 +201,8 @@ paths:
         content: {application/json: {schema: {$ref: '#/components/schemas/ManagedRoomInput'}}}
       responses:
         '201': {$ref: '#/components/responses/ManagedRoomSaved'}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
         '403': {$ref: '#/components/responses/ManageForbidden'}
         '409': {$ref: '#/components/responses/WriteConflict'}
         '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
@@ -214,8 +214,8 @@ paths:
       summary: 管理教室详情
       responses:
         '200': {$ref: '#/components/responses/ManagedRoomSaved'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
     put:
       operationId: updateManagedRoomV2
       summary: 修改教室和开放规则
@@ -228,10 +228,10 @@ paths:
         content: {application/json: {schema: {$ref: '#/components/schemas/ManagedRoomInput'}}}
       responses:
         '200': {$ref: '#/components/responses/ManagedRoomSaved'}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
         '403': {$ref: '#/components/responses/ManageForbidden'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
         '409': {$ref: '#/components/responses/WriteConflict'}
         '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
     delete:
@@ -241,10 +241,10 @@ paths:
       parameters: [{$ref: '#/components/parameters/WriteKey'}]
       responses:
         '204': {description: 已注销，无响应体}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
         '403': {$ref: '#/components/responses/ManageForbidden'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
         '409': {$ref: '#/components/responses/WriteConflict'}
         '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
   /v2/rooms/{roomId}/seats:
@@ -257,8 +257,8 @@ paths:
         '200':
           description: seatNo=null 表示 v1 座位尚未登记全局号
           content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ManagedSeat'}}}}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
   /v2/rooms/{roomId}/seats:batch:
     servers: [{url: '/api/d/space'}]
     post:
@@ -282,10 +282,10 @@ paths:
         '201':
           description: 整批已登记；同键重放返回首次结果
           content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ManagedSeat'}}}}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
         '403': {$ref: '#/components/responses/ManageForbidden'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
         '409': {$ref: '#/components/responses/WriteConflict'}
         '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
   /v2/seats/{seatId}:
@@ -304,10 +304,10 @@ paths:
         '200':
           description: 已保存
           content: {application/json: {schema: {$ref: '#/components/schemas/ManagedSeat'}}}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
         '403': {$ref: '#/components/responses/ManageForbidden'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
         '409': {$ref: '#/components/responses/WriteConflict'}
         '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
   /rooms/{roomId}/opening-rules:
@@ -327,8 +327,8 @@ paths:
       parameters: [{$ref: '#/components/parameters/RoomId'}]
       responses:
         '200': {$ref: '#/components/responses/OpeningRules'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
   /v2/rooms/{roomId}/availability:
     servers: [{url: '/api/d/space'}]
     put:
@@ -341,10 +341,10 @@ paths:
         content: {application/json: {schema: {$ref: '#/components/schemas/UpdateRoomAvailabilityRequest'}}}
       responses:
         '200': {$ref: '#/components/responses/ManagedRoomSaved'}
-        '400': {$ref: '#/components/responses/InvalidArgument'}
-        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '400': {$ref: '#/components/responses/CurrentInvalidArgument'}
+        '401': {$ref: '#/components/responses/CurrentUnauthenticated'}
         '403': {$ref: '#/components/responses/ManageForbidden'}
-        '404': {$ref: '#/components/responses/RoomNotFound'}
+        '404': {$ref: '#/components/responses/CurrentRoomNotFound'}
         '409': {$ref: '#/components/responses/WriteConflict'}
         '503': {$ref: '#/components/responses/AuthorizationUnavailable'}
   /rooms:
@@ -1158,13 +1158,22 @@ components:
       content: {application/json: {schema: {$ref: '#/components/schemas/OpeningRules'}}}
     ManageForbidden:
       description: 当前缺少 SPACE_ADMIN，FORBIDDEN_MISSING_PERMISSION
-      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
     WriteConflict:
       description: SEAT_NO_DUPLICATED、ROOM_HAS_ACTIVE_SEATS、CONFLICT 或 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
-      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
     AuthorizationUnavailable:
       description: UPSTREAM_UNAVAILABLE；未确认权限，不落库
-      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
+    CurrentInvalidArgument:
+      description: 请求参数错误，INVALID_ARGUMENT
+      content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
+    CurrentUnauthenticated:
+      description: 未登录或 JWT 无效，UNAUTHENTICATED
+      content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
+    CurrentRoomNotFound:
+      description: 资源不存在，RESOURCE_NOT_FOUND
+      content: {application/json: {schema: {$ref: '#/components/schemas/CurrentError'}}}
     InvalidArgument:
       headers:
         X-Request-Id: {$ref: '#/components/headers/RequestId'}
@@ -1590,6 +1599,28 @@ components:
     ErrorCode:
       type: string
       description: 本服务的错误码枚举
+      enum:
+        - INVALID_ARGUMENT
+        - UNAUTHENTICATED
+        - FORBIDDEN_MISSING_PERMISSION
+        - RESOURCE_NOT_FOUND
+        - CONFLICT
+        - INTERNAL_ERROR
+        - SEAT_NO_DUPLICATED
+        - ROOM_HAS_ACTIVE_SEATS
+        - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+    CurrentError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          $ref: '#/components/schemas/CurrentErrorCode'
+        message: {type: string}
+        traceId: {type: string}
+        details: {type: object, additionalProperties: true}
+    CurrentErrorCode:
+      type: string
+      description: v2及新增端点错误码，禁止扩展既有v1 ErrorCode
       enum:
         - INVALID_ARGUMENT
         - UNAUTHENTICATED
