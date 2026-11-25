@@ -48,6 +48,10 @@ abstract class CompleteWorkflowFixture {
     static volatile Object claimRoom = 7;
     static volatile String claimRef;
     static volatile String claimState = "ACTIVE";
+    static volatile String notifyId = "ntf_http_fixture";
+    static volatile String notifyBiz;
+    static volatile String notifyState = "SENT";
+    static volatile int notifyHttp = 202;
     static final HttpServer EXTERNAL = server();
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -87,6 +91,7 @@ abstract class CompleteWorkflowFixture {
         INSTANT.set(NOW); denyPermission = ""; denySubject = 0; claimStatus = 200; eventStatus = 202;
         loseResponse = false; AUTH.clear(); WRITES.clear();
         claimCode = "ROOM_TIME_CONFLICT"; claimRoom = 7; claimRef = null; claimState = "ACTIVE";
+        notifyId = "ntf_http_fixture"; notifyBiz = null; notifyState = "SENT"; notifyHttp = 202;
         long flow = jdbc.queryForObject("INSERT INTO approval_flow_version(room_id,version_no,is_active)"
                 + " VALUES(7,1,true) RETURNING id", Long.class);
         jdbc.update("INSERT INTO approval_flow_node(flow_version_id,level,approver_user_id) VALUES(?,1,20)", flow);
@@ -159,7 +164,13 @@ abstract class CompleteWorkflowFixture {
                         "alreadyApplied", false, "stateLogCount", 2));
             });
             s.createContext("/identity/audit-events", e -> { WRITES.add("audit:" + JSON.readTree(e.getRequestBody())); respond(e, eventStatus, Map.of("accepted", true)); });
-            s.createContext("/notify/messages", e -> { WRITES.add("notify:" + JSON.readTree(e.getRequestBody())); respond(e, eventStatus == 202 ? 201 : eventStatus, Map.of("messageId", 1)); });
+            s.createContext("/notify/messages", e -> {
+                var b = JSON.readTree(e.getRequestBody()); WRITES.add("notify:" + b);
+                respond(e, eventStatus == 202 ? notifyHttp : eventStatus, Map.of(
+                        "messageId", notifyId, "bizKey", notifyBiz == null ? b.path("bizKey").asText() : notifyBiz,
+                        "status", notifyState, "templateCode", b.path("templateCode").asText(),
+                        "channel", "LOG", "recipients", b.path("recipients"), "createdAt", NOW.toString()));
+            });
             s.start(); return s;
         } catch (Exception e) { throw new IllegalStateException(e); }
     }
