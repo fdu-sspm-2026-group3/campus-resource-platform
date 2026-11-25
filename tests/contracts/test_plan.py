@@ -49,7 +49,7 @@ class PlanTest(unittest.TestCase):
 
     def test_req_x_013_plan_uses_six_real_contracts_paging_and_v2_server(self):
         result = self.run_plan()
-        self.assertEqual(json.loads(result.stdout), {"cases": 14, "result": "PLAN_CREATED"})
+        self.assertEqual(json.loads(result.stdout), {"cases": 16, "result": "PLAN_CREATED"})
         plan = json.loads(self.output.read_text())
         self.assertEqual(plan["version"], 1)
         self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
@@ -62,6 +62,12 @@ class PlanTest(unittest.TestCase):
         v2 = cases["d-space-v2-success"]
         self.assertEqual(v2["baseUrl"] + v2["path"],
                          "http://localhost:28085/api/d/space/v2/consumer/rooms")
+        m2v2 = cases["m2-room-v2-success"]
+        self.assertEqual(m2v2["baseUrl"] + m2v2["path"],
+                         "http://localhost:28082/api/m2/v2/room-bookings")
+        self.assertTrue(m2v2["contract"].endswith("/contracts/m2-room.v2.yaml"))
+        self.assertEqual(m2v2["query"], {"page": 1, "pageSize": 20})
+        self.assertEqual(cases["m2-room-v2-unauthenticated"]["expectStatus"], [401])
         for case in cases.values():
             self.assertEqual(case["method"], "GET")
             self.assertNotIn("allowWrite", case)
@@ -141,6 +147,18 @@ class PlanTest(unittest.TestCase):
         document = yaml.safe_load(path.read_text())
         document["paths"]["/room-bookings"]["get"]["responses"]["200"] = {"description": "no schema"}
         path.write_text(yaml.safe_dump(document))
+        self.run_plan(2)
+        self.assertFalse(self.output.exists())
+
+    def test_req_x_013_plan_requires_m2_v2_contract_and_response_schema(self):
+        path = self.repo / "contracts/m2-room.v2.yaml"
+        document = path.read_text()
+        path.unlink()
+        self.run_plan(2)
+        self.assertFalse(self.output.exists())
+        data = yaml.safe_load(document)
+        data["paths"]["/room-bookings"]["get"]["responses"]["401"] = {"description": "missing schema"}
+        path.write_text(yaml.safe_dump(data))
         self.run_plan(2)
         self.assertFalse(self.output.exists())
 
