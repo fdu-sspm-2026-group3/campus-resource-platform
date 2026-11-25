@@ -2,13 +2,14 @@ package com.fudan.csp.dnotify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
+import java.net.InetSocketAddress;
 import java.net.http.*;
 import java.nio.file.*;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -25,12 +26,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 class CloudAcceptanceScriptTest {
     static final NotifyIdentityFixture ID = new NotifyIdentityFixture();
+    static final com.sun.net.httpserver.HttpServer IDENTITY_PROXY = identityProxy();
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) { ID.properties(r); }
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @LocalServerPort int port;
+    @AfterAll static void stopIdentity() { IDENTITY_PROXY.stop(0); ID.server.stop(0); }
 
     @Test void req_d_013_cloudScriptRunsAgainstRealInboxAndRestoresPreferencesWithoutEmail() throws Exception {
         Path repo = Path.of(System.getProperty("user.dir")).toRealPath();
@@ -54,7 +57,7 @@ class CloudAcceptanceScriptTest {
         assertThat(commit).matches("[0-9a-f]{40}");
         Path settings = privateFile(folder, "settings.json", Map.of("version", 1, "environment", "test",
                 "testAccountsOnly", true, "testPreferencesExclusive", true, "expectedCommit", commit,
-                "urls", Map.of("identity", "http://127.0.0.1:" + ID.server.getAddress().getPort() + "/api/d/identity/v1",
+                "urls", Map.of("identity", "http://127.0.0.1:" + IDENTITY_PROXY.getAddress().getPort() + "/api/d/identity/v1",
                         "notify", notify + "/api/d/notify/v1"),
                 "student", Map.of("userId", 12, "headersFile", student.toString()),
                 "other", Map.of("userId", 13, "headersFile", other.toString()),
@@ -98,5 +101,29 @@ class CloudAcceptanceScriptTest {
         Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         Files.writeString(file, json.writeValueAsString(value));
         return file;
+    }
+    private static com.sun.net.httpserver.HttpServer identityProxy() {
+        try {
+            var proxy = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            proxy.createContext("/api/d/identity/v1", exchange -> {
+                String suffix = exchange.getRequestURI().getPath().substring("/api/d/identity/v1".length());
+                var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + ID.server.getAddress().getPort() + suffix));
+                for (String name : List.of("Authorization", "X-Caller-Service", "Content-Type"))
+                    if (exchange.getRequestHeaders().getFirst(name) != null)
+                        request.header(name, exchange.getRequestHeaders().getFirst(name));
+                request.method(exchange.getRequestMethod(), HttpRequest.BodyPublishers.ofByteArray(exchange.getRequestBody().readAllBytes()));
+                try {
+                    var response = HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(response.statusCode(), response.body().length);
+                    try (var out = exchange.getResponseBody()) { out.write(response.body()); }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    exchange.sendResponseHeaders(503, -1);
+                } finally { exchange.close(); }
+            });
+            proxy.start();
+            return proxy;
+        } catch (java.io.IOException e) { throw new IllegalStateException(e); }
     }
 }
