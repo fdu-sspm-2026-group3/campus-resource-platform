@@ -131,6 +131,161 @@ class Workflow:
     def detail(self, booking):
         return self.call("m2", f"/room-bookings/{booking}", role="student")
 
+    def actual_room_type(self):
+        value = self.room_data.get("type")
+        require(isinstance(value, str) and bool(value.strip()), "Actual D-space room.type required for exact matching")
+        return value
+
+    def rule(self, purpose, priority, subjects, timeouts, *, room_type="ANY", minimum=60, maximum=60):
+        require(1 <= len(subjects) == len(timeouts) <= 8, "Invalid script approval chain")
+        return {"roomType": room_type, "purpose": purpose, "priority": priority,
+                "minMinutes": minimum, "maxMinutes": maximum,
+                "nodes": [{"approverId": subject, "timeoutMinutes": timeout}
+                          for subject, timeout in zip(subjects, timeouts)]}
+
+    def put_rules(self, rules):
+        body, key = {"rules": rules}, str(uuid.uuid4())
+        result = self.call("m2", "/approval-rules", role="admin", method="PUT", body=body, key=key)
+        require(self.call("m2", "/approval-rules", role="admin", method="PUT", body=body, key=key) == result,
+                "Rule receipt changed")
+        require(result["rules"] == rules, "Configured rules differ from request")
+        return result
+
+    def has_block(self, booking):
+        return any(b["source"] == "M2_APPROVAL" and b["sourceRef"] == str(booking) for b in self.blocks())
+
+    def approve_chain(self, booking, roles, terminal="APPROVED"):
+        for level, role in enumerate(roles, 1):
+            result = self.call("m2", f"/room-bookings/{booking}:approve", role=role, method="POST",
+                               body={}, expected=(200, 202, 409), key=(key := str(uuid.uuid4())))
+            if level < len(roles):
+                require(result["status"] == f"PENDING_L{level + 1}" and result["currentLevel"] == level + 1,
+                        "Approval skipped a level")
+                require(not self.has_block(booking), "Intermediate approval claimed the room")
+            else:
+                replay = self.call("m2", f"/room-bookings/{booking}:approve", role=role, method="POST",
+                                   body={}, expected=(200, 202, 409), key=key)
+                require(replay == result, "Final approval original receipt changed")
+                if "code" in result:
+                    require(terminal == "REJECTED" and result["code"] == "ROOM_TIME_CONFLICT",
+                            "Final approval unexpected business error")
+                if result.get("status") == "APPROVAL_PENDING_SYNC":
+                    require(result.get("currentLevel") is None, "Pending sync still has an active approval level")
+                self.wait_for(lambda: self.detail(booking),
+                              lambda d: d["status"] == terminal and d["syncStatus"] == "SYNCED",
+                              "Final approval did not confirm expected outcome")
+
+    def durable_claim_conflict(self, booking):
+        interval = (booking["timeFrom"], booking["timeTo"])
+        seats = self.seats(interval)
+        require(bool(seats), "Conflict test requires one real available seat")
+        reservation = self.call("m1", "/reservations", role="student", method="POST", expected=(201,), body={
+            "seatId": seats[0]["seatId"], "timeFrom": interval[0], "timeTo": interval[1]})
+        body = {"roomId": self.room, "scope": "WHOLE_ROOM", "source": "M2_APPROVAL",
+                "sourceRef": str(booking["bookingId"]), "timeFrom": interval[0], "timeTo": interval[1],
+                "reason": "教室申请审批通过", "requestedBy": self.ids["approver2"]}
+        key = "M2_APPROVAL:" + body["sourceRef"] + ":block"
+        try:
+            conflict = self.call("m1", "/room-blocks:claim", role="m2", method="POST", body=body, key=key, expected=(409,))
+            require(conflict["code"] == "ROOM_TIME_CONFLICT", "M1 conflict must have the contracted business code")
+            require(conflict["details"] == {"roomId": self.room, "sourceRef": body["sourceRef"]},
+                    "M1 conflict identity differs")
+            require(str(uuid.UUID(conflict["traceId"])) == conflict["traceId"], "M1 conflict trace is not UUID")
+            require(self.call("m1", "/room-blocks:claim", role="m2", method="POST", body=body,
+                              key=key, expected=(409,)) == conflict, "M1 negative receipt changed on replay")
+        finally:
+            self.call("m1", f"/reservations/{reservation['reservationId']}:cancel",
+                      role="student", method="POST", body={})
+        require(self.availability(interval)["bookable"], "Seat cancellation did not restore room availability")
+        require(self.call("m1", "/room-blocks:claim", role="m2", method="POST", body=body,
+                          key=key, expected=(409,)) == conflict, "Resource change reversed durable conflict")
+        require(not self.has_block(booking["bookingId"]), "Negative claim created a room block")
+
+    def snapshot(self, booking, subjects, timeouts, chain="approvalChain"):
+        nodes = booking[chain]
+        require([n["approverId"] for n in nodes] == list(subjects), "Original approver snapshot changed")
+        require([n["timeoutMinutes"] for n in nodes] == list(timeouts), "Timeout snapshot changed")
+        require([n["level"] for n in nodes] == list(range(1, len(subjects) + 1)), "Node order not continuous")
+        current = booking.get("currentLevel")
+        if current:
+            active = nodes[current - 1]
+            require(active["status"] == "PENDING" and bool(active.get("deadlineAt")), "Current node missing activation deadline")
+            require(all(n["status"] == "NOT_STARTED" and not n.get("deadlineAt") for n in nodes[current:]),
+                    "Later node activated early")
+
+    def matching_cases(self, interval, purpose, subjects, timeouts):
+        room_type = self.actual_room_type()
+        winning = self.rule(purpose, 10, subjects, timeouts, room_type=room_type)
+        self.put_rules([winning, winning])
+        require(self.submit(interval, purpose, expected=(409,))["code"] == "APPROVAL_RULE_AMBIGUOUS",
+                "Tied highest priority did not reject ambiguity")
+        self.put_rules([self.rule("ANY", 1, subjects[:1], timeouts[:1], minimum=61, maximum=120)])
+        require(self.submit(interval, purpose, expected=(409,))["code"] == "APPROVAL_CHAIN_NOT_CONFIGURED",
+                "Duration outside inclusive range matched")
+        rules = [self.rule("ANY", 1, subjects[1:], timeouts[1:]),
+                 self.rule("ANY", 99, subjects[1:], timeouts[1:], room_type=room_type + "_E2E_NONMATCH"),
+                 self.rule(purpose + "_NONMATCH", 98, subjects[1:], timeouts[1:], room_type=room_type),
+                 self.rule("ANY", 97, subjects[1:], timeouts[1:], minimum=61, maximum=120), winning]
+        version = self.put_rules(rules)["version"]
+        booking = self.submit(interval, purpose)
+        detail = self.detail(booking)
+        require(detail["ruleVersion"] == version, "Wrong winning rule version")
+        self.snapshot(detail, subjects, timeouts)
+        self.call("m2", f"/room-bookings/{booking}:approve", role="approver2", method="POST", body={}, expected=(403,))
+        self.call("m2", f"/room-bookings/{booking}:approve", role="admin", method="POST", body={}, expected=(403,))
+        self.put_rules([self.rule("ANY", 1, subjects[1:], (9,))])
+        self.snapshot(self.detail(booking), subjects, timeouts)
+        require(self.detail(booking)["ruleVersion"] == version, "In-flight configuration version changed")
+        fallback = self.submit(interval, purpose + "_FALLBACK")
+        self.snapshot(self.detail(fallback), subjects[1:], (9,))
+        self.call("m2", f"/room-bookings/{fallback}:cancel", role="student", method="POST", body={})
+        return booking
+
+    def maintenance_overlay(self, booking, interval):
+        report = self.call("m3", "/tickets", role="student", method="POST", expected=(201,), body={
+            "roomId": self.room, "category": "LIGHTING", "description": "M2撤销来源叠加真实HTTP测试",
+            "contactPhone": "13800000000"})
+        ticket = report["ticketId"]
+        self.transition(ticket, "dispatch", "admin", {"assigneeId": self.ids["maintainer"]})
+        self.transition(ticket, "start", "maintainer", {})
+        self.await_block("M3_MAINTENANCE", ticket, "ACTIVE")
+        self.cancel_approved(booking, ("approver1", "approver2"))
+        require(self.block("M3_MAINTENANCE", ticket)["status"] == "ACTIVE" and not self.seats(interval),
+                "M2 release removed independent maintenance source")
+        self.transition(ticket, "complete", "maintainer", {"repairNote": "真实完成来源叠加验证"})
+        self.transition(ticket, "accept", "student", {})
+        self.await_block("M3_MAINTENANCE", ticket, "RELEASED")
+        require(self.availability(interval)["bookable"] and self.seats(interval), "Both released sources did not restore availability")
+        return ticket
+
+    def approval(self):
+        self.load_approvers()
+        self.actual_room_type()
+        intervals = self.free_intervals(2)
+        subjects = (self.ids["approver1"], self.ids["approver2"])
+        timeouts, purpose = (5, 7), "E2E_" + uuid.uuid4().hex
+        booking = self.matching_cases(intervals[0], purpose, subjects, timeouts)
+        self.approve_chain(booking, ("approver1", "approver2"))
+        self.call("m2", f"/room-bookings/{booking}:cancel", role="student", method="POST", body={})
+        self.snapshot(self.detail(booking), subjects, timeouts, "cancellationChain")
+        self.call("m2", f"/room-bookings/{booking}:cancel", role="student", method="POST", body={}, expected=(409,))
+        self.call("m2", f"/room-bookings/{booking}:reject", role="approver1", method="POST",
+                  body={"reason": "拒绝撤销并保留原占用"})
+        require(self.detail(booking)["status"] == "APPROVED" and self.block("M2_APPROVAL", booking)["status"] == "ACTIVE",
+                "Cancellation rejection did not preserve occupancy")
+        ticket = self.maintenance_overlay(booking, intervals[0])
+        self.put_rules([self.rule("ANY", 1, subjects, timeouts)])
+        conflicted = self.submit(intervals[1], purpose)
+        self.durable_claim_conflict(self.detail(conflicted))
+        self.approve_chain(conflicted, ("approver1", "approver2"), terminal="REJECTED")
+        require(not self.has_block(conflicted), "Rejected durable conflict has a block")
+        records = self.call("m2", f"/room-bookings/{conflicted}/timeline", role="student")["records"]
+        require(any(r["action"] == "SYNC_FAILED" and r["actorType"] == "SYSTEM" for r in records),
+                "Durable claim rejection has no system sync-failure record")
+        self.workflow_projections(booking)
+        self.workflow_projections(conflicted)
+        print(f"M2_APPROVAL_PASSED bookingId={booking} conflictId={conflicted} overlayTicketId={ticket}")
+
     def cancel_approved(self, booking, roles):
         result = self.call("m2", f"/room-bookings/{booking}:cancel", role="student", method="POST", body={})
         require(result["status"] == "CANCEL_PENDING_L1" and result["currentLevel"] == 1,
