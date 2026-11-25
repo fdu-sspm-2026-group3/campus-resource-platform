@@ -1,4 +1,4 @@
-CHECKIN_PYTHON ?= python3
+CHECKIN_PYTHON ?= $(if $(PYTHON),$(PYTHON),python3)
 export CHECKIN_ROOM_ID CHECKIN_BEARER_FILE CHECKIN_HASHES_FILE CHECKIN_STATE_FILE CHECKIN_OPERATION_ID
 
 .PHONY: test-checkin-device checkin-device-issue checkin-device-rotate checkin-device-revoke
