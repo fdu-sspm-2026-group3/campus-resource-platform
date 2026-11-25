@@ -111,6 +111,22 @@ owner补测应真实核验合法配置两端仍接受、8级链可选取，以�
 断档拒绝且不创建申请；不以达80%为由隐藏剩余边界覆盖不足。
 writer/nodes完整阶段仍需报告，不能用rule通过代替原M2范围完成。
 
+## Notify完整首轮未通过
+
+/private/tmp/csp-core-pit-notify-first完整HTML/XML已出，实际候选e704ca0，
+862.69秒，退出1是PIT分数68低于原80阈值（非工具/容器失败）。
+59变异：40 KILLED、16 SURVIVED、3 NO_COVERAGE，严格杀死率67.80%，
+SURVIVED率27.12%，未杀死率32.20%；超时/错误均0。保留实际失败。
+各类：InboxService 14/18，RetryPolicy 4/8，ScheduledDispatcher 22/33。
+报告report/index.html、mutations.xml与summary.json/run.json/pit.log均在上述目录。
+
+补测方向：Inbox第36行size合法边界、第47行page×size分页、第53行64字符ID；
+RetryPolicy第51/52行精确退避时刻/首次退避及shouldRetry两处无覆盖；
+ScheduledDispatcher第99行真实SMTP afterCommit无覆盖，第103/106/119/124行
+updatedAt/sentAt清理/渠道与尝试留痕，第121行地址选择，第125/141行
+失败转成功与耗尽边界，第131/138行最后错误清理/更新。
+不靠去掉难测类或无覆盖方法达标，继续通知owner独立树补有意义行为测试。
+
 ## PIT生命周期问题与工具适配
 
 原identity运行/private/tmp/csp-core-pit-identity-first反复TIMED_OUT，
