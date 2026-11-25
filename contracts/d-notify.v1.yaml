@@ -277,7 +277,8 @@ paths:
 
         '503':
           description: |
-            渠道不可用 `CHANNEL_UNAVAILABLE`；身份无法确认 `IDENTITY_UNAVAILABLE`。消息已落库为 `FAILED` 并进入重试队列；
+            渠道不可用 `CHANNEL_UNAVAILABLE`：消息已落库为 `FAILED` 并进入重试队列。
+            身份无法确认 `IDENTITY_UNAVAILABLE`：不受理消息、不落库、不投递。
             **调用方不得因此回滚业务事务**（REQ-D-017）。
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
