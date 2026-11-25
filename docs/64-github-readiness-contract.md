@@ -24,9 +24,12 @@ test无required reviewers；production有reviewers、防self-review、禁admin b
 只允许v* tag。配额/可见性限制保留真实unknown，禁止改成审批前移伪通过。
 
 只读fine-grained token：所选仓库Metadata/read（自动）、
-Administration/read、Actions/read、Contents/read、Variables/read。
+Administration/read、Actions/read、Contents/read、Variables/read、Environments/read
+（环境Variables读取权限不同于仓库Variables）。列表按官方各端点page上限读取，
+页上限耗尽保持unknown，不把截断结果当完整核验。
 一次管理落地token另需Administration/write（保护/环境/注册token）、
-Variables/write；仅若需推develop/CODEOWNERS才Contents/write，通过PR保护流程。
+Variables/write；若使用环境Variables另需Environments/write；仅若需推develop/
+CODEOWNERS才Contents/write，通过PR保护流程。
 无需admin:org、packages/write或长期把管理token放runner；runner消费另外的一小时
 registration token，文件路径与管理PAT分开，现Make注册入口不输出值。
 
