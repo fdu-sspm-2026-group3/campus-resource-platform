@@ -578,6 +578,8 @@ paths:
       summary: M2 整教室时段可预约性预校验
       description: |-
         REQ-M2-006；仅允许已验签的 M1_M2_SERVICE_SUBJECT 专用账号，且 X-Caller-Service=m2-room；
+        同时按 ADR-0015 在线检查该服务当前 SEAT_STATE_HISTORY_READ 能力和有效服务绑定。
+        所有 room-blocks 下架、释放及服务列表调用采用相同当前资格检查；身份依赖失败拒绝写入。
         复用 room-blocks 的服务身份绑定，缺配置、账号共用、普通学生或伪造标头均403。
         复用唯一判定器，返回全部冲突，顺序 UNAVAILABLE_MASTER、OUT_OF_OPEN_WINDOW、ROOM_BLOCK、SEAT_RESERVATION。
         主数据停用或无在用座位、开放窗口不完整覆盖、任一活动阻断或有效预约均 bookable=false；冲突为200正常结果。
