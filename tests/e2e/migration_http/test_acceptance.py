@@ -61,6 +61,14 @@ class AcceptanceTest(unittest.TestCase):
             self.assertEqual(64, len(candidate[0]["sha256"]))
             self.assertIn("R__seed_space.sql", Path(candidate[0]["source"]).read_text())
 
+    def test_req_p_023_basecallback_is_discovered_from_identity_candidate(self):
+        runner = load_runner()
+        with tempfile.TemporaryDirectory() as directory:
+            callbacks = runner.materialize_callbacks("cdea430", "d-identity", Path(directory))
+            self.assertEqual(["com.fudan.csp.didentity.infrastructure.IdentitySeedGuardCallback"],
+                             [callback["class"] for callback in callbacks])
+            self.assertIn("extends BaseCallback", Path(callbacks[0]["source"]).read_text())
+
 
 if __name__ == "__main__":
     unittest.main()
