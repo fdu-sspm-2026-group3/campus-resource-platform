@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.http.*;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,6 +15,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2
+        .jwt.JwtDecoder;
 import org.springframework.test.context.*;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.*;
@@ -36,6 +39,9 @@ class ReservationAuditHttpTest {
     @Autowired CheckinHttpTest.MovingClock clock;
     @Autowired RoomBlockAuditDispatcher dispatcher;
     @Autowired SeatExpiryWorker expiry;
+    @Autowired com.fudan.csp.m1seat.application.ReservationCreationService creation;
+    @Autowired JwtDecoder decoder;
+    @Autowired org.springframework.transaction.PlatformTransactionManager manager;
     static final HttpClient CLIENT=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
     @AfterAll static void stop(@Autowired RoomBlockAuditDispatcher dispatcher) {dispatcher.stop(); HTTP.close();}
     @BeforeEach void resetState() {clear(jdbc); HTTP.resetAudit(); clock.time.set(NOW.minusSeconds(3600));}
@@ -184,5 +190,72 @@ class ReservationAuditHttpTest {
         assertThat(cancel(id,"wrong",UUID.randomUUID().toString(),"901").status()).isEqualTo(404);
         clock.time.set(NOW); assertThat(check(id,"invalid","bad",UUID.randomUUID().toString()).status()).isEqualTo(409);
         assertThat(count("room_block_audit_outbox")).isEqualTo(before);
+    }
+    @Test void req_m1_012_concurrentSameCreateAndDifferentCancelCheckinKeysDoNotDuplicateAudit() throws Exception {
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var start=new CountDownLatch(1);
+            List<Future<Reply>> created=new ArrayList<>();
+            for(int i=0;i<2;i++) created.add(pool.submit(()->{start.await(); return create("parallel",UUID.randomUUID().toString());}));
+            start.countDown(); var first=created.get(0).get(15,TimeUnit.SECONDS);
+            assertThat(first.status()).isEqualTo(201);
+            assertThat(created.get(1).get(15,TimeUnit.SECONDS).body()).isEqualTo(first.body());
+            long id=first.body().path("reservationId").asLong();
+            List<Future<Reply>> cancelled=new ArrayList<>();
+            for(String key:List.of("cancel-a","cancel-b"))
+                cancelled.add(pool.submit(()->cancel(id,key,UUID.randomUUID().toString(),"900")));
+            for(var future:cancelled) assertThat(future.get(15,TimeUnit.SECONDS).status()).isEqualTo(200);
+            long second=booking("after-cancel"); clock.time.set(NOW); String code=code();
+            List<Future<Reply>> checked=new ArrayList<>();
+            for(String key:List.of("check-a","check-b"))
+                checked.add(pool.submit(()->check(second,code,key,UUID.randomUUID().toString())));
+            for(var future:checked) assertThat(future.get(15,TimeUnit.SECONDS).status()).isEqualTo(200);
+            assertThat(count("room_block_audit_outbox")).isEqualTo(4);
+            assertThat(count("seat_state_change_log")).isEqualTo(4);
+            assertThat(count("reservation_cancel_receipt")).isEqualTo(2);
+            assertThat(count("seat_checkin_receipt")).isEqualTo(2);
+        } finally {pool.shutdownNow();}
+    }
+    @Test void req_m1_006_concurrentSweepProducesOnlyOneSystemEventAndOriginalTrace() throws Exception {
+        long id=booking("parallel-expiry"); clock.time.set(NOW.plusSeconds(900));
+        var pool=Executors.newFixedThreadPool(2);
+        try {
+            var start=new CountDownLatch(1); List<Future<?>> futures=new ArrayList<>();
+            for(int i=0;i<2;i++) futures.add(pool.submit(()->{start.await(); expiry.runOnce(); return null;}));
+            start.countDown(); for(var future:futures) future.get(15,TimeUnit.SECONDS);
+            JsonNode original=event(id,"violated"); expiry.runOnce();
+            assertThat(event(id,"violated")).isEqualTo(original);
+            assertThat(count("seat_violation")).isOne();
+            assertThat(count("room_block_audit_outbox")).isEqualTo(2);
+        } finally {pool.shutdownNow();}
+    }
+    @Test void req_d_004_uncommittedAuditCannotReachSocketAndRollbackRemovesBusiness() throws Exception {
+        var jwt=decoder.decode(HTTP.token("900",100000)); var transaction=new org.springframework.transaction.support.TransactionTemplate(manager);
+        var pool=Executors.newSingleThreadExecutor();
+        try {
+            transaction.executeWithoutResult(status->{
+                creation.create(new com.fudan.csp.m1seat.domain.ReservationCommand(101,NOW,NOW.plusSeconds(3600),null),
+                        "rollback",jwt,UUID.randomUUID().toString());
+                assertThat(count("room_block_audit_outbox")).isOne();
+                try {pool.submit(dispatcher::dispatch).get(5,TimeUnit.SECONDS);}
+                catch(Exception e) {throw new IllegalStateException(e);}
+                assertThat(HTTP.deliveries).isEmpty(); status.setRollbackOnly();
+            });
+            assertThat(count("seat_reservation")).isZero(); assertThat(count("reservation_creation")).isZero();
+            assertThat(count("seat_state_change_log")).isZero(); assertThat(count("seat_reminder")).isZero();
+            assertThat(count("room_block_audit_outbox")).isZero();
+            assertThat(create("rollback",UUID.randomUUID().toString()).status()).isEqualTo(201);
+            dispatcher.dispatch(); assertThat(HTTP.accepted).hasSize(1);
+        } finally {pool.shutdownNow();}
+    }
+    @Test void req_d_004_legacyRequestTraceMapsToStableUuidAndNewTraceDoesNotRewriteEvent() throws Exception {
+        String legacy="original-booking-trace";
+        Reply first=create("legacy-trace",legacy); assertThat(first.status()).isEqualTo(201);
+        long id=first.body().path("reservationId").asLong();
+        String canonical=UUID.nameUUIDFromBytes(legacy.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        expected(id,"created","CREATED",null,"RESERVED",canonical,false);
+        JsonNode original=event(id,"created"); create("legacy-trace","different-request-trace");
+        assertThat(event(id,"created")).isEqualTo(original); dispatcher.dispatch();
+        assertThat(HTTP.deliveries).singleElement().satisfies(delivery->assertThat(delivery.trace()).isEqualTo(canonical));
     }
 }
