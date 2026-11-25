@@ -10,6 +10,11 @@
 | 容器内端口 | `8080` |
 | 迁移脚本 | [`src/main/resources/db/migration/`](src/main/resources/db/migration/) |
 
+## 当前交付状态
+
+P4提供方代码、网页、凭据生命周期和本机开发验收已完成；逐项证据及消费方/发布边界见
+[最终交付与验收](../../docs/38-P4最终交付与逐项验收.md)。下文各日期段保留分批历史。
+
 ## 本服务负责的接口
 
 登录 / me / JWKS / authorize / audit-events / configs
