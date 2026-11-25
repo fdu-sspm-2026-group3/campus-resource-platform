@@ -42,13 +42,14 @@ public class SubmissionChecksClient {
         rest = new RestTemplate(factory);
     }
 
-    public void room(long roomId, String userToken, String trace) {
+    public JsonNode room(long roomId, String userToken, String trace) {
         JsonNode room = get(space, "/rooms/" + roomId, userToken, trace, true);
         if (!room.path("roomId").isIntegralNumber() || !room.path("roomId").canConvertToLong()
                 || room.path("roomId").longValue() != roomId || !room.path("active").isBoolean()) {
             throw BookingFailure.upstream();
         }
         // Eligibility (including active=false) is decided by M1, not duplicated here.
+        return room;
     }
 
     public DurationConfig duration(long roomId, String userToken, String trace) {

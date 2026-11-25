@@ -92,7 +92,7 @@ class RoomBookingSubmissionTest {
 
     @BeforeEach
     void reset() {
-        for (String table : List.of("m2_writeback_outbox", "booking_operation_receipt")) {
+        for (String table : List.of("m2_event_outbox", "cancellation_node", "m2_writeback_outbox", "booking_operation_receipt")) {
             if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table))) {
                 jdbc.update("DELETE FROM " + table);
             }
@@ -325,9 +325,11 @@ class RoomBookingSubmissionTest {
         assertThat(JSON.readTree(result.getBody()).path("status").asText()).isEqualTo("CANCELLED");
         long approved = createBooking("final-cancel");
         assertThat(operation(approved, "approve", "finish", 2048, Map.of()).getStatusCode().value()).isEqualTo(200);
-        reject(operation(approved, "cancel", "final", 1024, null), 409, "BOOKING_ALREADY_FINALIZED");
         reject(operation(approved, "reject", "late", 2048, Map.of("reason", "通过以后再次驳回")),
                 409, "BOOKING_ALREADY_FINALIZED");
+        var cancelRequest = operation(approved, "cancel", "final", 1024, null);
+        assertThat(cancelRequest.getStatusCode().value()).isEqualTo(200);
+        assertThat(JSON.readTree(cancelRequest.getBody()).path("status").asText()).isEqualTo("CANCEL_PENDING_L1");
     }
 
     @Test void req_m2_003_operationReplayHasOneRecordAndOneBlock() throws Exception {
@@ -339,7 +341,9 @@ class RoomBookingSubmissionTest {
         assertThat(JSON.readTree(second.getBody())).isEqualTo(JSON.readTree(first.getBody()));
         assertThat(CALLS.stream().filter(c -> c.startsWith("block:")).count()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
-                .isEqualTo(2);
+                .isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE action='SYNC_CONFIRMED' AND actor_type='SYSTEM'",
+                Integer.class)).isEqualTo(1);
         reject(operation(id, "approve", "same", 2048, Map.of("opinion", "不同意见")), 409,
                 "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY");
     }
@@ -350,7 +354,7 @@ class RoomBookingSubmissionTest {
         var result = operation(id, "approve", "pending-block", 2048, Map.of());
         assertThat(result.getStatusCode().value()).isEqualTo(202);
         assertThat(JSON.readTree(result.getBody()).path("code").asText()).isEqualTo("DOWNSTREAM_SYNC_PENDING");
-        assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id)).isEqualTo("APPROVED");
+        assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id)).isEqualTo("APPROVAL_PENDING_SYNC");
         assertThat(jdbc.queryForObject("SELECT status FROM m2_writeback_outbox", String.class)).isEqualTo("PENDING");
         JsonNode stored = JSON.readTree(jdbc.queryForObject("SELECT payload::text FROM m2_writeback_outbox", String.class));
         assertThat(stored.path("requestedBy").asLong()).isEqualTo(2048);
@@ -372,7 +376,7 @@ class RoomBookingSubmissionTest {
                 "11111111-1111-4111-8111-111111111111");
         assertThat(CALLS).isEmpty();
         assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id))
-                .isEqualTo("APPROVED");
+                .isEqualTo("APPROVAL_PENDING_SYNC");
         assertThat(writebacks.dispatchDue(NOW.plusSeconds(1))).isEqualTo(1);
         assertThat(CALLS.stream().filter(c -> c.startsWith("block:")).count()).isEqualTo(1);
     }
@@ -402,7 +406,7 @@ class RoomBookingSubmissionTest {
                     reject.get(20, TimeUnit.SECONDS).getStatusCode().value());
             assertThat(statuses).containsExactlyInAnyOrder(200, 409);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
-                    .isEqualTo(2);
+                    .isEqualTo("APPROVED".equals(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id)) ? 3 : 2);
         } finally { executor.shutdownNow(); }
     }
 
@@ -509,7 +513,10 @@ class RoomBookingSubmissionTest {
             server.createContext("/jwks", e -> respond(e, 200, Map.of("keys", List.of(KEY.toPublicJWK().toJSONObject()))));
             server.createContext("/identity/authorize", e -> {
                 CALLS.add("authorize");
-                respond(e, 200, Map.of("allowed", allowed, "reason", allowed ? "ALLOWED" : "DENIED",
+                JsonNode request = JSON.readTree(e.getRequestBody().readAllBytes());
+                boolean granted = allowed && (!"IDENTITY_MANAGE".equals(request.path("permission").asText())
+                        || request.path("subjectId").asLong() == 2048);
+                respond(e, 200, Map.of("allowed", granted, "reason", granted ? "ALLOWED" : "DENIED",
                         "matchedRoles", List.of()));
             });
             server.createContext("/identity/configs/", e -> {
@@ -527,9 +534,13 @@ class RoomBookingSubmissionTest {
                 respond(e, checkStatus, Map.of("roomId", 7, "bookable", bookable,
                         "conflicts", List.of(), "totalSeats", 2, "occupiedSeats", 0));
             });
-            server.createContext("/m1/room-blocks:block", e -> {
-                CALLS.add("block:" + new String(e.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
-                respond(e, blockStatus, Map.of("affectedSeatCount", 2, "alreadyApplied", false));
+            server.createContext("/m1/room-blocks:claim", e -> {
+                String text = new String(e.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                CALLS.add("block:" + text);
+                JsonNode request = JSON.readTree(text);
+                respond(e, blockStatus, Map.of("blockId", 1, "roomId", request.path("roomId").asLong(),
+                        "affectedSeatCount", 2, "alreadyApplied", false, "status", "ACTIVE", "source", "M2_APPROVAL",
+                        "sourceRef", request.path("sourceRef").asText(), "stateLogCount", 2));
             });
             server.start(); return server;
         } catch (IOException e) { throw new IllegalStateException(e); }

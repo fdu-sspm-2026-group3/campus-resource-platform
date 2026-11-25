@@ -31,15 +31,17 @@ public class BookingWritebackDispatcher {
     private final Clock clock;
     private final String base, token;
     private final boolean scheduling;
+    private final ClaimConfirmationWriter confirmation;
 
     public BookingWritebackDispatcher(BookingOutboxRepository outbox, ObjectProvider<Clock> clocks,
             @Value("${csp.room.m1-base-url:}") String base,
             @Value("${csp.room.service-token:}") String token,
             @Value("${csp.room.outbox-scheduling-enabled:true}") boolean scheduling,
             @Value("${csp.identity.connect-timeout-ms}") int connectMs,
-            @Value("${csp.identity.read-timeout-ms}") int readMs) {
+            @Value("${csp.identity.read-timeout-ms}") int readMs, ClaimConfirmationWriter confirmation) {
         this.outbox = outbox; this.base = base.replaceAll("/+$", ""); this.token = token;
         this.scheduling = scheduling; this.clock = clocks.getIfAvailable(Clock::systemUTC);
+        this.confirmation = confirmation;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(connectMs)).build());
         factory.setReadTimeout(readMs); rest = new RestTemplate(factory);
@@ -62,6 +64,8 @@ public class BookingWritebackDispatcher {
 
     private boolean dispatch(Row row, Instant now) {
         boolean delivered = false;
+        boolean conflict = false;
+        JsonNode result = null;
         if (!base.isBlank() && !token.isBlank()) {
             var headers = new HttpHeaders(); headers.setBearerAuth(token);
             headers.setContentType(MediaType.APPLICATION_JSON); headers.set("X-Caller-Service", "m2-room");
@@ -70,16 +74,32 @@ public class BookingWritebackDispatcher {
             headers.set("X-Request-Id", java.util.UUID.randomUUID().toString());
             for (int attempt = 0; attempt < 3; attempt++) {
                 try {
-                    var response = rest.exchange(base + ("BLOCK_ROOM".equals(row.action())
-                                    ? "/room-blocks:block" : "/room-blocks:release"),
+                    String endpoint = "CLAIM_ROOM".equals(row.action()) ? "/room-blocks:claim"
+                            : "BLOCK_ROOM".equals(row.action()) ? "/room-blocks:block" : "/room-blocks:release";
+                    var response = rest.exchange(base + endpoint,
                             HttpMethod.POST, new HttpEntity<>(row.payload(), headers), JsonNode.class);
                     var body = response.getBody();
-                    String count = "BLOCK_ROOM".equals(row.action()) ? "affectedSeatCount" : "restoredSeatCount";
+                    String count = "RELEASE_ROOM".equals(row.action()) ? "restoredSeatCount" : "affectedSeatCount";
                     delivered = response.getStatusCode().is2xxSuccessful() && body != null
                             && body.path(count).isIntegralNumber() && body.path(count).canConvertToInt()
                             && body.path(count).intValue() >= 0 && body.path("alreadyApplied").isBoolean();
+                    if ("CLAIM_ROOM".equals(row.action())) delivered = delivered
+                            && body.path("roomId").isIntegralNumber() && body.path("roomId").asLong() == row.payload().path("roomId").asLong()
+                            && "M2_APPROVAL".equals(body.path("source").asText())
+                            && row.payload().path("sourceRef").asText().equals(body.path("sourceRef").asText())
+                            && "ACTIVE".equals(body.path("status").asText());
+                    result = body;
                     break;
                 } catch (RestClientResponseException failure) {
+                    if ("CLAIM_ROOM".equals(row.action()) && failure.getStatusCode().value() == 409) {
+                        try {
+                            result = new com.fasterxml.jackson.databind.ObjectMapper().readTree(failure.getResponseBodyAsString());
+                            conflict = "ROOM_TIME_CONFLICT".equals(result.path("code").asText())
+                                    && result.path("traceId").isTextual() && result.path("message").isTextual()
+                                    && result.path("details").isObject();
+                            delivered = conflict;
+                        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) { }
+                    }
                     if (!failure.getStatusCode().is5xxServerError()) break;
                 } catch (RestClientException failure) {
                     // Leave a bounded, non-sensitive error marker; do not copy tokens or response bodies.
@@ -87,7 +107,7 @@ public class BookingWritebackDispatcher {
             }
         }
         if (delivered) {
-            try { return outbox.sent(row, now); }
+            try { return confirmation.complete(row, conflict, result, now); }
             catch (org.springframework.dao.DataAccessException failure) { return false; }
         }
         boolean dead = row.attempts() >= BACKOFF.size();
