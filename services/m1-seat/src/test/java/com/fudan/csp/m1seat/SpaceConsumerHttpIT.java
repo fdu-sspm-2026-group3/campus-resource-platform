@@ -94,6 +94,104 @@ class SpaceConsumerHttpIT {
         assertThat(client.seat(global, jwt(), "consumer-test").roomId()).isEqualTo(room);
     }
 
+    @Test void req_x_013_batchQueryMatchesM1StableIdReadsAfterGlobalNumberChange() throws Exception {
+        long room = room(12L, 2, "DEPARTMENT");
+        long legacy = seat(room, "same-local", "NONE", false);
+        long global = seat(room, "registered-before", "FIXED", true);
+        SPACE.expect(SPACE.provider("PUT", "/api/d/space/v2/seats/" + global,
+                "{\"seatNo\":\"registered-after\",\"powerSocketType\":\"FIXED\",\"active\":true}", admin), 200);
+        var bulk = SPACE.expect(SPACE.provider("GET", CONSUMER + "/seats?seatIds=" + global + "," + legacy,
+                null, student), 200);
+        assertThat(ids(bulk, "seatId")).containsExactly(legacy, global);
+        assertThat(bulk.get(0).path("globalNumberRegistered").asBoolean()).isFalse();
+        assertThat(bulk.get(1).path("globalNumberRegistered").asBoolean()).isTrue();
+        assertThat(bulk.get(1).path("legacySeatNo").asText()).isEqualTo("registered-before");
+        assertThat(bulk.get(1).path("seatNo").asText()).isEqualTo("registered-after");
+        for (var item : bulk) {
+            var consumed = client.seat(item.path("seatId").asLong(), jwt(), "consumer-test");
+            assertThat(consumed.roomId()).isEqualTo(item.path("roomId").asLong());
+            assertThat(consumed.seat().id()).isEqualTo(item.path("seatId").asLong());
+            assertThat(consumed.seat().number()).isEqualTo(item.path("seatNo").asText());
+            assertThat(consumed.seat().socket().name()).isEqualTo(item.path("powerSocketType").asText());
+        }
+        var query = SPACE.expect(SPACE.provider("GET", CONSUMER + "/rooms?departmentId=12&active=true",
+                null, student), 200);
+        assertThat(ids(query, "roomId")).contains(room);
+        var sockets = SPACE.expect(SPACE.provider("GET", CONSUMER + "/rooms/" + room
+                + "/seats?powerSocketType=FIXED&active=true", null, student), 200);
+        assertThat(ids(sockets, "seatId")).containsExactly(global);
+        SPACE.expect(SPACE.provider("GET", CONSUMER + "/seats?seatIds=" + legacy + "," + legacy, null, student), 400);
+        SPACE.expect(SPACE.provider("GET", CONSUMER + "/seats?seatIds=" + legacy + ",999999999", null, student), 404);
+        assertThat(query("/rooms/" + room + "/available-seats", "2026-11-30T14:00:00+08:00",
+                "2026-11-30T15:00:00+08:00", 200).findValues("seatNo").stream().map(JsonNode::asText).toList())
+                .containsExactly("same-local", "registered-after");
+    }
+
+    @Test void req_x_013_midnightAndDateExceptionsUseRealProviderWindowsInM1() throws Exception {
+        long room = room(null, 2, "CAMPUS");
+        long seat = seat(room, "midnight-global", "NONE", true);
+        rules(room, """
+                [{"dayOfWeek":1,"windows":[{"from":"22:00","to":"24:00"}]},
+                 {"dayOfWeek":2,"windows":[{"from":"00:00","to":"02:00"}]}]
+                """, """
+                [{"date":"2026-11-23","windows":[],"reason":"关闭例外"},
+                 {"date":"2026-12-01","windows":[{"from":"00:00","to":"00:30"}],"reason":"缩短开放"}]
+                """);
+        var day = SPACE.expect(SPACE.provider("GET", CONSUMER + "/rooms/" + room
+                + "/open-windows?date=2026-11-30", null, student), 200);
+        assertThat(day.path("windows").get(0).path("to").asText()).isEqualTo("24:00");
+        SPACE.forwarded.clear();
+        assertThat(ids(query("/rooms/" + room + "/available-seats", "2026-11-30T22:00:00+08:00",
+                "2026-12-01T00:00:00+08:00", 200), "seatId")).containsExactly(seat);
+        assertThat(SPACE.forwarded.stream().map(Forwarded::path).filter(p -> p.contains("open-windows")).toList())
+                .containsExactly(CONSUMER + "/rooms/" + room + "/open-windows?date=2026-11-30");
+        assertThat(ids(query("/rooms/" + room + "/available-seats", "2026-12-07T23:00:00+08:00",
+                "2026-12-08T01:00:00+08:00", 200), "seatId")).containsExactly(seat);
+        var criteria = new com.fudan.csp.m1seat.domain.SeatSearchCriteria(room,
+                Instant.parse("2026-12-07T15:00:00Z"), Instant.parse("2026-12-07T17:00:00Z"), null, null, null);
+        assertThat(client.windows(criteria, jwt(), "consumer-test")).containsExactly(
+                new com.fudan.csp.m1seat.domain.OpenWindow(
+                        Instant.parse("2026-12-07T14:00:00Z"), Instant.parse("2026-12-07T18:00:00Z")));
+        assertThat(query("/rooms/" + room + "/available-seats", "2026-11-23T22:00:00+08:00",
+                "2026-11-23T23:00:00+08:00", 200)).isEmpty();
+        assertThat(query("/rooms/" + room + "/available-seats", "2026-11-30T23:00:00+08:00",
+                "2026-12-01T01:00:00+08:00", 200)).isEmpty();
+        var closed = SPACE.expect(SPACE.provider("GET", CONSUMER + "/rooms/" + room
+                + "/open-windows?date=2026-11-23", null, student), 200);
+        assertThat(closed.path("exceptionReason").asText()).isEqualTo("关闭例外");
+        assertThat(closed.path("available").asBoolean()).isFalse();
+    }
+
+    @Test void req_x_013_nullableFloorStaysExplicitAndIdentityScopeFailsClosed() throws Exception {
+        long room = room(null, null, "CAMPUS");
+        seat(room, "no-floor-global", "NONE", true);
+        var consumed = client.room(room, jwt(), "consumer-test");
+        assertThat(consumed.floor()).isNull();
+        assertThat(consumed.departmentId()).isNull();
+        assertThat(consumed.location()).isEqualTo("独立测试楼");
+        assertThat(query("/rooms/" + room + "/available-seats", "2026-11-30T14:00:00+08:00",
+                "2026-11-30T15:00:00+08:00", 503).path("code").asText()).isEqualTo("UPSTREAM_UNAVAILABLE");
+        assertThat(query("/rooms", "2026-11-30T14:00:00+08:00", "2026-11-30T15:00:00+08:00", 503)
+                .path("code").asText()).isEqualTo("UPSTREAM_UNAVAILABLE");
+        SPACE.forwarded.clear();
+        student = SPACE.token(0, false);
+        assertThat(query("/rooms", "2026-11-30T14:00:00+08:00", "2026-11-30T15:00:00+08:00", 403)
+                .path("code").asText()).isEqualTo("FORBIDDEN_MISSING_PERMISSION");
+        student += "corrupt";
+        assertThat(query("/rooms", "2026-11-30T14:00:00+08:00", "2026-11-30T15:00:00+08:00", 401)
+                .path("code").asText()).isEqualTo("UNAUTHENTICATED");
+        assertThat(SPACE.forwarded).isEmpty();
+    }
+
+    private void rules(long room, String weekly, String exceptions) throws Exception {
+        var body = (com.fasterxml.jackson.databind.node.ObjectNode) SPACE.expect(
+                SPACE.provider("GET", "/api/d/space/v2/rooms/" + room, null, admin), 200);
+        body.remove(List.of("roomId", "active"));
+        body.set("weeklyOpenWindows", JSON.readTree(weekly));
+        body.set("openWindowExceptions", JSON.readTree(exceptions));
+        SPACE.expect(SPACE.provider("PUT", "/api/d/space/v2/rooms/" + room, body.toString(), admin), 200);
+    }
+
     private long room(Long department, Integer floor, String visibility) throws Exception {
         var body = JSON.createObjectNode().put("name", "consumer-new-" + UUID.randomUUID())
                 .put("location", "独立测试楼").put("capacity", 20).put("visibility", visibility);
