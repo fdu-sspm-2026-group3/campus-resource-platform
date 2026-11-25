@@ -25,13 +25,14 @@ public class AuthorizeService {
             String signedService, String callerHeader) {
         if (callerId != subjectId) {
             access.require(callerId, "IDENTITY_AUTHORIZE_ANY");
-            var registered = users.findServiceCode(callerId);
-            // An old service token must not become an ordinary privileged account after unbinding.
-            if (signedService != null || registered.isPresent()) {
-                String service = registered.orElseThrow(AuditAccess::forbidden);
-                if (!service.equals(signedService) || !service.equals(callerHeader)) {
-                    throw AuditAccess.forbidden();
-                }
+        }
+        var registered = users.findServiceCode(callerId);
+        // Self queries require the same service proof as cross-subject queries.
+        if (signedService != null || registered.isPresent()) {
+            access.authenticated(callerId);
+            String service = registered.orElseThrow(AuditAccess::forbidden);
+            if (!service.equals(signedService) || !service.equals(callerHeader)) {
+                throw AuditAccess.forbidden();
             }
         }
         boolean allowed = rbac.hasPermission(subjectId, permission);
