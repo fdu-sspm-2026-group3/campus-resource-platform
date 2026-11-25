@@ -155,6 +155,8 @@ def execute(action):
         elif operation in state["operations"]:
             if state["operations"][operation] != [action, *context]:
                 raise Failure("OPERATION_ID_CONFLICT")
+            if reservation:
+                lock.seek(0); lock.truncate(); lock.flush(); os.fsync(lock.fileno())
             return
         else:
             if action == "issue" and (room in hashes or bearer.exists()):
