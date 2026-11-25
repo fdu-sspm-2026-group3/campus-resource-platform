@@ -16,6 +16,8 @@ def semantic(value):
         for key, item in value.items():
             if key == "properties":
                 result[key] = {name: semantic(child) for name, child in item.items()}
+            elif key in ("const", "enum", "required"):
+                result[key] = item
             elif key not in ANNOTATIONS and not key.startswith("x-"):
                 result[key] = semantic(item)
         return result
@@ -33,7 +35,8 @@ def directional(schema, direction):
         properties = {key: item for key, item in value["properties"].items()
                       if not isinstance(item, dict) or not item.get(omitted, False)}
         value["properties"] = properties
-        value["required"] = [key for key in value.get("required", []) if key in properties]
+        removed = schema["properties"].keys() - properties.keys()
+        value["required"] = [key for key in value.get("required", []) if key not in removed]
     return value
 
 
@@ -49,6 +52,11 @@ class Difference:
             target.append(item)
 
     def schema(self, old, new, direction, location):
+        # Unknown constraints anywhere in the changed schema cannot be certified,
+        # including a newly added optional field that does not enter common fields.
+        from validation import audit
+        for issue in [*audit(old, location), *audit(new, location)]:
+            self.issue(direction, issue["location"], issue["rule"], True)
         old, new = directional(old, direction), directional(new, direction)
         if semantic(old) == semantic(new):
             return
@@ -79,6 +87,9 @@ class Difference:
                 self.issue(direction, location, "ENUM_DOMAIN_CHANGED")
         if old.get("const") != new.get("const") or ("const" in old) != ("const" in new):
             self.issue(direction, location, "CONST_CHANGED")
+        for key in ("readOnly", "writeOnly"):
+            if old.get(key, False) != new.get(key, False):
+                self.issue(direction, location, "DIRECTION_ANNOTATION_CHANGED")
         if old.get("items") != new.get("items"):
             self.schema(old.get("items", True), new.get("items", True), direction, location + "/items")
         for key in ("allOf", "anyOf", "oneOf"):
@@ -163,4 +174,11 @@ class Difference:
                     self.issue("response", pos, "RESPONSE_STATUS_REMOVED")
                 else:
                     self.content(response.get("content", {}), following.get("content", {}), "response", pos)
+                    for name, header in response.get("headers", {}).items():
+                        after_header = following.get("headers", {}).get(name)
+                        if after_header is None:
+                            self.issue("response", pos + "/header/" + name, "HEADER_REMOVED")
+                        else:
+                            self.schema(header.get("schema", True), after_header.get("schema", True),
+                                        "response", pos + "/header/" + name)
         return {"breaking": self.breaking, "unsupported": self.unsupported}

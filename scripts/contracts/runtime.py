@@ -2,6 +2,7 @@
 import http.client
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -27,7 +28,12 @@ def pairs(items):
 def decode(text):
     def invalid(_):
         raise ValueError()
-    return json.loads(text, object_pairs_hook=pairs, parse_constant=invalid)
+    def floating(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError()
+        return number
+    return json.loads(text, object_pairs_hook=pairs, parse_constant=invalid, parse_float=floating)
 
 
 def private_json(value):
