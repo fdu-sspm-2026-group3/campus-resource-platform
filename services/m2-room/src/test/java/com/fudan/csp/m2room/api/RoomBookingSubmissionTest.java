@@ -254,6 +254,58 @@ class RoomBookingSubmissionTest {
                 .isEqualTo(1);
     }
 
+    @Test void req_m2_006_approvalRechecksConflictWithoutChangingPendingApplication() throws Exception {
+        long id = createBooking("late-conflict");
+        bookable = false;
+        CALLS.clear();
+        reject(operation(id, "approve", "late-check", 2048, Map.of()), 409, "ROOM_TIME_CONFLICT");
+        assertThat(CALLS).contains("check:Bearer test-m2-service-token:m2-room");
+        assertPendingWithoutApprovalEffects(id);
+        bookable = true;
+        CALLS.clear();
+        assertThat(operation(id, "approve", "late-check", 2048, Map.of()).getStatusCode().value()).isEqualTo(200);
+        assertThat(CALLS).contains("check:Bearer test-m2-service-token:m2-room");
+        assertThat(CALLS.indexOf("check:Bearer test-m2-service-token:m2-room"))
+                .isLessThan(CALLS.indexOf(CALLS.stream().filter(c -> c.startsWith("block:")).findFirst().orElseThrow()));
+    }
+
+    @Test void req_m2_006_unavailablePrecheckDoesNotAcceptApprovalButSuccessfulReplaySkipsM1() throws Exception {
+        long id = createBooking("precheck-unavailable");
+        checkStatus = 503;
+        reject(operation(id, "approve", "precheck-key", 2048, Map.of()), 503, "UPSTREAM_UNAVAILABLE");
+        assertPendingWithoutApprovalEffects(id);
+        checkStatus = 200;
+        var first = operation(id, "approve", "precheck-key", 2048, Map.of());
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        checkStatus = 503; bookable = false;
+        CALLS.clear();
+        var replay = operation(id, "approve", "precheck-key", 2048, Map.of());
+        assertThat(replay.getStatusCode()).isEqualTo(first.getStatusCode());
+        assertThat(JSON.readTree(replay.getBody())).isEqualTo(JSON.readTree(first.getBody()));
+        assertThat(CALLS).containsExactly("authorize");
+        reject(operation(id, "approve", "other-key", 2048, Map.of()), 409, "BOOKING_ALREADY_FINALIZED");
+    }
+
+    @Test void req_m2_006_wrongApproverDoesNotQueryAvailability() throws Exception {
+        long id = createBooking("precheck-forbidden");
+        CALLS.clear();
+        reject(operation(id, "approve", "wrong", 4096, Map.of()), 403, "NOT_CURRENT_APPROVER");
+        assertThat(CALLS).containsExactly("authorize");
+        assertPendingWithoutApprovalEffects(id);
+    }
+
+    private void assertPendingWithoutApprovalEffects(long id) {
+        assertThat(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id))
+                .isEqualTo("PENDING_L1");
+        assertThat(jdbc.queryForObject("SELECT status FROM approval_node WHERE booking_id=?", String.class, id))
+                .isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_operation_receipt", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m2_writeback_outbox", Integer.class)).isZero();
+        assertThat(CALLS.stream().filter(c -> c.startsWith("block:"))).isEmpty();
+    }
+
     @Test void req_m2_004_rejectionRequiresReasonAndHasNoPrematureRelease() throws Exception {
         long id = createBooking("reject");
         reject(operation(id, "reject", "short", 2048, Map.of("reason", "太短")), 400, "REJECT_REASON_REQUIRED");
