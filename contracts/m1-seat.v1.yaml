@@ -633,6 +633,57 @@ paths:
         '404': [RESOURCE_NOT_FOUND]
         '500': [INTERNAL_ERROR]
         '503': [UPSTREAM_UNAVAILABLE]
+  /room-blocks:claim:
+    post:
+      tags: [Integration]
+      operationId: claimRoomForApproval
+      summary: 原子检查并占用 M2 申请教室
+      description: |
+        REQ-M2-006、REQ-X-003/006/007；ADR-0018。
+        仅当前已授权的 m2-room 服务身份及 M2_APPROVAL 来源，有限成对时段。
+        Idempotency-Key 为 M2_APPROVAL:{sourceRef}:block，载荷沿用 BlockRoom。
+        与个人预约共用房间事务锁，同事务检查主数据、开放窗口和已有占用，
+        再写入阻断、来源日志、审计待发及首次结果；竞争只允许一个资源赢家。
+        冲突返回409 ROOM_TIME_CONFLICT，负回执也持久保存，无阻断或状态日志。
+        同键同体保持首次成功或冲突结果，不随之后资源变化反转。
+        同键异体409。成功重放仅alreadyApplied变true，其余保持首次计数。
+        上游故障503不伪造资源冲突；已有block来源不能重新绑定或绕过claim。
+      parameters:
+        - {$ref: '#/components/parameters/CallerService'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/BlockRoom'}
+                - type: object
+                  properties:
+                    source: {type: string, const: M2_APPROVAL}
+                    timeFrom: {type: string, format: date-time}
+                    timeTo: {type: string, format: date-time}
+      responses:
+        '200':
+          description: 占用已确认或成功重放
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BlockResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [ROOM_TIME_CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, ROOM_BLOCK_SOURCE_CONFLICT]
+        '503': [UPSTREAM_UNAVAILABLE]
+        '500': [INTERNAL_ERROR]
   /room-blocks:block:
     post:
       tags: [Integration]
