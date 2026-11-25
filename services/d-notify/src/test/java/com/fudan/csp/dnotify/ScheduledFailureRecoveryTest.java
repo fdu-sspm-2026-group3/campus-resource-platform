@@ -39,7 +39,7 @@ import static org.awaitility.Awaitility.await;
 })
 @Import(ScheduledFailureRecoveryTest.Infrastructure.class)
 @Testcontainers
-class ScheduledFailureRecoveryTest {
+class ScheduledFailureRecoveryTest extends NotifyHttpTest {
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired JdbcTemplate jdbc;

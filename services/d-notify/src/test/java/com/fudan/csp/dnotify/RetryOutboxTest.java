@@ -61,7 +61,7 @@ import com.fudan.csp.dnotify.domain.NotificationChannel.DeliveryTarget;
         properties = "notify.dispatch-interval-ms=3600000")
 @Import(RetryOutboxTest.TimeConfig.class)
 @Testcontainers
-class RetryOutboxTest {
+class RetryOutboxTest extends NotifyHttpTest {
 
     private static final String TEMPLATE_CODE = "SEAT_REMIND_BEFORE";
 

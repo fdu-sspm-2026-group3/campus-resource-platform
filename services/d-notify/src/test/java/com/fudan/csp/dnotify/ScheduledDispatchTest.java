@@ -60,7 +60,7 @@ import com.fudan.csp.dnotify.application.ScheduledDispatcher;
         properties = "notify.dispatch-interval-ms=3600000")
 @Import(ScheduledDispatchTest.TimeConfig.class)
 @Testcontainers
-class ScheduledDispatchTest {
+class ScheduledDispatchTest extends NotifyHttpTest {
 
     private static final String TEMPLATE_CODE = "SEAT_REMIND_BEFORE";
 

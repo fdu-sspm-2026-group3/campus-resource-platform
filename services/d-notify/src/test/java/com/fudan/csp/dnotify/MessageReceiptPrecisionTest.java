@@ -39,7 +39,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 })
 @Import(MessageReceiptPrecisionTest.Infrastructure.class)
 @Testcontainers
-class MessageReceiptPrecisionTest {
+class MessageReceiptPrecisionTest extends NotifyHttpTest {
     private static final String API = "/api/d/notify/v1/messages";
     private static final String ROUND_UP = "2026-11-23T03:34:42.759258812Z";
     private static final String ROUND_DOWN = "2026-11-23T03:34:42.157629084Z";

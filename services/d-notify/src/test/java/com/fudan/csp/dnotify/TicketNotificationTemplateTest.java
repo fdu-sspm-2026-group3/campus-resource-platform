@@ -36,7 +36,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         properties = "notify.dispatch-interval-ms=3600000")
 @ExtendWith(OutputCaptureExtension.class)
 @Testcontainers
-class TicketNotificationTemplateTest {
+class TicketNotificationTemplateTest extends NotifyHttpTest {
     private static final String API = "/api/d/notify/v1";
     private static final String ASSIGNED = "TICKET_ASSIGNED";
     private static final String RESULT = "TICKET_ACCEPTANCE_RESULT";
