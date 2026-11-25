@@ -8,11 +8,21 @@ export function useCheckinScreen(clock: ScreenClock = defaultClock) {
   const room = ref(''), bearerInput = ref(''), code = ref<DailyCode | null>(null)
   const loading = ref(false), error = ref(''), active = ref(false)
   let bearer = '', boundRoom = '', generation = 0, controller: AbortController | null = null
-  let timer: Timer | null = null, disposed = false
+  let timer: Timer | null = null, expiryTimer: Timer | null = null, disposed = false
   function cancelTimer() { if (timer !== null) clock.clearTimer(timer); timer = null }
+  function hideCode() {
+    code.value = null
+    if (expiryTimer !== null) clock.clearTimer(expiryTimer)
+    expiryTimer = null
+  }
+  function armExpiry() {
+    if (expiryTimer !== null) clock.clearTimer(expiryTimer)
+    if (code.value) expiryTimer = clock.setTimer(() => { hideCode(); void refresh() },
+      Math.max(1, Date.parse(code.value.expiresAt) - clock.now()))
+  }
   function disconnect() {
     generation++; cancelTimer(); controller?.abort(); controller = null
-    bearer = ''; boundRoom = ''; bearerInput.value = ''; code.value = null
+    bearer = ''; boundRoom = ''; bearerInput.value = ''; hideCode()
     loading.value = false; active.value = false; error.value = ''
   }
   const stop = watch(room, disconnect, { flush: 'sync' })
@@ -25,7 +35,7 @@ export function useCheckinScreen(clock: ScreenClock = defaultClock) {
   async function refresh() {
     if (disposed || !bearer || !active.value || loading.value) return
     cancelTimer()
-    if (code.value && (!valid(code.value) || clock.now() >= Date.parse(code.value.expiresAt))) code.value = null
+    if (code.value && (!valid(code.value) || clock.now() >= Date.parse(code.value.expiresAt))) hideCode()
     const current = ++generation, request = new AbortController()
     controller = request; loading.value = true; error.value = ''
     const timeout = clock.setTimer(() => request.abort(), 10_000)
@@ -33,10 +43,10 @@ export function useCheckinScreen(clock: ScreenClock = defaultClock) {
       const value = await fetchDailyCode(boundRoom, bearer, request.signal)
       if (current !== generation || disposed) return
       if (!valid(value)) throw new DeviceFailure(0)
-      code.value = value
+      code.value = value; armExpiry()
     } catch (failure) {
       if (current !== generation || disposed) return
-      code.value = null
+      hideCode()
       if (failure instanceof DeviceFailure && (failure.status === 401 || failure.status === 403)) {
         disconnect(); error.value = failure.message
       } else error.value = '日码暂不可用，请检查设备网络后重试。'
@@ -59,7 +69,7 @@ export function useCheckinScreen(clock: ScreenClock = defaultClock) {
     await refresh()
   }
   function wake() {
-    if (code.value && !valid(code.value)) code.value = null
+    if (code.value && !valid(code.value)) hideCode()
     void refresh()
   }
   return { room, bearerInput, code, loading, error, active, connect, refresh, disconnect, wake,
