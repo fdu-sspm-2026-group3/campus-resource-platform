@@ -1,0 +1,113 @@
+import { test, before, after, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { resolve, dirname } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const require = createRequire(resolve('web/package.json'))
+const { createSSRApp } = require('vue')
+const { renderToString } = require('@vue/server-renderer')
+const { createServer } = await import(pathToFileURL(resolve(dirname(require.resolve('vite/package.json')), 'dist/node/index.js')).href)
+let server, Page, session
+const originalFetch = globalThis.fetch
+const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+const booking = { bookingId: 19, roomId: 7, applicantId: 2, date: '2026-11-26',
+  timeFrom: '2026-11-26T01:00:00Z', timeTo: '2026-11-26T02:00:00Z',
+  purpose: '课程小组讨论', expectedAttendees: 8, status: 'PENDING_L1', currentLevel: 1,
+  approvalChain: [{ level: 1, approverId: 3, status: 'PENDING' }], syncStatus: 'NOT_REQUIRED' }
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { 'Content-Type': 'application/json' },
+})
+before(async () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: () => null, setItem() {}, removeItem() {},
+  } })
+  server = await createServer({ root: resolve('web'), server: { middlewareMode: true }, appType: 'custom' })
+  Page = (await server.ssrLoadModule('/src/student/room-booking/Index.vue')).default
+  session = (await server.ssrLoadModule('/src/shared/auth/session.ts')).identitySession
+})
+afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
+after(async () => {
+  await server?.close()
+  if (storageDescriptor) Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
+  else delete globalThis.localStorage
+})
+const profile = permissions => ({ id: 2, username: 'test.student', displayName: '学生',
+  departmentId: null, roles: [], permissions })
+const state = async () => {
+  session.profile.value = profile(['ROOM_BOOKING_SUBMIT'])
+  const { useRoomBooking } = await server.ssrLoadModule('/src/student/room-booking/model.ts')
+  return useRoomBooking()
+}
+const fill = model => Object.assign(model.form, {
+  roomId: 7, date: '2026-11-26', fromHour: '09', toHour: '10',
+  purpose: '课程小组讨论', expectedAttendees: 8, contactPhone: '00000000000',
+})
+
+test('req_m2_002_real_vue_exposes_application_form_and_history', async () => {
+  session.profile.value = profile(['ROOM_BOOKING_SUBMIT'])
+  const html = await renderToString(createSSRApp(Page))
+  for (const label of ['教室', '日期', '开始时间', '结束时间', '用途', '预计人数', '联系电话', '我的申请'])
+    assert.ok(html.includes(label), '缺少申请功能：' + label)
+  assert.ok(!html.includes('此页面尚未实现'))
+})
+test('req_m2_001_permissionless_student_can_read_history_without_submission', async () => {
+  session.profile.value = profile([])
+  const html = await renderToString(createSSRApp(Page))
+  assert.ok(html.includes('我的申请'))
+  assert.ok(html.includes('没有整教室申请权限'))
+  assert.ok(!html.includes('<form'))
+})
+test('req_m2_002_double_submit_and_network_retry_share_intent_then_edit_changes_key', async () => {
+  const model = await state(); fill(model)
+  const writes = []
+  let release
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') {
+      writes.push({ path, body: JSON.parse(options.body), key: options.headers['Idempotency-Key'] })
+      if (writes.length === 1) return new Promise(resolve => { release = resolve })
+      return json(booking, 201)
+    }
+    return json({ items: [booking], total: 1, page: 1, pageSize: 20 })
+  }
+  const first = model.submit(), duplicate = model.submit()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(writes.length, 1)
+  release(Promise.reject(new Error('response lost')))
+  await Promise.all([first, duplicate])
+  assert.ok(model.error.value.includes('网络'))
+  assert.equal(model.form.contactPhone, '00000000000')
+  await model.submit()
+  assert.equal(writes[1].key, writes[0].key)
+  assert.equal(writes[1].body.timeFrom, '2026-11-26T09:00:00+08:00')
+  assert.equal(model.form.contactPhone, '')
+  fill(model); model.form.purpose = '修改后的用途'
+  await model.submit()
+  assert.notEqual(writes[2].key, writes[1].key)
+})
+test('req_m2_007_student_history_is_scoped_and_finalized_cancellation_never_sent', async () => {
+  const model = await state()
+  const requests = []
+  globalThis.fetch = async (path, options = {}) => {
+    requests.push({ path, method: options.method })
+    return json({ items: [booking], total: 1, page: 1, pageSize: 20 })
+  }
+  await model.load()
+  assert.ok(requests[0].path.includes('applicantId=2'))
+  await model.cancel({ ...booking, status: 'APPROVED' })
+  assert.equal(requests.filter(row => row.method === 'POST').length, 0)
+  assert.ok(model.error.value.includes('待审批'))
+})
+test('req_m2_007_detail_failure_clears_previous_record_instead_of_showing_another_application', async () => {
+  const model = await state()
+  globalThis.fetch = async path => path.includes('/timeline')
+    ? json({ bookingId: 19, records: [{ id: 1, action: 'SUBMITTED', occurredAt: booking.timeFrom }] })
+    : json(booking)
+  await model.open(19)
+  assert.equal(model.detail.value.bookingId, 19)
+  globalThis.fetch = async () => json({ code: 'FORBIDDEN_MISSING_PERMISSION', message: '无权查看' }, 403)
+  await model.open(20)
+  assert.equal(model.detail.value, null)
+  assert.deepEqual(model.records.value, [])
+  assert.ok(model.error.value.includes('无权查看'))
+})
