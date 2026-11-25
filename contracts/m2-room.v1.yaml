@@ -87,6 +87,17 @@ x-approval-recheck-task:
   sequence: "contract(m2-room) → test(m2-room) 真实红测试 → fix(m2-room) → docs"
   decision: "采用事务外 HTTP 复查并在提交事务中重新校验状态；不在数据库锁内等待上游。"
   limitation: "availability-check 不是资源锁；检查与阻断之间的跨服务竞争仍待 U-08 冻结。"
+x-web-consumption:
+  requirements: ["REQ-M2-002", "REQ-M2-007", "REQ-M1-013"]
+  routes: ["/student/room-booking", "/admin/room"]
+  policy: |
+    学生列表显式按当前申请人筛选，详情和时间线仍由后端校验归属。
+    管理列表只显示后端当前主体可见结果；只有当前指定审批人且有当前审批权限才展示操作。
+    写请求的一次意图使用固定幂等键，重复点击共用请求；网络失败保留表单和键，编辑形成新意图。
+    202 DOWNSTREAM_SYNC_PENDING 表示状态已保存，不能当作失败重新创建审批；刷新详情查看 syncStatus。
+    待审批申请允许本人撤销，APPROVED 不展示直接取消；不推测尚未确认的撤销审批流程。
+    时区显式采用 Asia/Shanghai，起止整点；时长限制由服务端读取教室配置并执行，不在网页硬编码60。
+    学生界面在375px下可用；手机号只在提交输入，不放入列表、详情或缓存。
 servers:
   - { url: "http://localhost:18082/api/m2/v1", description: "dev" }
   - { url: "http://localhost:28082/api/m2/v1", description: "test" }
