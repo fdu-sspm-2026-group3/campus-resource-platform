@@ -111,7 +111,7 @@ class NotifySecurityTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notify_message", Integer.class)).isZero();
     }
     @Test void req_d_002_disabledAccountAndCachedPublicKeyAreHandled() {
-        assertThat(call(HttpMethod.GET, "/channels", ID.token(12, null), null, null)
+        assertThat(call(HttpMethod.GET, "/messages", ID.token(12, null), null, null)
                 .getStatusCode().value()).isEqualTo(200);
         int jwksRequests = ID.jwksRequests.get();
         ID.identityStatus.set(401);
