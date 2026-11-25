@@ -52,6 +52,8 @@ class Workflow:
         prefix = "/api/d/" + service + "/v1" if service in ("identity", "space", "notify") else "/api/" + service + "/v1"
         if service == "m2":
             prefix = "/api/m2/v2"
+        if service == "space":
+            prefix = "/api/d/space/v2/consumer"
         value = self.settings.get("baseUrls", {}).get(service, f"http://localhost:{ports[service]}{prefix}")
         require(isinstance(value, str), "Unsafe E2E endpoint")
         url = urllib.parse.urlsplit(value)
@@ -59,8 +61,10 @@ class Workflow:
             loopback = url.hostname == "localhost" or ipaddress.ip_address(url.hostname).is_loopback
         except (ValueError, TypeError):
             loopback = False
+        valid_path = (url.path == "/api/d/space/v2/consumer" if service == "space"
+                      else url.path.endswith(("/v1", "/v2")))
         require(url.scheme in ("http", "https") and url.hostname and not url.username and not url.password
-                and not url.query and not url.fragment and url.path.endswith(("/v1", "/v2"))
+                and not url.query and not url.fragment and valid_path
                 and (url.scheme == "https" or loopback), "Unsafe E2E endpoint")
         require(service != "m2" or url.path.endswith("/v2"), "M2 E2E requires v2 endpoint")
         return value.rstrip("/")

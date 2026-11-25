@@ -59,8 +59,11 @@ class WorkflowHttpState:
             return 200, {"id": self.ids[role]}
         if path.endswith("/authorize"):
             return 200, {"allowed": body["permission"] == "ROOM_BOOKING_APPROVE", "matchedRoles": [], "reason": "FIXTURE"}
-        if "/open-windows" in path:
-            return 200, {"windows": [{"from": "09:00", "to": "12:00"}]}
+        if path == "/api/d/space/v2/consumer/rooms/7":
+            return 200, {"roomId": 7, "roomType": "LAB", "type": "LAB", "active": True}
+        if path == "/api/d/space/v2/consumer/rooms/7/open-windows":
+            return 200, {"roomId": 7, "date": query["date"][0], "available": True,
+                         "exceptionReason": None, "windows": [{"from": "09:00", "to": "12:00"}]}
         if "/availability-check?" in request["path"]:
             return 200, {"bookable": not self.active(query)}
         if "/available-seats?" in request["path"]:
@@ -197,7 +200,7 @@ class WorkflowOrchestrationTests(unittest.TestCase):
         state = WorkflowHttpState()
         with http_fixture(state.dispatch) as (origin, requests), redirect_stdout(io.StringIO()) as output:
             workflow = configured(origin)
-            workflow.room_data = {"type": "LAB"}
+            workflow.room_data = workflow.call("space", "/rooms/7", role="student")
             workflow.settings.update({role: {"username": role, "password": "fixture"}
                                       for role in ("approver1", "approver2")})
             workflow.approval()
@@ -206,6 +209,8 @@ class WorkflowOrchestrationTests(unittest.TestCase):
             self.assertEqual(1, sum(b["status"] == "REJECTED" for b in state.bookings.values()))
             self.assertTrue(any("/api/m2/v2/" in r["path"] for r in requests))
             self.assertFalse(any("/api/m2/v1/" in r["path"] for r in requests))
+            self.assertTrue(any(r["path"] == "/api/d/space/v2/consumer/rooms/7" for r in requests))
+            self.assertTrue(any("/api/d/space/v2/consumer/rooms/7/open-windows?" in r["path"] for r in requests))
 
 
 if __name__ == "__main__":
