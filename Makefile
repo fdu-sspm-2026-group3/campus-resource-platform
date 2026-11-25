@@ -27,6 +27,7 @@ ENV_COMPOSE_OVERRIDE = $(if $(filter file,$(origin COMPOSE_FILES)),COMPOSE_FILES
 
 include scripts/identity-tools.mk
 include scripts/production-tools.mk
+include scripts/cloud-tools.mk
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat
@@ -357,3 +358,4 @@ test-web-ci: ## 验证三组网页行为实际接入必需CI门禁
 	@$(PYTHON) -B tests/infra/test_web_workflow.py -v
 
 check: test-web-ci
+check: test-cloud
