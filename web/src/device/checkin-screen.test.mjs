@@ -53,6 +53,22 @@ test('req_m1_005_expiry_hides_old_code_before_rotation_and_clock_wakeup', async 
   assert.equal(model.code.value.date, '2026-11-26')
   model.dispose(); assert.equal(clock.timers.size, 0)
 })
+test('req_m1_005_inflight_refresh_crossing_midnight_cannot_keep_expired_code_visible', async () => {
+  const { model, clock } = await state()
+  globalThis.fetch = async () => json(day)
+  await model.connect()
+  let release
+  globalThis.fetch = () => new Promise(resolve => { release = resolve })
+  const pending = model.refresh()
+  clock.time = Date.parse(day.expiresAt)
+  for (const [id, timer] of [...clock.timers]) {
+    if (timer.delay <= 1000) { clock.timers.delete(id); timer.fn() }
+  }
+  assert.equal(model.code.value, null)
+  release(json(day)); await pending
+  assert.equal(model.code.value, null)
+  model.dispose()
+})
 test('req_m1_005_mismatched_room_date_code_and_expiry_never_displayed', async () => {
   for (const change of [{ roomId: 8 }, { date: '2026-11-24' }, { code: 'unsafe' },
     { expiresAt: '2026-11-25T17:00:00Z' }, { expiresAt: '2026-11-25T15:00:00Z' }]) {
