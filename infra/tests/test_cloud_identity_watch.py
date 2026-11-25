@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -74,6 +75,38 @@ class IdentityWatchTest(unittest.TestCase):
             path.chmod(0o644)
             with self.assertRaises(Exception):
                 mod.configuration(path)
+
+    def test_req_p_014_watch_cannot_overwrite_its_config_or_accept_non_path_values(self):
+        mod = module()
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.fixture_config(Path(folder))
+            original = json.loads(path.read_text())
+            for change in ({"token_file": str(path)}, {"token_env_file": str(path)},
+                           {"credentials_file": 42}, {"base_url": 42}):
+                path.write_text(json.dumps(original | change))
+                before = path.read_bytes()
+                with self.subTest(field=next(iter(change))):
+                    with self.assertRaises(mod.Failure):
+                        mod.configuration(path)
+                    self.assertEqual(before, path.read_bytes())
+
+    def test_req_p_014_install_rejects_root_and_wrong_unit_name_before_systemctl(self):
+        mod = module()
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.fixture_config(Path(folder))
+            directory = Path(folder) / "units"
+            directory.mkdir(mode=0o700)
+            unit = mod.prepare(path, directory, sys.executable)
+            with patch.object(mod.sys, "platform", "linux"), patch.object(mod.os, "getuid", return_value=0):
+                with self.assertRaisesRegex(mod.Failure, "LINUX_NON_ROOT"):
+                    mod.install(path)
+            renamed = unit.with_name("unrelated.service")
+            unit.rename(renamed)
+            with patch.object(mod.sys, "platform", "linux"), patch.dict(
+                    os.environ, IDENTITY_WATCH_UNIT_FILE=str(renamed), IDENTITY_WATCH_PYTHON=sys.executable), \
+                    patch.object(mod.Path, "home", return_value=Path(folder) / "home"):
+                with self.assertRaisesRegex(mod.Failure, "WATCH_UNIT_NAME_MISMATCH"):
+                    mod.install(path)
 
     def test_req_p_014_watch_uses_real_http_and_publishes_all_m1_slots(self):
         module()
