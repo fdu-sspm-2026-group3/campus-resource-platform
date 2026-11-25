@@ -588,6 +588,41 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/Unavailable' }
+  /configs/{key}:initialize:
+    description: |
+      为实际教室显式初始化时长；配置本身不建立或证明空间资源存在。
+      当前SYSTEM_CONFIG_WRITE校验先于回放。配置、version=1历史与回执同事务。
+      同键同请求回放首次201；同键异体409；已有配置遇新键409，不覆盖。
+      roomId须为无前导零的正int64。普通PUT继续只修改已有配置。
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+      - { $ref: '#/components/parameters/CallerService' }
+      - { name: key, in: path, required: true, schema: { type: string, maxLength: 128, pattern: '^m2\.room\.[1-9][0-9]*\.max-booking-minutes$' } }
+    post:
+      operationId: initializeRoomDurationConfig
+      summary: 初始化新教室最长预约时间
+      x-requirements: [REQ-D-005, REQ-M2-002]
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value]
+              properties: { value: { type: integer, minimum: 60, maximum: 2147483647 } }
+      responses:
+        '201':
+          description: 已初始化；回放返回首次配置；历史old_value为空
+          headers: { ETag: { schema: { type: string }, description: 带双引号的首次版本值 } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ConfigEntry' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /configs/{key}:
     description: |
       M2 按教室读取预约时长上限。键名为 m2.room.<roomId>.max-booking-minutes，
