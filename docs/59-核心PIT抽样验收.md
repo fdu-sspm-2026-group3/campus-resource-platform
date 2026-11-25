@@ -127,6 +127,12 @@ WorkflowNodes八条存活交owner补测：第103行expire事务调用被移除�
 同事务更新申请及事件outbox、扫描准确计数且不重复产生事件；
 不能只看申请状态或忽略扫描返回值就认为超时全链已覆盖。
 
+给Pauli优先的一项真实边界：构造一个到期的两级链，expireDue返回1，
+当前节点EXPIRED、未开始节点CANCELLED，申请结束与事件outbox同事务，
+再次扫描返回0且不重复事件。该项针对98/107/112/113行，其他存活仍保留。
+用户要求有限收尾，writer真正双worker当前轮结束后不再重复同范围；
+需要owner新增有意义行为测试后才触发下一次业务候选验证。
+
 writer单类首轮900.44秒退出124，summary为PIT_XML_REQUIRED，
 /private/tmp/csp-core-pit-m2-writer-first保留部分HTML与未完整XML。
 扫描实际71变异，部分HTML49 KILLED、15 SURVIVED、3 NO_COVERAGE，
@@ -191,6 +197,8 @@ make -f Makefile -f tests/quality/core-pit.mk core-pit \
 
 PIT_STAGE固定选m3/identity/m1/m2/notify，或完整分区m2-rule/m2-writer/m2-nodes；
 每组一个新证据目录，拒绝覆盖旧报告。PIT_THREADS默认1，可显式2。
+合入独立行为补测后，m1-followup与notify-followup保留原类/原测试，
+只追加已交付的行为测试类，避免复现时遗漏补测又跑旧报告。
 主可直接第二个-f，无需修改共享Make。PIT core使用真实数据库但不部署，
 不执行SMTP外部发信；测试SMTP夹具若被原通知测试使用仅本地测试收件。
 尚需M2/通知实际报告及存活交接，不把当前工具绿宣称整轮核心全达标。
