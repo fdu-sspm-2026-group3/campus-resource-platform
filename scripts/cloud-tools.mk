@@ -21,6 +21,15 @@ test-cloud-workflow:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_workflow.py' -v
 
 .PHONY: cloud-bootstrap cloud-doctor cloud-deploy-test cloud-deploy-prod cloud-rollback
+.PHONY: cloud-source-probe
+cloud-source-probe: ## 只读验证Docker源公钥、InRelease签名和amd64索引SHA256
+	@bash scripts/cloud-source-probe.sh
+.PHONY: cloud-source-probe-container
+cloud-source-probe-container: ## 使用已有本地含gpg镜像只读验证签名源（不拉镜像）
+	@test -n "$(CLOUD_PROBE_IMAGE)" || (echo CLOUD_PROBE_IMAGE_REQUIRED >&2; exit 1)
+	@docker run --rm --pull=never --user 0 --entrypoint /bin/bash \
+	  -e CLOUD_APT_SOURCE="$(CLOUD_APT_SOURCE)" -v "$(CURDIR):/workspace:ro" \
+	  -w /workspace "$(CLOUD_PROBE_IMAGE)" scripts/cloud-source-probe.sh
 cloud-bootstrap: ## Ubuntu22.04 amd64 安装签名 Docker 包及工具，不注册 runner
 	@bash scripts/cloud-bootstrap.sh
 cloud-doctor: ## 只读验证云主机、Docker、配置、秘密文件及可信来源
