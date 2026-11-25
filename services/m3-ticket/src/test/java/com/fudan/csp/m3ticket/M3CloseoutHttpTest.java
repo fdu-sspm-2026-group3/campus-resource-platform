@@ -142,7 +142,7 @@ class M3CloseoutHttpTest {
         var headers = new HttpHeaders();
         headers.setBearerAuth(IDENTITY.token("12", List.of("TICKET_MANAGE", "TICKET_DISPATCH")));
         headers.set("X-Request-Id", "10000000-0000-4000-8000-000000000001");
-        if (key != null) headers.set("Idempotency-Key", key);
+        if (key != null) headers.set("Idempotency-Key", "closeout-" + key);
         return http.exchange("/api/m3/v1" + path, HttpMethod.valueOf(method), new HttpEntity<>(body, headers), JsonNode.class);
     }
     private static void respond(HttpExchange exchange, int status, Object body) throws java.io.IOException {
