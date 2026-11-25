@@ -74,7 +74,11 @@ public class BookingWorkflowService {
         // Only the creator attempts the first HTTP. A retry arriving during it preserves the accepted result.
         boolean sent = applied.created() && applied.outboxId() != null && dispatcher.initial(applied.outboxId());
         JsonNode response = sent ? queries.projection(id) : applied.receipt().body();
-        return queries.finalizeReceipt(applied.receipt(), sent ? 200 : applied.receipt().status(), response, clock.instant());
+        boolean conflict = sent && "REJECTED".equals(response.path("status").asText());
+        if (conflict) response = json.valueToTree(java.util.Map.of("code", "ROOM_TIME_CONFLICT",
+                "message", "M1确认申请时段资源冲突", "traceId", trace,
+                "details", java.util.Map.of("bookingId", id, "status", "REJECTED")));
+        return queries.finalizeReceipt(applied.receipt(), sent ? conflict ? 409 : 200 : applied.receipt().status(), response, clock.instant());
     }
 
     public JsonNode detail(long id, Jwt jwt, String trace) {

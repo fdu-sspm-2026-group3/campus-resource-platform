@@ -90,21 +90,21 @@ public class BookingApprovalWriter {
         Integer nextLevel = null;
         if ("approve".equals(operation)) {
             nextLevel = nodes.next(booking);
-            target = nextLevel == null ? cancellation ? "CANCELLED" : "APPROVED"
+            target = nextLevel == null ? cancellation ? "CANCELLED" : "APPROVAL_PENDING_SYNC"
                     : (cancellation ? "CANCEL_PENDING_L" : "PENDING_L") + nextLevel;
         }
         nodes.finish(booking, nodeStatus, nextLevel, now); nodes.updateBooking(booking, target, nextLevel, now);
         nodes.record(booking, cancellation ? "reject".equals(operation) ? "CANCEL_REJECTED" : "CANCEL_APPROVED" : nodeStatus,
                 actor, opinion, target, trace, null, now);
         Long outboxId = null;
-        if ("APPROVED".equals(target) && !cancellation) {
+        if ("APPROVAL_PENDING_SYNC".equals(target) && !cancellation) {
             JsonNode bookingBody = repository.projection(id);
             var payload = json.createObjectNode();
             payload.put("roomId", bookingBody.path("roomId").asLong()); payload.put("scope", "WHOLE_ROOM");
             payload.put("source", "M2_APPROVAL"); payload.put("sourceRef", String.valueOf(id));
             payload.put("timeFrom", bookingBody.path("timeFrom").asText()); payload.put("timeTo", bookingBody.path("timeTo").asText());
             payload.put("reason", "教室申请审批通过"); payload.put("requestedBy", actor);
-            outboxId = outbox.enqueue(id, "BLOCK_ROOM", payload, now);
+            outboxId = outbox.enqueue(id, "CLAIM_ROOM", payload, now);
         }
         if ("CANCELLED".equals(target) && cancellation) {
             outboxId = outbox.enqueue(id, "RELEASE_ROOM", json.valueToTree(Map.of("source", "M2_APPROVAL", "sourceRef", "" + id,

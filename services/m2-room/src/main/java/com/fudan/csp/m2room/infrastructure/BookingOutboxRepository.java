@@ -22,7 +22,7 @@ public class BookingOutboxRepository {
                         + "next_retry_at,created_at,updated_at) VALUES (:booking,:action,:key,CAST(:payload AS jsonb),:now,:now,:now)"
                         + " ON CONFLICT(booking_id,action) DO UPDATE SET id=m2_writeback_outbox.id RETURNING id",
                 new MapSqlParameterSource("booking", booking).addValue("action", action)
-                        .addValue("key", "M2_APPROVAL:" + booking + ":" + ("BLOCK_ROOM".equals(action) ? "block" : "release"))
+                        .addValue("key", "M2_APPROVAL:" + booking + ":" + ("RELEASE_ROOM".equals(action) ? "release" : "block"))
                         .addValue("payload", payload.toString()).addValue("now", BookingSubmissionRepository.at(now)), Long.class);
         return id;
     }
@@ -40,7 +40,7 @@ public class BookingOutboxRepository {
                         + (firstId == null ? "" : " AND o.id=:id AND o.attempts=0 AND o.last_error IS NULL"
                         + " AND o.next_retry_at=o.created_at")
                         + " AND (o.action<>'RELEASE_ROOM' OR NOT EXISTS(SELECT 1 FROM m2_writeback_outbox b"
-                        + " WHERE b.booking_id=o.booking_id AND b.action='BLOCK_ROOM' AND b.status<>'SENT'))"
+                        + " WHERE b.booking_id=o.booking_id AND b.action IN ('BLOCK_ROOM','CLAIM_ROOM') AND b.status<>'SENT'))"
                         + " ORDER BY o.next_retry_at,o.id LIMIT 50 FOR UPDATE OF o SKIP LOCKED)"
                         + " RETURNING id,booking_id,action,idempotency_key,payload::text,attempts",
                 new MapSqlParameterSource("now", BookingSubmissionRepository.at(now))
