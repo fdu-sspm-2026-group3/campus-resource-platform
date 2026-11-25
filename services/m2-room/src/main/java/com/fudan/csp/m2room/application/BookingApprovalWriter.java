@@ -7,6 +7,7 @@ import com.fudan.csp.m2room.infrastructure.BookingSubmissionRepository;
 import com.fudan.csp.m2room.infrastructure.BookingWorkflowRepository;
 import com.fudan.csp.m2room.infrastructure.BookingWorkflowRepository.OperationReceipt;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class BookingApprovalWriter {
     public record Applied(OperationReceipt receipt, Long outboxId, boolean created) {}
+    public record ApprovalCheck(long roomId, Instant from, Instant to) {}
     private final BookingWorkflowRepository repository;
     private final BookingOutboxRepository outbox;
     private final JdbcTemplate jdbc;
@@ -28,27 +30,35 @@ public class BookingApprovalWriter {
         clock = clocks.getIfAvailable(Clock::systemUTC);
     }
 
+    /** Release the local lock before HTTP; apply revalidates the state and receipt after the check. */
+    @Transactional
+    public ApprovalCheck approvalCheck(long id, long actor, String key, String hash) {
+        var booking = repository.lock(id);
+        requireOwner(id, actor, false, booking);
+        var existing = repository.receipt(actor, id, "approve", key);
+        if (existing.isPresent()) {
+            if (!hash.equals(existing.get().hash())) throw BookingFailure.reused();
+            return null;
+        }
+        requirePending(id, actor, false, booking);
+        var body = repository.projection(id);
+        return new ApprovalCheck(body.path("roomId").asLong(), Instant.parse(body.path("timeFrom").asText()),
+                Instant.parse(body.path("timeTo").asText()));
+    }
+
     @Transactional
     public Applied apply(long id, long actor, String operation, String key, String hash, String opinion, String trace) {
         var booking = repository.lock(id);
         boolean cancel = "cancel".equals(operation);
-        if (cancel ? booking.applicant() != actor : !repository.isApprover(id, actor)) {
-            throw new BookingFailure(403, cancel ? "FORBIDDEN_MISSING_PERMISSION" : "NOT_CURRENT_APPROVER",
-                    cancel ? "只有申请人可以撤销申请" : "不是该申请的指定审批人");
-        }
+        requireOwner(id, actor, cancel, booking);
         // Lock first, then re-read the receipt: concurrent same-key retries see the committed result.
         var existing = repository.receipt(actor, id, operation, key);
         if (existing.isPresent()) {
             if (!hash.equals(existing.get().hash())) throw BookingFailure.reused();
             return new Applied(existing.get(), outbox.forBooking(id).orElse(null), false);
         }
-        if (!booking.status().startsWith("PENDING_L")) {
-            throw new BookingFailure(409, "BOOKING_ALREADY_FINALIZED", "申请已结束，不能再次处理");
-        }
+        requirePending(id, actor, cancel, booking);
         int level = booking.level();
-        if (!cancel && repository.currentApprover(id, level) != actor) {
-            throw new BookingFailure(403, "NOT_CURRENT_APPROVER", "不是当前节点审批人");
-        }
         var now = clock.instant(); var at = BookingSubmissionRepository.at(now);
         String nodeStatus = cancel ? "CANCELLED" : "reject".equals(operation) ? "REJECTED" : "APPROVED";
         String target = nodeStatus;
@@ -87,5 +97,21 @@ public class BookingApprovalWriter {
         var receipt = repository.saveReceipt(actor, id, operation, key, hash, httpStatus, response,
                 outboxId == null, now);
         return new Applied(receipt, outboxId, true);
+    }
+
+    private void requireOwner(long id, long actor, boolean cancel, BookingWorkflowRepository.Booking booking) {
+        if (cancel ? booking.applicant() != actor : !repository.isApprover(id, actor)) {
+            throw new BookingFailure(403, cancel ? "FORBIDDEN_MISSING_PERMISSION" : "NOT_CURRENT_APPROVER",
+                    cancel ? "只有申请人可以撤销申请" : "不是该申请的指定审批人");
+        }
+    }
+
+    private void requirePending(long id, long actor, boolean cancel, BookingWorkflowRepository.Booking booking) {
+        if (!booking.status().startsWith("PENDING_L")) {
+            throw new BookingFailure(409, "BOOKING_ALREADY_FINALIZED", "申请已结束，不能再次处理");
+        }
+        if (!cancel && repository.currentApprover(id, booking.level()) != actor) {
+            throw new BookingFailure(403, "NOT_CURRENT_APPROVER", "不是当前节点审批人");
+        }
     }
 }

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fudan.csp.m2room.infrastructure.BookingWorkflowRepository;
 import com.fudan.csp.m2room.infrastructure.BookingWorkflowRepository.OperationReceipt;
 import com.fudan.csp.m2room.infrastructure.IdentityAuthorizationClient;
+import com.fudan.csp.m2room.infrastructure.SubmissionChecksClient;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -19,14 +20,16 @@ public class BookingWorkflowService {
     private final BookingWritebackDispatcher dispatcher;
     private final BookingWorkflowRepository queries;
     private final IdentityAuthorizationClient identity;
+    private final SubmissionChecksClient checks;
     private final ObjectMapper json;
     private final Clock clock;
 
     public BookingWorkflowService(BookingApprovalWriter writer, BookingWritebackDispatcher dispatcher,
             BookingWorkflowRepository queries, IdentityAuthorizationClient identity,
-            ObjectMapper json, ObjectProvider<Clock> clocks) {
+            SubmissionChecksClient checks, ObjectMapper json, ObjectProvider<Clock> clocks) {
         this.writer = writer; this.dispatcher = dispatcher; this.queries = queries; this.identity = identity;
         this.json = json; this.clock = clocks.getIfAvailable(Clock::systemUTC);
+        this.checks = checks;
     }
 
     public OperationReceipt operate(long id, Jwt jwt, String action, String key, JsonNode body, String trace) {
@@ -45,7 +48,12 @@ public class BookingWorkflowService {
             hash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
                     .digest(normalized.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
-        var applied = writer.apply(id, Long.parseLong(jwt.getSubject()), action, key, hash, opinion, trace);
+        long actor = Long.parseLong(jwt.getSubject());
+        if ("approve".equals(action)) {
+            var check = writer.approvalCheck(id, actor, key, hash);
+            if (check != null) checks.availability(check.roomId(), check.from(), check.to(), trace);
+        }
+        var applied = writer.apply(id, actor, action, key, hash, opinion, trace);
         if (applied.receipt().finalized()) return applied.receipt();
         // Only the creator attempts the first HTTP. A retry arriving during it preserves the accepted result.
         boolean sent = applied.created() && applied.outboxId() != null && dispatcher.initial(applied.outboxId());

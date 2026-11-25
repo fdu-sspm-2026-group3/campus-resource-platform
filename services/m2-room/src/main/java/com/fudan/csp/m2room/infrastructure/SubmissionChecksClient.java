@@ -5,6 +5,7 @@ import com.fudan.csp.m2room.application.BookingFailure;
 import com.fudan.csp.m2room.application.BookingRequest;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -61,13 +62,17 @@ public class SubmissionChecksClient {
     }
 
     public void availability(BookingRequest request, String trace) {
+        availability(request.roomId(), request.from(), request.to(), trace);
+    }
+
+    public void availability(long roomId, Instant from, Instant to, String trace) {
         if (serviceToken.isBlank()) throw BookingFailure.upstream();
         String path = UriComponentsBuilder.fromPath("/availability-check")
-                .queryParam("roomId", request.roomId()).queryParam("from", request.from())
-                .queryParam("to", request.to()).build().encode().toUriString();
+                .queryParam("roomId", roomId).queryParam("from", from)
+                .queryParam("to", to).build().encode().toUriString();
         JsonNode result = get(m1, path, serviceToken, trace, false);
         if (!result.path("roomId").isIntegralNumber() || !result.path("roomId").canConvertToLong()
-                || result.path("roomId").longValue() != request.roomId()
+                || result.path("roomId").longValue() != roomId
                 || !result.path("bookable").isBoolean() || !result.path("conflicts").isArray()
                 || !nonnegativeInteger(result.path("totalSeats"))
                 || !nonnegativeInteger(result.path("occupiedSeats"))) throw BookingFailure.upstream();
