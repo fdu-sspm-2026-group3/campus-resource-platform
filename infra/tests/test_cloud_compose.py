@@ -38,7 +38,7 @@ class CloudComposeTest(unittest.TestCase):
                 seen.add(port["published"])
                 self.assertGreater(float(service["cpus"]), 0)
                 self.assertGreater(service["pids_limit"], 0)
-                self.assertGreater(service["mem_limit"], 0)
+                self.assertGreater(int(service["mem_limit"]), 0)
                 self.assertEqual({"max-file": "3", "max-size": "10m"}, service["logging"]["options"])
             for name in APPS:
                 self.assertEqual(environment, config["services"][name]["environment"]["SPRING_PROFILES_ACTIVE"])
