@@ -3,10 +3,30 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { identitySession } from '@/shared/auth/session'
 import { authGeneration } from '@/shared/auth/token'
+import { mayVisit } from '@/shared/auth/policy'
 
 const route = useRoute()
 const router = useRouter()
 const profile = identitySession.profile
+const isDevice = computed(() => route.path.startsWith('/device/'))
+const destinations = [
+  { path: '/student/seat', label: '座位预约' },
+  { path: '/student/booking', label: '我的预约' },
+  { path: '/student/room-booking', label: '教室申请' },
+  { path: '/student/repair', label: '报修与工单' },
+  { path: '/student/violations', label: '我的违约' },
+  { path: '/admin/seat', label: '空间管理' },
+  { path: '/admin/room', label: '教室审批' },
+  { path: '/admin/ticket', label: '工单管理' },
+  { path: '/admin/operations/statistics', label: '运营统计' },
+  { path: '/admin/operations/violations', label: '违约管理' },
+  { path: '/admin/operations/history', label: '状态追溯' },
+  { path: '/admin/notify', label: '通知管理' },
+  { path: '/admin/identity', label: '身份与权限' },
+]
+const navigation = computed(() => profile.value
+  ? destinations.filter(item => mayVisit(profile.value!, item.path))
+  : destinations.filter(item => item.path === '/student/seat'))
 const viewKey = computed(() => route.path === '/login' ? route.path : route.path + ':' + authGeneration.value)
 function logout() { identitySession.clear(); void router.push('/login') }
 
@@ -16,14 +36,10 @@ const isAdmin = computed(() => route.path.startsWith('/admin'))
 
 <template>
   <div class="app-shell" :class="isAdmin ? 'app-shell--admin' : 'app-shell--student'">
-    <header class="app-header">
+    <header v-if="!isDevice" class="app-header">
       <router-link to="/" class="app-header__brand">校园资源服务平台</router-link>
       <nav class="app-header__nav">
-        <router-link to="/student/seat">学生端</router-link>
-        <router-link to="/student/room-booking">教室申请</router-link>
-        <router-link to="/student/repair">报修与工单</router-link>
-        <router-link to="/admin/room">教室审批</router-link>
-        <router-link to="/admin/identity">身份与权限</router-link>
+        <router-link v-for="item in navigation" :key="item.path" :to="item.path">{{ item.label }}</router-link>
       </nav>
       <span v-if="profile" class="app-header__account">{{ profile.displayName }} <button @click="logout">退出</button></span>
       <router-link v-else to="/login">登录</router-link>
@@ -68,6 +84,9 @@ const isAdmin = computed(() => route.path.startsWith('/admin'))
 
 .app-header__nav {
   display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 1rem;
   font-size: 14px;
 }
