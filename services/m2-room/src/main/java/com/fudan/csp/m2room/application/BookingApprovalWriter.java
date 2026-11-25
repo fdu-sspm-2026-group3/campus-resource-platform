@@ -75,6 +75,9 @@ public class BookingApprovalWriter {
             nodes.record(booking, "CANCEL_REQUESTED", actor, null, "CANCEL_PENDING_L1", trace, null, now);
             return new Applied(repository.saveReceipt(actor, id, operation, key, hash, 200, repository.projection(id), true, now), null, true);
         }
+        if (cancel && nodes.cancellation(booking)) {
+            throw new BookingFailure(409, "BOOKING_ALREADY_FINALIZED", "撤销审批已开始，不能绕过审批直接取消");
+        }
         requirePending(id, actor, cancel || "takeover".equals(operation), booking);
         if (targetActor != null) {
             long old = nodes.current(booking).approver();
