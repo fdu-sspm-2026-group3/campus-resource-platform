@@ -88,7 +88,8 @@ make cloud-deploy-test ENV=test CLOUD=1 CLOUD_OFFLINE_TEST=yes \
 `docker.io/library/postgres@sha256:9d9e487c1bd6413c52ccb3c02f46c8e37fa1e1d1a32a84519eb4e68d0ad1da30`。
 本代理使用 Make 实际下载全部官方对象、校验并生成：
 
-- `/private/tmp/csp-offline-transfer/postgres-amd64oci.tar`，约 111 MiB，0600。
+- 本机归档目录为 `/private/tmp/csp-offline-transfer/`，文件名由 `postgres-amd64`
+  加 `.oci.tar` 组成；约 111 MiB，0600。
 - 归档 SHA256：`922890973a83226d1779064ebd57656d6637649eff61ca81308dad54755606eb`。
 - 原 config digest：`sha256:a3c40a6a77a9a545ed6d766860c45f82ab8bc254148266e56c4139f91beec635`。
 - 本机 Docker 实际 image ID：`sha256:69444c05f5a13fd957843df216b3afbc340b265c143d772a9c9e657d14924d4a`。
