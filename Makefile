@@ -314,7 +314,13 @@ info: ## 打印各服务当前版本与提交号（REQ-P-015）
 # ==============================================================================
 
 e2e: ## 起全栈并跑 E2E（含 REQ-X-013 契约可用性冒烟）
-	@bash tests/e2e/run.sh
+	@ENV="$(ENV)" PYTHON="$(PYTHON)" bash tests/e2e/run.sh
+
+.PHONY: e2e-business
+e2e e2e-business: ENV = test
+e2e-business: ## 在既有隔离test环境运行真实业务链路（私有E2E_ACTORS_FILE）
+	@$(PYTHON) tests/e2e/workflow_http.py m2 "$(ENV)"
+	@$(PYTHON) tests/e2e/workflow_http.py m3 "$(ENV)"
 
 e2e-down: ## 清理 E2E 环境
 	@$(MAKE) --no-print-directory ENV=test clean
