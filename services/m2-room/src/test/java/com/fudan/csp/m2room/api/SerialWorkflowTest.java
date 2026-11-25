@@ -57,6 +57,8 @@ class SerialWorkflowTest extends CompleteWorkflowFixture {
         assertThat(pending.path("status").asText()).isEqualTo("CANCEL_PENDING_L1");
         assertThat(pending.path("cancellationChain").size()).isEqualTo(2);
         assertThat(pending.path("cancellationChain").get(1).path("timeoutMinutes").asInt()).isEqualTo(7);
+        error(action(id, 10, "cancel", "cancel-bypass", Map.of()), 409, "BOOKING_ALREADY_FINALIZED");
+        assertThat(detail(id).path("status").asText()).isEqualTo("CANCEL_PENDING_L1");
         ok(action(id, 20, "approve", "cancel-one", Map.of()), 200);
         assertThat(WRITES.stream().filter(w -> w.contains(":release"))).isEmpty();
         var cancelled = ok(action(id, 21, "approve", "cancel-two", Map.of()), 200);

@@ -40,4 +40,19 @@ class ClaimConfirmationTest extends CompleteWorkflowFixture {
         assertThat(detail(id).path("status").asText()).isEqualTo("REJECTED");
         assertThat(ok(action(id, 20, "approve", "claim", Map.of()), 202)).isEqualTo(first);
     }
+    @Test void req_x_003_unrelated409AndWrongSuccessNeverFinalizeBusinessConflictOrApproval() throws Exception {
+        for (String mode : java.util.List.of("OTHER_409", "ROOM", "REF", "STATUS")) {
+            long id = submit(mode);
+            claimStatus = mode.equals("OTHER_409") ? 409 : 200;
+            claimCode = "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY";
+            claimRoom = mode.equals("ROOM") ? 99 : 7;
+            claimRef = mode.equals("REF") ? "other" : null;
+            claimState = mode.equals("STATUS") ? "RELEASED" : "ACTIVE";
+            ok(action(id, 20, "approve", mode, Map.of()), 202);
+            assertThat(detail(id).path("status").asText()).isEqualTo("APPROVAL_PENDING_SYNC");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=? AND action='SYNC_FAILED'",
+                    Integer.class, id)).isZero();
+            claimStatus = 200; claimRoom = 7; claimRef = null; claimState = "ACTIVE";
+        }
+    }
 }

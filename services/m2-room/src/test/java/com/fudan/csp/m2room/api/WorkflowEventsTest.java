@@ -6,6 +6,37 @@ import org.springframework.http.HttpMethod;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class WorkflowEventsTest extends CompleteWorkflowFixture {
+    @Test void req_m2_008_invalidTraceHeaderIsNormalizedBeforePersistentAudit() throws Exception {
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.setBearerAuth(token(10)); headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+        headers.set("Idempotency-Key", "bad-trace"); headers.set("X-Request-Id", "not-a-uuid");
+        var body = Map.of("roomId", 7, "date", "2026-11-26", "timeFrom", "2026-11-26T09:00:00+08:00",
+                "timeTo", "2026-11-26T10:00:00+08:00", "purpose", "课程讨论", "expectedAttendees", 2, "contactPhone", "00000000000");
+        ok(http.postForEntity("/api/m2/v1/room-bookings", new org.springframework.http.HttpEntity<>(body, headers), String.class), 201);
+        String requestId = JSON.readTree(jdbc.queryForObject("SELECT payload::text FROM m2_event_outbox WHERE channel='AUDIT'",
+                String.class)).path("requestId").asText();
+        assertThat(UUID.fromString(requestId).toString()).isEqualTo(requestId);
+        assertThat(requestId).isNotEqualTo("not-a-uuid");
+    }
+    @Test void req_m2_009_eventOutboxFailureRollsBackSubmissionAndApprovalReceipts() throws Exception {
+        jdbc.execute("ALTER TABLE m2_event_outbox ADD CONSTRAINT test_no_event CHECK(false)");
+        try {
+            var r = call("/room-bookings", HttpMethod.POST, 10, "no-event", Map.of("roomId", 7, "date", "2026-11-26",
+                    "timeFrom", "2026-11-26T09:00:00+08:00", "timeTo", "2026-11-26T10:00:00+08:00",
+                    "purpose", "课程讨论", "expectedAttendees", 2, "contactPhone", "00000000000"));
+            error(r, 500, "INTERNAL_ERROR");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM room_booking", Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_submission_receipt", Integer.class)).isZero();
+        } finally { jdbc.execute("ALTER TABLE m2_event_outbox DROP CONSTRAINT test_no_event"); }
+        long id = submit("valid");
+        jdbc.execute("ALTER TABLE m2_event_outbox ADD CONSTRAINT test_no_new_event CHECK(id<0) NOT VALID");
+        try {
+            error(action(id, 20, "approve", "no-event-approval", Map.of()), 500, "INTERNAL_ERROR");
+            assertThat(detail(id).path("status").asText()).isEqualTo("PENDING_L1");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_operation_receipt", Integer.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM m2_writeback_outbox", Integer.class)).isZero();
+        } finally { jdbc.execute("ALTER TABLE m2_event_outbox DROP CONSTRAINT test_no_new_event"); }
+    }
     @Test void req_m2_008_managerCurrentPermissionAllowsTakeoverDetailAndTimeline() throws Exception {
         long id = submit("manager-query");
         denyPermission = "ROOM_BOOKING_APPROVE";

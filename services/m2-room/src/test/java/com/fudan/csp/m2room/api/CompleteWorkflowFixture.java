@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 @Import(CompleteWorkflowFixture.Time.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@TestPropertySource(properties = "csp.room.workflow-scheduling-enabled=false")
 abstract class CompleteWorkflowFixture {
     static final Instant NOW = Instant.parse("2026-11-25T02:00:00Z");
     static final ObjectMapper JSON = new ObjectMapper();
@@ -43,6 +44,10 @@ abstract class CompleteWorkflowFixture {
     static volatile long denySubject;
     static volatile int claimStatus = 200, eventStatus = 202;
     static volatile boolean loseResponse;
+    static volatile String claimCode = "ROOM_TIME_CONFLICT";
+    static volatile Object claimRoom = 7;
+    static volatile String claimRef;
+    static volatile String claimState = "ACTIVE";
     static final HttpServer EXTERNAL = server();
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -68,7 +73,6 @@ abstract class CompleteWorkflowFixture {
         r.add("csp.room.notify-base-url", () -> base + "/notify");
         r.add("csp.room.service-token", () -> "test-m2-service");
         r.add("csp.room.outbox-scheduling-enabled", () -> "false");
-        r.add("csp.room.workflow-scheduling-enabled", () -> "false");
     }
     @BeforeEach void resetComplete() {
         for (String table : List.of("m2_management_receipt", "m2_event_outbox", "m2_writeback_outbox",
@@ -82,6 +86,7 @@ abstract class CompleteWorkflowFixture {
         }
         INSTANT.set(NOW); denyPermission = ""; denySubject = 0; claimStatus = 200; eventStatus = 202;
         loseResponse = false; AUTH.clear(); WRITES.clear();
+        claimCode = "ROOM_TIME_CONFLICT"; claimRoom = 7; claimRef = null; claimState = "ACTIVE";
         long flow = jdbc.queryForObject("INSERT INTO approval_flow_version(room_id,version_no,is_active)"
                 + " VALUES(7,1,true) RETURNING id", Long.class);
         jdbc.update("INSERT INTO approval_flow_node(flow_version_id,level,approver_user_id) VALUES(?,1,20)", flow);
@@ -147,10 +152,11 @@ abstract class CompleteWorkflowFixture {
                 String path = e.getRequestURI().getPath(); WRITES.add(path + ":" + e.getRequestHeaders().getFirst("Idempotency-Key"));
                 if (loseResponse) { e.close(); return; }
                 if (path.endsWith(":release")) respond(e, 200, Map.of("restoredSeatCount", 2, "alreadyApplied", false));
-                else if (claimStatus == 409) respond(e, 409, Map.of("code", "ROOM_TIME_CONFLICT", "message", "时段冲突",
+                else if (claimStatus == 409) respond(e, 409, Map.of("code", claimCode, "message", "时段冲突",
                         "traceId", "11111111-1111-4111-8111-111111111111", "details", Map.of("roomId", 7)));
-                else respond(e, claimStatus, Map.of("blockId", 1, "roomId", 7, "affectedSeatCount", 2, "status", "ACTIVE",
-                        "source", "M2_APPROVAL", "sourceRef", b.path("sourceRef").asText(), "alreadyApplied", false, "stateLogCount", 2));
+                else respond(e, claimStatus, Map.of("blockId", 1, "roomId", claimRoom, "affectedSeatCount", 2, "status", claimState,
+                        "source", "M2_APPROVAL", "sourceRef", claimRef == null ? b.path("sourceRef").asText() : claimRef,
+                        "alreadyApplied", false, "stateLogCount", 2));
             });
             s.createContext("/identity/audit-events", e -> { WRITES.add("audit:" + JSON.readTree(e.getRequestBody())); respond(e, eventStatus, Map.of("accepted", true)); });
             s.createContext("/notify/messages", e -> { WRITES.add("notify:" + JSON.readTree(e.getRequestBody())); respond(e, eventStatus == 202 ? 201 : eventStatus, Map.of("messageId", 1)); });
