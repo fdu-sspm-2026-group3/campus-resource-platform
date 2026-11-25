@@ -27,6 +27,16 @@ class KeyProbeTest(unittest.TestCase):
         for directory in self.directories:
             directory.mkdir(mode=0o700)
         self.capture = self.folder / "calls.jsonl"
+        self.fail = self.folder / "fail"
+        self.bad = self.folder / "bad"
+        self.container_file = self.folder / "container.json"
+        self.container_file.write_text(json.dumps({
+            "Image": IMAGE, "Config": {"Labels": {"com.docker.compose.project": "csp-test",
+                                                   "com.docker.compose.service": "d-identity"}},
+            "State": {"Running": True, "Health": {"Status": "healthy"}},
+            "Mounts": [{"Type": "bind", "RW": False, "Source": str(directory), "Destination": target}
+                       for directory, target in zip(self.directories,
+                       ("/home/csp/.csp/identity", "/home/csp/.csp/identity-receipts"))]}))
         binary = self.folder / "bin"
         binary.mkdir(mode=0o700)
         docker = binary / "docker"
@@ -38,12 +48,20 @@ with Path(os.environ['PROBE_CAPTURE']).open('a') as stream: stream.write(json.du
 if args[:2]==['image','inspect']:
     print(json.dumps([{'Id':args[2],'Os':'linux','Architecture':'amd64','Config':{
         'User':'csp','Env':['SERVICE_NAME=d-identity']}}]))
+elif args[0]=='ps': print('c'*64)
+elif args[0]=='inspect': print('['+Path(CONTAINER_PATH).read_text()+']')
 elif args[0]=='run':
     if os.environ.get('PROBE_FAIL')=='yes': print('secret.fixture.must.not.echo',file=sys.stderr); sys.exit(7)
     if os.environ.get('PROBE_BAD')=='yes': print('secret.fixture.must.not.echo')
     else: print('KEY_READY 12345678-1234-1234-1234-123456789abc\\nRECEIPT_KEY_READY '+ 'b'*64)
 else: sys.exit(9)
 """)
+        code = docker.read_text()
+        code = code.replace("os.environ['PROBE_CAPTURE']", repr(str(self.capture)))
+        code = code.replace("CONTAINER_PATH", repr(str(self.container_file)))
+        code = code.replace("os.environ.get('PROBE_FAIL')=='yes'", "Path(" + repr(str(self.fail)) + ").exists()")
+        code = code.replace("os.environ.get('PROBE_BAD')=='yes'", "Path(" + repr(str(self.bad)) + ").exists()")
+        docker.write_text(code)
         docker.chmod(0o700)
         self.child = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
                           PROBE_CAPTURE=str(self.capture), CLOUD_KEY_PROBE_IMAGE=IMAGE,
@@ -85,12 +103,14 @@ else: sys.exit(9)
 
     def test_req_p_014_probe_errors_never_echo_secret_and_only_public_metadata_is_accepted(self):
         module = importlib.import_module("cloud_key_probe")
-        for change in ({"PROBE_FAIL": "yes"}, {"PROBE_BAD": "yes"}):
+        for flag in (self.fail, self.bad):
+            flag.touch()
             console = io.StringIO()
-            with patch.dict(os.environ, self.child | change), redirect_stdout(console):
+            with patch.dict(os.environ, self.child), redirect_stdout(console):
                 with self.assertRaises(module.Failure):
                     module.probe(self.directories, "test")
             self.assertNotIn("secret.fixture", console.getvalue())
+            flag.unlink()
         with patch.dict(os.environ, self.child):
             self.assertEqual({"kid": KID, "receiptFingerprint": "b" * 64},
                              module.probe(self.directories, "test"))
@@ -104,6 +124,29 @@ else: sys.exit(9)
         self.assertEqual([(self.directories[0] / "signing.jwk", 10001),
                           (self.directories[1] / "mac.key", 10001)], checked)
         self.assertFalse(self.capture.exists())
+
+    def test_req_p_014_default_running_image_requires_matching_readonly_secret_mounts(self):
+        module = importlib.import_module("cloud_key_probe")
+        child = dict(self.child)
+        child.pop("CLOUD_KEY_PROBE_IMAGE")
+        with patch.dict(os.environ, child, clear=True):
+            self.assertEqual({"kid": KID, "receiptFingerprint": "b" * 64},
+                             module.probe(self.directories, "test"))
+            container = json.loads(self.container_file.read_text())
+            container["Mounts"][0]["RW"] = True
+            self.container_file.write_text(json.dumps(container))
+            with self.assertRaisesRegex(module.Failure, "MOUNT_MISMATCH"):
+                module.probe(self.directories, "test")
+
+    def test_req_p_014_nonroot_directory_metadata_rejects_bad_owner_mode_symlink_and_checkout(self):
+        module = importlib.import_module("cloud_key_probe")
+        for path in (self.directories[0], ROOT, self.folder / "missing"):
+            with self.subTest(path=path.name), self.assertRaises(Exception):
+                module.directory_checked(path)
+        linked = self.folder / "link"
+        linked.symlink_to(self.directories[0])
+        with self.assertRaises(module.Failure):
+            module.directory_checked(linked)
 
 if __name__ == "__main__":
     unittest.main()
