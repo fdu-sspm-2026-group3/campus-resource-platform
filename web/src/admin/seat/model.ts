@@ -2,6 +2,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { ApiError } from '@/shared/api/http'
 import { spaceAdmin, type ManagedRoom, type ManagedSeat, type RoomInput, type SeatInput, type SocketType } from '@/shared/api/space-admin'
+import { retireSeat } from './retirement-api'
+const SEAT_RETIREMENT_INTENT = 'seat-delete'
 const defaults = (): RoomInput => ({ name: '', location: '', departmentId: null, capacity: 60,
   floor: null, visibility: 'CAMPUS', roomType: 'GENERAL', weeklyOpenWindows: [], openWindowExceptions: [] })
 export function useSpaceManagement() {
@@ -10,11 +12,14 @@ export function useSpaceManagement() {
   const form = reactive<RoomInput>(defaults()), editing = ref(false), seatId = ref<number | null>(null)
   const seatForm = reactive<SeatInput>({ seatNo: '', powerSocketType: 'NONE', active: true })
   const batch = ref(''), reason = ref(''), error = ref(''), notice = ref(''), loading = ref(false), busy = ref(false)
-  const deleteConfirmed = ref(false)
+  const deleteConfirmed = ref(false), seatDeleteConfirmed = ref(false)
   let revision = 0, pending: Promise<void> | null = null
   const intents = new Map<string, { signature: string; key: string }>()
   watch(canManage, allowed => {
-    if (!allowed) { revision++; selected.value = null; rooms.value = []; seats.value = []; editing.value = false; loading.value = false }
+    if (!allowed) {
+      revision++; selected.value = null; rooms.value = []; seats.value = []; editing.value = false; loading.value = false
+      seatId.value = null; seatDeleteConfirmed.value = false
+    }
   }, { flush: 'sync' })
   function describe(failure: unknown) {
     if (failure instanceof ApiError) {
@@ -35,13 +40,14 @@ export function useSpaceManagement() {
   function newRoom() {
     if (!canManage.value || busy.value) return
     revision++; selected.value = null; seats.value = []; editing.value = true; loading.value = false
-    Object.assign(form, defaults()); deleteConfirmed.value = false; seatId.value = null; error.value = ''; notice.value = ''
+    Object.assign(form, defaults()); deleteConfirmed.value = false; seatId.value = null; seatDeleteConfirmed.value = false
+    error.value = ''; notice.value = ''
   }
   async function openRoom(room: ManagedRoom) {
     if (!canManage.value || busy.value) return
     const current = ++revision
     selected.value = room; editing.value = false; loading.value = true; error.value = ''
-    deleteConfirmed.value = false; seatId.value = null
+    deleteConfirmed.value = false; seatId.value = null; seatDeleteConfirmed.value = false
     try {
       const [detail, rules, list] = await Promise.all([spaceAdmin.room(room.roomId), spaceAdmin.rules(room.roomId), spaceAdmin.seats(room.roomId)])
       if (current !== revision || !canManage.value) return
@@ -109,6 +115,7 @@ export function useSpaceManagement() {
   function editSeat(seat: ManagedSeat) {
     if (!canManage.value || busy.value) return
     seatId.value = seat.seatId
+    seatDeleteConfirmed.value = false
     Object.assign(seatForm, { seatNo: seat.seatNo ?? '', powerSocketType: seat.powerSocketType, active: seat.active })
   }
   async function saveSeat() {
@@ -116,7 +123,16 @@ export function useSpaceManagement() {
     if (!seatForm.seatNo.trim() || seatForm.seatNo !== seatForm.seatNo.trim()) { error.value = '请填写无首尾空格的全局编号'; return }
     const id = seatId.value, input = { ...seatForm }
     await write(`seat:${id}`, input, key => spaceAdmin.updateSeat(id, input, key),
-      async () => { seatId.value = null; await reloadSelected() })
+      async () => { seatId.value = null; seatDeleteConfirmed.value = false; await reloadSelected() })
+  }
+  async function deleteSeat() {
+    if (!canManage.value || !selected.value || !seatId.value || !seatDeleteConfirmed.value) return
+    const id = seatId.value
+    await write(`${SEAT_RETIREMENT_INTENT}:${id}`, { id }, key => retireSeat(id, key), async () => {
+      seatId.value = null; seatDeleteConfirmed.value = false
+      notice.value = '座位已注销，编号与历史记录保留。'
+      await reloadSelected()
+    })
   }
   async function setActive() {
     if (!canManage.value || !selected.value) return
@@ -132,5 +148,6 @@ export function useSpaceManagement() {
       async () => { selected.value = null; editing.value = false; seats.value = []; await refresh() })
   }
   return { canManage, rooms, seats, selected, form, editing, seatId, seatForm, batch, reason, error, notice,
-    loading, busy, deleteConfirmed, refresh, newRoom, openRoom, saveRoom, registerSeats, editSeat, saveSeat, setActive, deleteRoom }
+    loading, busy, deleteConfirmed, seatDeleteConfirmed, refresh, newRoom, openRoom, saveRoom, registerSeats,
+    editSeat, saveSeat, deleteSeat, setActive, deleteRoom }
 }

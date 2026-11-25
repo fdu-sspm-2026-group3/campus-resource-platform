@@ -4,7 +4,7 @@ import { useSpaceManagement } from './model'
 import OpeningRulesEditor from './OpeningRulesEditor.vue'
 const state = useSpaceManagement()
 const { canManage, rooms, seats, selected, form, editing, seatId, seatForm, batch, reason, error, notice,
-  busy, loading, deleteConfirmed } = state
+  busy, loading, deleteConfirmed, seatDeleteConfirmed } = state
 onMounted(state.refresh)
 </script>
 <template>
@@ -68,6 +68,13 @@ onMounted(state.refresh)
             <button type="submit">保存座位</button>
           </fieldset>
         </form>
+        <div v-if="seatId" class="seat-retirement">
+          <h3>注销座位 #{{ seatId }}</h3>
+          <p>注销后座位从当前查询中移除，页面不能恢复；旧编号、全局编号与历史记录保留且不复用。</p>
+          <p>注销不会自动取消已有预约或工单；已有预约的后续处理与补偿需另行协调。</p>
+          <label><input v-model="seatDeleteConfirmed" type="checkbox" :disabled="busy || loading" /> 确认注销座位 #{{ seatId }}</label>
+          <button :disabled="!seatDeleteConfirmed || busy || loading" @click="state.deleteSeat">注销座位</button>
+        </div>
         <form @submit.prevent="state.registerSeats">
           <label class="batch-label">批量登记座位 <textarea v-model="batch" :disabled="busy" rows="5" placeholder="LIB-A01,FIXED&#10;LIB-A02,RAIL" /></label>
           <p>每行：全局编号,插座类型（FIXED 固定 / RAIL 轨道 / NONE 无）。整批成功或全部回滚。</p>
