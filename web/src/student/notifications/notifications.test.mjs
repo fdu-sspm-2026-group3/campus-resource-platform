@@ -96,3 +96,22 @@ test('req_d_013_preference_retry_preserves_intent_and_changed_order_gets_new_key
   assert.notEqual(writes[1].key, writes[2].key)
   assert.deepEqual(writes[2].body, { channels: ['LOG', 'EMAIL'] })
 })
+test('req_d_013_refresh_during_read_and_save_never_leaves_controls_busy', async () => {
+  const model = await state()
+  model.items.value = [item]
+  model.channels.value = ['EMAIL', 'LOG']
+  let releaseRead, releaseSave
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'PUT' && path.includes('/read')) return new Promise(resolve => { releaseRead = resolve })
+    if (options.method === 'PUT') return new Promise(resolve => { releaseSave = resolve })
+    return path.includes('/inbox') ? json({ items: [item], total: 1, unreadCount: 1 })
+      : path.includes('/preferences') ? json({ channels: ['LOG'] }) : json([])
+  }
+  const read = model.read(item), save = model.savePreferences()
+  await model.load()
+  releaseRead(json({ messageId: item.messageId, readAt: '2026-11-25T02:00:00Z' }))
+  releaseSave(json({ channels: ['EMAIL', 'LOG'] }))
+  await read; await save
+  assert.deepEqual(model.reading.value, [])
+  assert.equal(model.saving.value, false)
+})
