@@ -121,6 +121,28 @@ class CloudOfflineTest(unittest.TestCase):
         self.assertTrue(all(value.startswith("csp-offline-base@")
                             for value in image.get("RepoDigests") or []))
 
+    def test_req_p_014_build_uses_verified_oci_context_instead_of_image_id_from(self):
+        proof = self.verify()
+        import cloud_config
+        model = {"services": {"d-identity": {"build": {"args": {"JRE_IMAGE": "sha256:" + "b" * 64}}},
+                              "web": {"build": {"args": {}}}}}
+        context = {"JRE_IMAGE": "oci-layout://" + str(Path(proof["config"]).parents[2])
+                   + "@" + self.reference.split("@")[1]}
+        result = cloud_config.build_contexts(model, context)
+        self.assertEqual("csp-offline-jre-image", result["services"]["d-identity"]["build"]["args"]["JRE_IMAGE"])
+        self.assertEqual(context["JRE_IMAGE"], result["services"]["d-identity"]["build"]
+                         ["additional_contexts"]["csp-offline-jre-image"])
+        dockerfile = self.path / "Dockerfile"
+        dockerfile.write_text("FROM csp-offline-jre-image\nLABEL csp.offline.test=true\n")
+        name = "csp-offline-context-test:fixture"
+        self.addCleanup(subprocess.run, ["docker", "image", "rm", name], capture_output=True, timeout=30)
+        command = ["docker", "build", "--platform", "linux/amd64", "--pull=false", "--build-context",
+                   "csp-offline-jre-image=" + context["JRE_IMAGE"], "-t", name, str(self.path)]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, result.returncode, "verified OCI build context failed")
+        image = json.loads(subprocess.check_output(["docker", "image", "inspect", name]))[0]
+        self.assertEqual("amd64", image["Architecture"])
+
     def test_req_p_014_prod_is_rejected_before_network_or_docker(self):
         path = ROOT / "scripts/cloud-offline.py"
         self.assertTrue(path.is_file(), "offline entrypoint missing")

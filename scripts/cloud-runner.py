@@ -2,6 +2,7 @@
 """Explicit runner lifecycle; bootstrap never registers a privileged deployment runner."""
 import hashlib
 import os
+import posixpath
 from pathlib import Path
 import re
 import shutil
@@ -10,6 +11,8 @@ import sys
 import tarfile
 import tempfile
 from identity_secret_files import Failure, path_checked
+
+MAX_RUNNER_DOWNLOAD = 536870912
 
 
 def release_checked(version, checksum):
@@ -29,7 +32,7 @@ def download(url, checksum, destination):
     try:
         subprocess.run(["curl", "--fail", "--show-error", "--silent", "--location", "--proto", "=https",
                         "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "300",
-                        "--max-filesize", "209715200", url, "-o", str(destination)], check=True,
+                        "--max-filesize", str(MAX_RUNNER_DOWNLOAD), url, "-o", str(destination)], check=True,
                        capture_output=True, timeout=310)
         with destination.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -57,11 +60,22 @@ def unpack(archive_path, target):
         members = archive.getmembers()
         if sum(member.size for member in members) > 2_147_483_648:
             raise Failure("UNSAFE_RUNNER_ARCHIVE")
+        file_names = {posixpath.normpath(member.name) for member in members if member.isfile()}
+        normalized = [posixpath.normpath(member.name) for member in members]
+        if len(normalized) != len(set(normalized)):
+            raise Failure("UNSAFE_RUNNER_ARCHIVE")
         for member in members:
             name = Path(member.name)
-            if name.is_absolute() or ".." in name.parts or not (member.isfile() or member.isdir()):
+            if name.is_absolute() or ".." in name.parts or not (member.isfile() or member.isdir() or member.issym()):
                 raise Failure("UNSAFE_RUNNER_ARCHIVE")
+            if member.issym():
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), member.linkname))
+                if (Path(member.linkname).is_absolute() or resolved not in file_names
+                        or resolved == ".." or resolved.startswith("../")):
+                    raise Failure("UNSAFE_RUNNER_ARCHIVE")
         for member in members:
+            if member.issym():
+                continue
             output = target / member.name
             if member.isdir():
                 output.mkdir(mode=0o755, parents=True, exist_ok=True)
@@ -70,9 +84,18 @@ def unpack(archive_path, target):
                 with archive.extractfile(member) as source, output.open("xb") as destination:
                     shutil.copyfileobj(source, destination)
                 output.chmod(0o755 if member.mode & 0o111 else 0o644)
+        # Create links last: no archive output can traverse an earlier link.
+        for member in members:
+            if member.issym():
+                output = target / member.name
+                output.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+                output.symlink_to(member.linkname)
 
 
 def execute(operation):
+    if operation == "probe":
+        probe()
+        return
     if sys.platform != "linux" or os.uname().machine != "x86_64":
         raise Failure("LINUX_AMD64_RUNNER_REQUIRED")
     target = runner_directory()
@@ -88,7 +111,7 @@ def execute(operation):
             staging = private / "staging"
             staging.mkdir()
             unpack(archive, staging)
-            if not (staging / "config.sh").is_file() or not (staging / "svc.sh").is_file():
+            if not (staging / "config.sh").is_file() or not (staging / "bin/systemd.svc.sh.template").is_file():
                 raise Failure("UNSAFE_RUNNER_ARCHIVE")
             for item in staging.iterdir():
                 shutil.move(str(item), target / item.name)
@@ -122,6 +145,31 @@ def execute(operation):
     else:
         raise Failure("INVALID_RUNNER_OPERATION")
     print("CLOUD_RUNNER_" + operation.upper() + "_COMPLETE")
+
+
+def probe():
+    target = runner_directory()
+    version = os.getenv("CLOUD_RUNNER_VERSION")
+    checksum = os.getenv("CLOUD_RUNNER_SHA256")
+    url = release_checked(version, checksum)
+    archive = target / ("actions-runner-linux-x64-" + version + ".tar.gz")
+    if archive.exists():
+        with archive.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != checksum:
+                raise Failure("RUNNER_CHECKSUM_MISMATCH")
+    else:
+        download(url, checksum, archive)
+    with tempfile.TemporaryDirectory(prefix=".probe-", dir=target) as folder:
+        staging = Path(folder)
+        unpack(archive, staging)
+        if not all((staging / name).is_file() for name in ("config.sh", "bin/systemd.svc.sh.template", "bin/Runner.Listener")):
+            raise Failure("UNSAFE_RUNNER_ARCHIVE")
+        with (staging / "bin/Runner.Listener").open("rb") as stream:
+            header = stream.read(20)
+        if header[:4] != b"\x7fELF" or header[4] != 2 or int.from_bytes(header[18:20], "little") != 62:
+            raise Failure("RUNNER_AMD64_BINARY_REQUIRED")
+    print("CLOUD_RUNNER_ARCHIVE_READY version=" + version + " sha256=" + checksum
+          + " platform=linux/amd64 registration=not-started")
 
 
 if __name__ == "__main__":
