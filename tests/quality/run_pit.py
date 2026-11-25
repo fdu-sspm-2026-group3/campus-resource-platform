@@ -28,6 +28,10 @@ STAGES = {
                ["dnotify.InboxTest", "dnotify.RetryOutboxTest", "dnotify.ScheduledDispatchTest",
                 "dnotify.ScheduledFailureRecoveryTest"]),
 }
+# Resource partitions retain all original M2 classes and tests; every class has its own 80% gate.
+for part, target in {"rule": "ApprovalRuleSelector", "writer": "BookingApprovalWriter",
+                     "nodes": "WorkflowNodes"}.items():
+    STAGES["m2-" + part] = (STAGES["m2"][0], ["m2room.application." + target], STAGES["m2"][2])
 
 
 def main():
