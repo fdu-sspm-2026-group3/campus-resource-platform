@@ -354,6 +354,25 @@ class RoomBookingSubmissionTest {
         } finally { executor.shutdownNow(); }
     }
 
+    @Test void req_m2_003_adminFlowConfigurationUsesRealReferencesAndPreservesOldSnapshot() throws Exception {
+        long before = createBooking("before-flow-update");
+        var headers = new HttpHeaders(); headers.setBearerAuth(token(2048));
+        headers.setContentType(MediaType.APPLICATION_JSON); headers.set("Idempotency-Key", "flow-config");
+        var entity = new HttpEntity<>(Map.of("approverId", 4096), headers);
+        var first = http.exchange("/api/m2/v1/approval-flows/7", HttpMethod.PUT, entity, String.class);
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        assertThat(JSON.readTree(first.getBody()).path("approverId").asLong()).isEqualTo(4096);
+        var replay = http.exchange("/api/m2/v1/approval-flows/7", HttpMethod.PUT, entity, String.class);
+        assertThat(JSON.readTree(replay.getBody())).isEqualTo(JSON.readTree(first.getBody()));
+        assertThat(jdbc.queryForObject("SELECT approver_user_id FROM approval_node WHERE booking_id=?",
+                Long.class, before)).isEqualTo(2048);
+        long after = createBooking("after-flow-update");
+        assertThat(jdbc.queryForObject("SELECT approver_user_id FROM approval_node WHERE booking_id=?",
+                Long.class, after)).isEqualTo(4096);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_flow_version WHERE is_active", Integer.class))
+                .isEqualTo(1);
+    }
+
     @Test void req_m2_007_queriesAreScopedAndTimelineContainsBusinessActionsOnly() throws Exception {
         long id = createBooking("query");
         operation(id, "reject", "query-reject", 2048, Map.of("reason", "用途不符合申请要求"));
