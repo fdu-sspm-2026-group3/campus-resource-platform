@@ -70,7 +70,7 @@ public class MessageController {
         }
         CreateResult result = service.create(request.toCommand());
         HttpStatus status = result.idempotentHit() ? HttpStatus.OK : HttpStatus.ACCEPTED;
-        return ResponseEntity.status(status).body(MessageResponse.from(result.view()));
+        return ResponseEntity.status(status).body(MessageResponse.from(service.findById(result.view().messageId())));
     }
 
     /** 查询单条（REQ-D-016）。 */

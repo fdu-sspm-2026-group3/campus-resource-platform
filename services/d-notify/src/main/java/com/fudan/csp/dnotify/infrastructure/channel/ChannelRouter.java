@@ -52,7 +52,7 @@ public class ChannelRouter {
     public List<NotificationChannel> candidates(Channel requested, List<Recipient> recipients) {
         var eligible = configuration().stream().filter(ChannelConfiguration::enabled)
                 .filter(c -> requested == null || requested == Channel.AUTO || c.channel() == requested)
-                .filter(c -> c.channel() != Channel.EMAIL || recipients.stream()
+                .filter(c -> !external(implementations.get(c.channel())) || recipients.stream()
                         .allMatch(r -> r.email() != null && !r.email().isBlank())).toList();
         if (requested != null && requested != Channel.AUTO)
             return eligible.stream().map(c -> implementations.get(c.channel())).toList();
