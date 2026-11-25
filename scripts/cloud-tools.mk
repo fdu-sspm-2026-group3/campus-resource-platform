@@ -4,6 +4,7 @@ CLOUD_RUNNER_DIR ?= /opt/csp-runner
 export CLOUD CLOUD_STATE_DIR CLOUD_ENV_FILE CLOUD_TOKEN_ENV_FILE CLOUD_RUNNER_DIR
 export CLOUD_PROBE_IMAGE CLOUD_TRUSTED_REGISTRIES
 export CLOUD_BUILD_LOG_FILE
+export CLOUD_APPLY_COMMIT
 export CLOUD_OFFLINE_TEST CLOUD_OFFLINE_ARCHIVE CLOUD_OFFLINE_SHA256 CLOUD_OFFLINE_ENV_FILE
 export CLOUD_OFFLINE_IMAGE_KEY CLOUD_OFFLINE_SSH_TARGET CLOUD_OFFLINE_REMOTE_ARCHIVE CLOUD_REGISTRY_AUTH_HOST
 export ENV
@@ -20,6 +21,16 @@ test-cloud: test-cloud-offline
 test-cloud: test-cloud-python-compat
 .PHONY: test-cloud-log
 test-cloud: test-cloud-log
+.PHONY: test-cloud-safe-apply cloud-identity-apply
+test-cloud: test-cloud-safe-apply
+.PHONY: test-cloud-watch-apply
+test-cloud: test-cloud-watch-apply
+test-cloud-watch-apply:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_watch_apply.py' -v
+test-cloud-safe-apply:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_safe_apply.py' -v
+cloud-identity-apply: ## test专用共享部署锁，同运行提交镜像刷新单服务凭据
+	@$(PYTHON) -B scripts/cloud-identity-apply.py
 test-cloud-log:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_log.py' -v
 .PHONY: test-cloud-identity-slots
