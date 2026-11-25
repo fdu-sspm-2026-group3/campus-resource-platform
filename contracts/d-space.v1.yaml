@@ -30,7 +30,7 @@ info:
     数据库: db_d_space_<env>
 
     所有接口均需 JWT，使用缓存的 JWKS 公钥本地验签。
-    写操作需当前 SPACE_MANAGE，通过 authorize 验证；SPACE_ADMIN 为历史名称。
+    写操作需当前 SPACE_ADMIN，通过 authorize 验证；以实际 identity 权限目录为准。
     权限验证先于回放，缺权限403；无法确认权限503 UPSTREAM_UNAVAILABLE，不落库。
     v1 保留整数院系和房间内 seatNo；v2 管理投影使用 nullable 院系和独立全局编号。
     同键按操作者和操作隔离，资源 ID 纳入指纹；主数据、回执、审计 outbox 同事务。
@@ -95,7 +95,7 @@ paths:
     post:
       operationId: createManagedRoomV2
       summary: 登记教室
-      description: 当前 SPACE_MANAGE；departmentId 必填可空，null 必须 CAMPUS；新校级资源仅在 v2 可见。
+      description: 当前 SPACE_ADMIN；departmentId 必填可空，null 必须 CAMPUS；新校级资源仅在 v2 可见。
       parameters: [{$ref: '#/components/parameters/WriteKey'}]
       requestBody:
         required: true
@@ -121,7 +121,7 @@ paths:
       operationId: updateManagedRoomV2
       summary: 修改教室和开放规则
       description: |
-        当前 SPACE_MANAGE。floor/visibility 省略保留；规则数组省略保留、提供完整替换、空数组清空。
+        当前 SPACE_ADMIN。floor/visibility 省略保留；规则数组省略保留、提供完整替换、空数组清空。
         同教室写入串行。既有 v1 可见资源改为 null 院系返回409 CONFLICT；新校级资源可在 v2 维护。
       parameters: [{$ref: '#/components/parameters/WriteKey'}]
       requestBody:
@@ -138,7 +138,7 @@ paths:
     delete:
       operationId: deleteManagedRoomV2
       summary: 注销教室
-      description: 当前 SPACE_MANAGE；启用座位存在时409 ROOM_HAS_ACTIVE_SEATS；软删除保留历史；回放仍204。
+      description: 当前 SPACE_ADMIN；启用座位存在时409 ROOM_HAS_ACTIVE_SEATS；软删除保留历史；回放仍204。
       parameters: [{$ref: '#/components/parameters/WriteKey'}]
       responses:
         '204': {description: 已注销，无响应体}
@@ -166,7 +166,7 @@ paths:
       operationId: batchCreateManagedSeatsV2
       summary: 批量登记全局座位编号
       description: |
-        当前 SPACE_MANAGE；全局号大小写敏感，禁止首尾空格，不隐式转换；注销及改号后旧号不复用。
+        当前 SPACE_ADMIN；全局号大小写敏感，禁止首尾空格，不隐式转换；注销及改号后旧号不复用。
         旧房间内编号冲突也返回 SEAT_NO_DUPLICATED。整批事务成功或回滚；active 默认 true。
         v1 后续新增仍允许房间间重号，不自动登记全局号。
       parameters: [{$ref: '#/components/parameters/RoomId'}, {$ref: '#/components/parameters/WriteKey'}]
@@ -194,7 +194,7 @@ paths:
     put:
       operationId: updateManagedSeatV2
       summary: 修改全局编号、插座和启用状态
-      description: 当前 SPACE_MANAGE；seatId/legacySeatNo 不变；注销教室的座位不可维护。
+      description: 当前 SPACE_ADMIN；seatId/legacySeatNo 不变；注销教室的座位不可维护。
       parameters:
         - {name: seatId, in: path, required: true, schema: {type: integer, minimum: 1}}
         - {$ref: '#/components/parameters/WriteKey'}
@@ -235,7 +235,7 @@ paths:
     put:
       operationId: updateManagedRoomAvailabilityV2
       summary: 即时启停管理教室
-      description: 当前 SPACE_MANAGE；原因必填；不修改 M1/M3 阻断；回放不重复审计。
+      description: 当前 SPACE_ADMIN；原因必填；不修改 M1/M3 阻断；回放不重复审计。
       parameters: [{$ref: '#/components/parameters/RoomId'}, {$ref: '#/components/parameters/WriteKey'}]
       requestBody:
         required: true
@@ -310,7 +310,7 @@ paths:
       summary: 创建自习室
       description: |
         登记新的自习室。
-        需要当前 SPACE_MANAGE 权限。
+        需要当前 SPACE_ADMIN 权限。
         必须提供 Idempotency-Key。
         关联需求：REQ-D-007。
       operationId: createRoom
@@ -357,7 +357,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_MANAGE 权限
+          description: 缺少 SPACE_ADMIN 权限
           content:
             application/json:
               schema:
@@ -510,7 +510,7 @@ paths:
       description: |
         修改座位编号、插座类型及启用状态。
         同一房间内座位编号必须唯一。
-        需要当前 SPACE_MANAGE 权限与 Idempotency-Key。
+        需要当前 SPACE_ADMIN 权限与 Idempotency-Key。
         关联需求：REQ-D-008、REQ-D-009。
       operationId: updateSeat
 
@@ -558,7 +558,7 @@ paths:
 
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_MANAGE 权限
+          description: 缺少 SPACE_ADMIN 权限
           content:
             application/json:
               schema:
@@ -594,7 +594,7 @@ paths:
         为指定自习室批量登记座位。
         同一房间内的座位编号不得重复。
         重复编号返回 SEAT_NO_DUPLICATED。
-        需要当前 SPACE_MANAGE 权限与 Idempotency-Key。
+        需要当前 SPACE_ADMIN 权限与 Idempotency-Key。
         关联需求：REQ-D-008、REQ-D-009。
       operationId: batchCreateSeats
 
@@ -660,7 +660,7 @@ paths:
 
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_MANAGE 权限
+          description: 缺少 SPACE_ADMIN 权限
           content:
             application/json:
               schema:
@@ -748,7 +748,7 @@ paths:
       summary: 修改自习室
       description: |
         更新指定自习室的基础信息。
-        需要当前 SPACE_MANAGE 权限。
+        需要当前 SPACE_ADMIN 权限。
         必须提供 Idempotency-Key。
         房间可用性由独立接口维护。
         关联需求：REQ-D-007。
@@ -795,7 +795,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_MANAGE 权限
+          description: 缺少 SPACE_ADMIN 权限
           content:
             application/json:
               schema:
@@ -823,7 +823,7 @@ paths:
         注销指定自习室，使其不再出现在可预约列表中。
         必须保留历史预约记录。
         若仍存在在用座位，返回 ROOM_HAS_ACTIVE_SEATS。
-        需要当前 SPACE_MANAGE 权限。
+        需要当前 SPACE_ADMIN 权限。
         必须提供 Idempotency-Key。
         关联需求：REQ-D-007。
       operationId: deleteRoom
@@ -857,7 +857,7 @@ paths:
                 $ref: '#/components/schemas/Error'
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_MANAGE 权限
+          description: 缺少 SPACE_ADMIN 权限
           content:
             application/json:
               schema:
@@ -941,7 +941,7 @@ paths:
       summary: 维护教室主数据级可用性
       operationId: updateRoomAvailability
       description: |
-        关联需求：REQ-D-011。需要当前 SPACE_MANAGE 权限。
+        关联需求：REQ-D-011。需要当前 SPACE_ADMIN 权限。
         仅维护管理员控制的主数据级可用性，与 M1 预约状态及 M3 维修阻断分别追溯。
         恢复主数据可用性不释放 M1 中的 M2/M3 阻断，也不代表座位一定可预约。
         同一 Idempotency-Key 和相同请求重复提交返回首次结果，不产生第二条副作用。
@@ -994,7 +994,7 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           headers: {X-Request-Id: {$ref: '#/components/headers/RequestId'}, X-Service-Version: {$ref: '#/components/headers/ServiceVersion'}}
-          description: 缺少 SPACE_MANAGE 权限，错误码 FORBIDDEN_MISSING_PERMISSION
+          description: 缺少 SPACE_ADMIN 权限，错误码 FORBIDDEN_MISSING_PERMISSION
           content:
             application/json:
               schema:
@@ -1015,7 +1015,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: 使用 JWT 认证；当前 SPACE_MANAGE 权限由服务端另行校验
+      description: 使用 JWT 认证；当前 SPACE_ADMIN 权限由服务端另行校验
   headers:
     RequestId:
       description: 回传请求追踪 ID；请求未提供时由服务端生成
@@ -1058,7 +1058,7 @@ components:
       description: 完整有效配置，非单日解析
       content: {application/json: {schema: {$ref: '#/components/schemas/OpeningRules'}}}
     ManageForbidden:
-      description: 当前缺少 SPACE_MANAGE，FORBIDDEN_MISSING_PERMISSION
+      description: 当前缺少 SPACE_ADMIN，FORBIDDEN_MISSING_PERMISSION
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
     WriteConflict:
       description: SEAT_NO_DUPLICATED、ROOM_HAS_ACTIVE_SEATS、CONFLICT 或 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
