@@ -218,7 +218,7 @@ components:
       content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } }
     Pending:
       description: "首次未知结果；receipt不反转，查询详情获取当前状态"
-      content: { application/json: { schema: { $ref: "#/components/schemas/Booking" } } }
+      content: { application/json: { schema: { $ref: "#/components/schemas/SyncPending" } } }
     BadRequest:
       description: "INVALID_ARGUMENT或REJECT_REASON_REQUIRED"
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -373,6 +373,20 @@ components:
       type: object
       required: [items]
       properties: { items: { type: array, items: { type: object } } }
+    SyncPending:
+      allOf:
+        - { $ref: "#/components/schemas/Error" }
+        - type: object
+          required: [details]
+          properties:
+            code: { const: DOWNSTREAM_SYNC_PENDING }
+            details:
+              type: object
+              required: [bookingId, status, syncStatus]
+              properties:
+                bookingId: { $ref: "#/components/schemas/Id" }
+                status: { $ref: "#/components/schemas/Status" }
+                syncStatus: { const: PENDING }
     Retry:
       type: object
       required: [kind]
