@@ -140,6 +140,30 @@ writer单类首轮900.44秒退出124，summary为PIT_XML_REQUIRED，
 工具修正8a2d077后以原类/原6测试和真正2worker在新目录
 /private/tmp/csp-core-pit-m2-writer-two-workers重跑。没有削减难测方法或算子。
 
+修正worker接线后的writer完整报告已出：71变异、52 KILLED、
+16 SURVIVED、3 NO_COVERAGE，严格杀死率73.24%，未杀死率26.76%，
+存活率22.54%；0超时/错误。父80门禁真实退出1，候选9fba51d，
+546.74秒，实际2worker。上述目录report/index.html、mutations.xml与
+summary.json/run.json/pit.log均完整，原预算退出目录仍保留。
+本原业务候选不再重复跑；需有意义补测或owner修复候选后再验。
+
+writer缺口按原XML交owner，不直接判定原业务实现有缺陷：
+
+|方法/行|状态/算子|owner需要核验的行为|
+|---|---|---|
+|apply 54/59|2条NO_COVERAGE/NULL_RETURNS|兼容过载入口实际使用与返回投影；不从分母剔除|
+|apply 81|NO_COVERAGE/NULL_RETURNS|到期动作返回409及持久回执后重放|
+|apply 68/69|2条SURVIVED/NEGATE_CONDITIONALS|v1待同步状态撤销仍拒绝、不得绕过v2链|
+|apply 91/95|2条SURVIVED/NEGATE_CONDITIONALS|接管与转交当前节点及TAKEN_OVER/TRANSFERRED记录区分|
+|apply 110|2条SURVIVED/NEGATE_CONDITIONALS|批准/拒绝/撤销批准/撤销拒绝事件正确|
+|apply 65/91|2条SURVIVED/VOID_METHOD_CALLS|requireOwner/requirePending内部保护与入口已有保护是否冗余；保留存活|
+|apply 85/110|2条SURVIVED/VOID_METHOD_CALLS|撤销开始及审批结果记录/事件outbox不能遗漏|
+|approvalCheck 39/46/48|5条SURVIVED，4条件/调用+1返回|非当前身份拒绝、非末级/撤销/到期不能提前availability；末级正常检查应发生|
+|requireOwner 139|SURVIVED/NEGATE_CONDITIONALS|cancel申请人及非cancel审批身份边界|
+
+HTTP入口可能提前做相同防御，单个内部检查移除仍有外层保护；
+未经独立行为证据不能把它们称鉴权漏洞或随意标记等价。
+
 ## Notify完整首轮未通过
 
 /private/tmp/csp-core-pit-notify-first完整HTML/XML已出，实际候选e704ca0，
@@ -155,6 +179,31 @@ ScheduledDispatcher第99行真实SMTP afterCommit无覆盖，第103/106/119/124�
 updatedAt/sentAt清理/渠道与尝试留痕，第121行地址选择，第125/141行
 失败转成功与耗尽边界，第131/138行最后错误清理/更新。
 不靠去掉难测类或无覆盖方法达标，继续通知owner独立树补有意义行为测试。
+
+通知独立补测候选最终aa8e971（测试a273aad祖先），只新增4测试文件及docs61；
+原三核心类/原四测试保留。相同59变异完整复验：56 KILLED、3 SURVIVED，
+0无覆盖/超时/错误，严格94.92%通过80，实际1worker，Maven11:31退出0。
+报告/private/tmp/csp-notify-pit-behavior-recheck/report/index.html及mutations.xml，
+summary.json/run.json记录业务a3668f3、测试a273aad、工具e704ca0。
+Inbox18/18、RetryPolicy7/8、ScheduledDispatcher31/33；原40/59失败目录保留。
+剩余地址选择、耗尽日志条件、负index归零边界3条存活不扣分母，
+详见docs61-通知核心变异行为补测.md，不宣称100%或全服务覆盖。
+
+## 本轮核心结论与未完成
+
+|抽样|KILLED/总数|存活/无覆盖|严格80结论|
+|---|---|---|---|
+|M3状态机|10/11|1/0|通过，static初始化存活未归为等价|
+|Identity两类授权|13/13|0/0|通过|
+|M1时间校验/claim补测后|29/29|0/0|通过，原三处真实红→行为补测→PIT杀死|
+|M2规则选择|17/21|4/0|通过，4边界已交Pauli|
+|M2 WorkflowNodes|30/38|8/0|未通过78.95%，到期收尾/事件/计数补测已交|
+|M2 BookingApprovalWriter|52/71|16/3|未通过73.24%，完整报告保留|
+|Notify三核心补测后|56/59|3/0|通过94.92%，首轮失败保留|
+
+全部既定抽样类都已产生完整报告；没有未跑类。M2两个分区未达80，
+因此不能宣称本轮所有核心达标。需owner有意义行为候选后验证，
+不继续重复原候选、不弱化阈值或排除难测方法。没有业务源码修复、部署或push。
 
 ## PIT生命周期问题与工具适配
 
