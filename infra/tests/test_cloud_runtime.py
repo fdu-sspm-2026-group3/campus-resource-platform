@@ -40,6 +40,22 @@ class CloudRuntimeTest(unittest.TestCase):
         self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                                 text=True).strip(), metadata["GIT_COMMIT_ID"])
 
+    def test_req_p_014_empty_web_binding_defaults_to_loopback(self):
+        import cloud_config
+        self.assertEqual(".".join(("127", "0", "0", "1")), cloud_config.web_binding(""))
+        self.assertEqual("0.0.0.0", cloud_config.web_binding("0.0.0.0"))
+        for value in ("127.0.1", "localhost", "example.com"):
+            with self.subTest(value=value), self.assertRaises(Exception):
+                cloud_config.web_binding(value)
+
+    def test_req_p_014_cloud_env_cannot_override_execution_policy_or_token_file(self):
+        import cloud_config
+        for key in ("GITHUB_ACTIONS", "GITHUB_TOKEN", "RELEASE_APPROVED", "PATH", "PYTHONPATH",
+                    "DOCKER_HOST", "CSP_IMAGE_WEB", "M2_SERVICE_TOKEN"):
+            with self.subTest(key=key), self.assertRaises(Exception):
+                cloud_config.values_checked({key: "fixture"})
+        cloud_config.values_checked({"POSTGRES_PASSWORD": "fixture-password", "POSTGRES_IMAGE": "fixture"})
+
     def test_req_p_014_explicit_registry_allowlist(self):
         module = load()
         self.assertEqual("registry.example/csp/jre:17",
