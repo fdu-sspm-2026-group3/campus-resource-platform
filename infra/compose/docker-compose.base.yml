@@ -119,6 +119,9 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: db_d_notify_${POSTGRES_DB_SUFFIX:-dev}
+      D_IDENTITY_BASE_URL: ${D_IDENTITY_BASE_URL:-http://d-identity:8080/api/d/identity/v1}
+      D_IDENTITY_JWKS_URI: ${D_IDENTITY_JWKS_URI:-http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json}
+      D_IDENTITY_JWT_ISSUER: ${D_IDENTITY_JWT_ISSUER:-csp-d-identity}
       DB_USER: ${POSTGRES_USER:-csp}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
       GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
@@ -220,6 +223,9 @@ services:
       D_IDENTITY_BASE_URL: ${D_IDENTITY_BASE_URL:-http://d-identity:8080/api/d/identity/v1}
       M3_SERVICE_TOKEN: ${M3_SERVICE_TOKEN:-}
       D_NOTIFY_M3_TOKEN: ${D_NOTIFY_M3_TOKEN:-}
+      M3_SUPERVISOR_USER_ID: ${M3_SUPERVISOR_USER_ID:-0}
+      M3_ESCALATION_DISPATCH_TIMEOUT: ${M3_ESCALATION_DISPATCH_TIMEOUT:-30m}
+      M3_ESCALATION_REPAIR_TIMEOUT: ${M3_ESCALATION_REPAIR_TIMEOUT:-4h}
       DB_USER: ${POSTGRES_USER:-csp}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
       GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
