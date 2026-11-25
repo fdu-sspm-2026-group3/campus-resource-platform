@@ -84,7 +84,7 @@ E2E_ACTORS_FILE指向已有受限JSON；目录0700、文件0600/0400、外部真
   "pollSeconds": 1,
   "baseUrls": {
     "identity": "https://<test-host>/api/d/identity/v1",
-    "space": "https://<test-host>/api/d/space/v1",
+    "space": "https://<test-host>/api/d/space/v2/consumer",
     "notify": "https://<test-host>/api/d/notify/v1",
     "m1": "https://<test-host>/api/m1/v1",
     "m2": "https://<test-host>/api/m2/v2",
@@ -94,7 +94,9 @@ E2E_ACTORS_FILE指向已有受限JSON；目录0700、文件0600/0400、外部真
 ```
 
 TokenFile结构为environment=test、service=m2-room或m3-ticket、accessToken。
-默认端点为localhost测试端口；远端仅HTTPS，禁止URL凭据/query/fragment、
+默认space为localhost:28085/api/d/space/v2/consumer，显式space也只接受
+该精确路径；原v1无type，不可用作多级匹配输入。其他默认为localhost测试端口；
+远端仅HTTPS，禁止URL凭据/query/fragment、
 禁止Bearer重定向。admin须当前IDENTITY_MANAGE、AUDIT_READ、NOTIFY_ADMIN
 及原M2/M3能力；approver1/2当前ROOM_BOOKING_APPROVE且无IDENTITY_MANAGE。
 两普通审批人和三个基础用户必须各不相同，ID通过真实/me取得。
@@ -154,3 +156,9 @@ M2_SCHEMA_CONTRACT_DIR指向整合后的contracts；两树路径可不同。
 Docker环境沿用DOCKER_HOST=unix:///Users/bytedance/.docker/run/docker.sock，
 TMPDIR=/private/tmp、PATH含/opt/homebrew/bin。无需新增依赖或安装共享node_modules。
 该验证是本地实际服务响应schema，云上角色/凭据及调度验收仍待主线程运行。
+
+空间接线增量：b5ab3a2红21项19绿2失败 → 2354e24夹具对齐 →
+9b674de实现。21项全绿，/private/tmp/csp-approval-space-green.log。
+完整socket从consumer HTTP获取type，开放窗口也使用consumer真实前缀，
+response带roomId/date/available/windows/exceptionReason；不直接填造type。
+本次仅E2E脚本与测试，不改M2内部consumer调用、actors文件或云接线。
