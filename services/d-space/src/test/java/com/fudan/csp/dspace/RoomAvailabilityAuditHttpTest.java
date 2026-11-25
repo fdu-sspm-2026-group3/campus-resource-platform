@@ -208,7 +208,7 @@ class RoomAvailabilityAuditHttpTest {
     @Test void req_d_007_createdRoomAuditAnd201ReplyRecoverAfterRestart() throws Exception {
         app.close(); start(""); jdbc = app.getBean(JdbcTemplate.class);
         var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(HTTP.signer.getKeyID()).build(),
-                new JWTClaimsSet.Builder().subject("17").claim("permissions", List.of("SPACE_ADMIN"))
+                new JWTClaimsSet.Builder().subject("17").claim("permissions", List.of("SPACE_MANAGE"))
                         .expirationTime(Date.from(CLOCK.instant().plusSeconds(600))).build());
         token.sign(new RSASSASigner(HTTP.signer));
         int port = ((ServletWebServerApplicationContext) app).getWebServer().getPort();
@@ -251,7 +251,7 @@ class RoomAvailabilityAuditHttpTest {
 
     private JsonNode update() throws Exception {
         var token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(HTTP.signer.getKeyID()).build(),
-                new JWTClaimsSet.Builder().subject("17").claim("permissions", List.of("SPACE_ADMIN"))
+                new JWTClaimsSet.Builder().subject("17").claim("permissions", List.of("SPACE_MANAGE"))
                         .expirationTime(Date.from(CLOCK.instant().plusSeconds(600))).build());
         token.sign(new RSASSASigner(HTTP.signer));
         int port = ((ServletWebServerApplicationContext) app).getWebServer().getPort();
@@ -315,6 +315,12 @@ class RoomAvailabilityAuditHttpTest {
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
                     exchange.sendResponseHeaders(200, body.length);
                     try (var output = exchange.getResponseBody()) { output.write(body); }
+                });
+                server.createContext("/api/d/identity/v1/authorize", exchange -> {
+                    byte[] reply = "{\"allowed\":true,\"reason\":\"TEST\",\"matchedRoles\":[]}".getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, reply.length);
+                    try (var output = exchange.getResponseBody()) { output.write(reply); }
                 });
                 server.createContext("/api/d/identity/v1/audit-events", exchange -> {
                     try {

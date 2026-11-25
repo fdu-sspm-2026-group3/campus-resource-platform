@@ -65,6 +65,7 @@ class RoomAvailabilityTest {
     static void identity(DynamicPropertyRegistry registry) {
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri",
                 () -> "http://localhost:" + JWKS.getAddress().getPort() + "/jwks");
+        registry.add("dspace.d-identity.base-url", () -> "http://localhost:" + JWKS.getAddress().getPort());
     }
     @AfterAll static void closeJwks() { JWKS.stop(0); }
 
@@ -78,7 +79,7 @@ class RoomAvailabilityTest {
                 + "VALUES (?,'A01','FIXED',true," + TS + "," + TS + ")", roomId);
         jdbc.update("INSERT INTO room_weekly_open_window(room_id,day_of_week,start_minute,end_minute,"
                 + "created_at,updated_at) VALUES (?,1,480,1320," + TS + "," + TS + ")", roomId);
-        admin = token(17, List.of("SPACE_ADMIN"), List.of());
+        admin = token(17, List.of("SPACE_MANAGE"), List.of());
         reader = token(18, List.of(), List.of("STUDENT"));
         key = UUID.randomUUID().toString();
     }
@@ -323,7 +324,7 @@ class RoomAvailabilityTest {
     @Test
     void req_d_011_idempotencyKeysAreIsolatedBetweenActors() throws Exception {
         expect(send(roomId, admin, key, body(false, "考试占用")), 200, null);
-        String otherAdmin = token(19, List.of("SPACE_ADMIN"), List.of());
+        String otherAdmin = token(19, List.of("SPACE_MANAGE"), List.of());
         JsonNode second = expect(send(roomId, otherAdmin, key, body(true, "考试结束")), 200, null);
         assertThat(second.path("active").asBoolean()).isTrue();
         assertThat(room().get("active")).isEqualTo(true);
@@ -396,6 +397,12 @@ class RoomAvailabilityTest {
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
                 try (var output = exchange.getResponseBody()) { output.write(body); }
+            });
+            server.createContext("/authorize", exchange -> {
+                byte[] reply = "{\"allowed\":true,\"reason\":\"TEST\",\"matchedRoles\":[]}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, reply.length);
+                try (var output = exchange.getResponseBody()) { output.write(reply); }
             });
             server.start();
             return server;
