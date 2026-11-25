@@ -31,6 +31,15 @@ def competing_lock(path, queue):
 
 
 class CloudRuntimeTest(unittest.TestCase):
+    def test_req_p_014_test_source_reports_actual_checkout_branch(self):
+        module = load()
+        metadata = module.source_metadata(dict(os.environ))
+        expected = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                                           cwd=ROOT, text=True).strip()
+        self.assertEqual(expected, metadata["GIT_COMMIT_BRANCH"])
+        self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
+                                                text=True).strip(), metadata["GIT_COMMIT_ID"])
+
     def test_req_p_014_explicit_registry_allowlist(self):
         module = load()
         self.assertEqual("registry.example/csp/jre:17",
