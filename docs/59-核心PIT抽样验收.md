@@ -101,6 +101,16 @@ summary为FAILED/PIT_XML_REQUIRED；不能给完整分数或声明80%通过。
 PIT_THREADS仅1或2，实际值记录run.json；2worker只并行独立变异JVM，
 不改变超时/错误不算kill的严格门禁。
 
+完整m2-rule报告已完成：21变异、17 KILLED、4 SURVIVED，
+存活率19.05%，0无覆盖/超时/错误，父80%门禁与严格门禁通过。
+候选6fcee93，325.1秒；/private/tmp/csp-core-pit-m2-rule-first/
+保存summary.json、run.json、pit.log及report/index.html、mutations.xml。
+ApprovalRuleSelector剩余4处：第21行legacy timeout下限1和上限525600
+各一个CONDITIONALS_BOUNDARY；第44行节点数8上限边界；第45行层级连续性。
+owner补测应真实核验合法配置两端仍接受、8级链可选取，以及历史节点层级
+断档拒绝且不创建申请；不以达80%为由隐藏剩余边界覆盖不足。
+writer/nodes完整阶段仍需报告，不能用rule通过代替原M2范围完成。
+
 ## PIT生命周期问题与工具适配
 
 原identity运行/private/tmp/csp-core-pit-identity-first反复TIMED_OUT，
