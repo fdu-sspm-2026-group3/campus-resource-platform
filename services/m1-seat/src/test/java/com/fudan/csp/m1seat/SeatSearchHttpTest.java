@@ -128,6 +128,13 @@ class SeatSearchHttpTest {
         room.put("visibility","CAMPUS");
         search("").andExpect(status().isOk()).andExpect(jsonPath("$[*].seatId",contains(101,102,104)));
     }
+    @Test void req_m1_001_campusRoomAcceptsNullDepartmentButDepartmentRoomFailsClosed() throws Exception {
+        room.put("visibility", "CAMPUS"); room.put("departmentId", null);
+        search("").andExpect(status().isOk()).andExpect(jsonPath("$[*].seatId", contains(101,102,104)));
+        room.put("visibility", "DEPARTMENT");
+        search("").andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("UPSTREAM_UNAVAILABLE"));
+    }
     @Test void req_m1_002_unauthenticatedExpiredAndForgedTokensRejectedBeforeUpstream() throws Exception {
         mvc.perform(get("/api/m1/v1/rooms/7/available-seats").param("from",FROM).param("to",TO))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
