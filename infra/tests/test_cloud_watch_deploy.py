@@ -129,6 +129,53 @@ class WatchDeployTest(unittest.TestCase):
                 hook.success(NEXT)
         self.assertEqual({cloud.COMMIT}, {json.loads(path.read_text())["apply_commit"] for path in self.configs.values()})
 
+    def test_req_p_014_partial_update_failure_restores_all_original_configs_and_keeps_new_stack_stopped(self):
+        module = importlib.import_module("cloud_watch_deploy")
+        original = {name: path.read_bytes() for name, path in self.configs.items()}
+        write = module.write_json
+        attempts = []
+        def disk_failure(path, config):
+            attempts.append(path)
+            if len(attempts) == 2:
+                raise OSError("private.fixture.disk-error")
+            write(path, config)
+        with self.context(), self.assertRaises(OSError):
+            with module.watch_deployment(self.state) as hook:
+                from cloud_lock import deployment_lock
+                with deployment_lock(self.state / "deploy.lock"):
+                    hook.before()
+                    self.advance()
+                    with patch.object(module, "write_json", side_effect=disk_failure):
+                        hook.success(NEXT)
+        self.assertEqual(original, {name: path.read_bytes() for name, path in self.configs.items()})
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        self.assertEqual(0, sum("restart" in call for call in calls))
+
+    def test_req_p_014_runtime_hook_stops_updates_and_recovers_without_production_hook(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("hook_runtime", ROOT / "scripts/cloud-runtime.py")
+        runtime = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        child = dict(self.child, CLOUD_WEB_BIND="127.0.0.1")
+        def build(args, environment, **kwargs):
+            calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+            self.assertEqual(4, sum("stop" in call for call in calls))
+            self.assertEqual(0, sum("restart" in call for call in calls))
+            from cloud_lock import deployment_lock
+            with self.assertRaisesRegex(Exception, "CLOUD_DEPLOYMENT_BUSY"):
+                with deployment_lock(self.state / "deploy.lock"):
+                    self.fail("runtime build must hold the shared deployment lock")
+            self.advance()
+        environment = self.child | {"CLOUD": "1", "CLOUD_STATE_DIR": str(self.state)}
+        with patch.dict(os.environ, environment), \
+                patch.object(runtime, "configuration", return_value=(child, [], self.manifest)), \
+                patch.object(runtime, "host_checked"), patch.object(runtime, "render", return_value={"services": {}}), \
+                patch.object(runtime, "source_metadata", return_value={"GIT_COMMIT_ID": NEXT}), \
+                patch.object(runtime, "run_build", side_effect=build), patch.object(runtime, "run", return_value=""):
+            runtime.execute("deploy", "test")
+        self.assertEqual({NEXT}, {json.loads(path.read_text())["apply_commit"] for path in self.configs.values()})
+        self.assertEqual(4, sum("restart" in json.loads(line) for line in self.calls.read_text().splitlines()))
+
 
 if __name__ == "__main__":
     unittest.main()
