@@ -12,6 +12,8 @@ import com.fudan.csp.dnotify.domain.Channel;
 import com.fudan.csp.dnotify.domain.NotificationChannel;
 import com.fudan.csp.dnotify.domain.ChannelConfiguration;
 import com.fudan.csp.dnotify.infrastructure.NotifyChannelConfigRepository;
+import com.fudan.csp.dnotify.application.PreferenceService;
+import com.fudan.csp.dnotify.domain.Recipient;
 
 /**
  * 渠道路由与渠道查询共用配置快照（REQ-D-013）。
@@ -24,10 +26,13 @@ public class ChannelRouter {
 
     private final Map<Channel, NotificationChannel> implementations = new EnumMap<>(Channel.class);
     private final NotifyChannelConfigRepository configs;
+    private final PreferenceService preferences;
 
-    public ChannelRouter(List<NotificationChannel> channels, NotifyChannelConfigRepository configs) {
+    public ChannelRouter(List<NotificationChannel> channels, NotifyChannelConfigRepository configs,
+                         PreferenceService preferences) {
         channels.forEach(c -> implementations.put(c.channel(), c));
         this.configs = configs;
+        this.preferences = preferences;
     }
 
     /**
@@ -42,6 +47,27 @@ public class ChannelRouter {
                 .filter(c -> requested == null || requested == Channel.AUTO || c.channel() == requested)
                 .map(c -> implementations.get(c.channel()))
                 .findFirst().orElse(null);
+    }
+
+    public List<NotificationChannel> candidates(Channel requested, List<Recipient> recipients) {
+        var eligible = configuration().stream().filter(ChannelConfiguration::enabled)
+                .filter(c -> requested == null || requested == Channel.AUTO || c.channel() == requested)
+                .filter(c -> c.channel() != Channel.EMAIL || recipients.stream()
+                        .allMatch(r -> r.email() != null && !r.email().isBlank())).toList();
+        if (requested != null && requested != Channel.AUTO)
+            return eligible.stream().map(c -> implementations.get(c.channel())).toList();
+        var orders = recipients.stream().map(r -> preferences.order(r.userId())).toList();
+        return eligible.stream().sorted(Comparator
+                .comparingInt((ChannelConfiguration c) -> orders.stream().mapToInt(order -> {
+                    int index = order.indexOf(c.channel());
+                    return index < 0 ? order.size() : index;
+                }).sum())
+                .thenComparingInt(ChannelConfiguration::priority).thenComparing(c -> c.channel().name()))
+                .map(c -> implementations.get(c.channel())).toList();
+    }
+
+    public boolean external(NotificationChannel channel) {
+        return channel instanceof SmtpNotificationChannel;
     }
 
     public List<ChannelConfiguration> configuration() {
