@@ -74,7 +74,9 @@ public class EscalationService {
      */
     @Scheduled(fixedDelayString = "${m3.escalation.poll-interval-ms:60000}",
             initialDelayString = "${m3.escalation.initial-delay-ms:120000}")
+    @Transactional
     public void poll() {
+        // Scheduling invokes this bean through its proxy; self-invoking escalateDue cannot start a transaction.
         escalateDue(clock.instant());
     }
 
