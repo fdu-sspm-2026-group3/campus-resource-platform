@@ -56,7 +56,8 @@ class WatchDeployTest(unittest.TestCase):
         binary.write_text("#!/usr/bin/env python3\nimport json,sys\nfrom pathlib import Path\n"
                           "args=sys.argv[1:]\nwith Path(" + repr(str(self.calls)) +
                           ").open('a') as stream: stream.write(json.dumps(args)+'\\n')\n"
-                          "if 'show' in args: print(" + repr(str(units)) + "+'/'+args[2])\n")
+                          "if 'show' in args: print('inactive' if '--property=ActiveState' in args else " +
+                          repr(str(units)) + "+'/'+args[2])\n")
         binary.chmod(0o700)
         self.child = self.fixture.child | {"HOME": str(self.home), "CLOUD_WATCH_DEPLOY_FILE": str(self.manifest)}
         self.previous = None
