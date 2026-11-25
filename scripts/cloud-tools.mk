@@ -4,6 +4,22 @@ CLOUD_RUNNER_DIR ?= /opt/csp-runner
 export CLOUD CLOUD_STATE_DIR CLOUD_ENV_FILE CLOUD_TOKEN_ENV_FILE CLOUD_RUNNER_DIR
 export CLOUD_PROBE_IMAGE CLOUD_TRUSTED_REGISTRIES
 export CLOUD_BUILD_LOG_FILE
+ifneq ($(strip $(CLOUD_MAVEN_MIRROR_URL)$(CLOUD_MAVEN_TRUSTED_URLS)$(CLOUD_MAVEN_SETTINGS_FILE)$(CLOUD_MAVEN_CONNECT_TIMEOUT_MS)$(CLOUD_MAVEN_READ_TIMEOUT_MS)$(CLOUD_MAVEN_PHASE_TIMEOUT_SECONDS)),)
+export CLOUD_MAVEN_MIRROR_URL CLOUD_MAVEN_TRUSTED_URLS CLOUD_MAVEN_SETTINGS_FILE
+export CLOUD_MAVEN_CONNECT_TIMEOUT_MS CLOUD_MAVEN_READ_TIMEOUT_MS CLOUD_MAVEN_PHASE_TIMEOUT_SECONDS
+endif
+export TEST_CLOUD_MAVEN_MIRROR_URL TEST_CLOUD_MAVEN_TRUSTED_URLS TEST_CLOUD_MAVEN_SETTINGS_FILE
+export TEST_CLOUD_MAVEN_CONNECT_TIMEOUT_MS TEST_CLOUD_MAVEN_READ_TIMEOUT_MS TEST_CLOUD_MAVEN_PHASE_TIMEOUT_SECONDS
+.PHONY: cloud-maven-prepare test-cloud-maven
+cloud-maven-prepare: ## test专用生成受审精确mirror的私有BuildKit settings，不探测不部署
+	@$(PYTHON) -B scripts/cloud_maven.py prepare
+test-cloud: test-cloud-maven
+test-cloud-maven:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_maven.py' -v
+.PHONY: test-cloud-maven-transport
+test-cloud-maven-transport: ## 实际Maven3.9连接本地无响应HTTP服务验证native读取超时
+	@CLOUD_MAVEN_TEST_HOME="$(CLOUD_MAVEN_TEST_HOME)" CLOUD_MAVEN_TEST_IMAGE="$(CLOUD_MAVEN_TEST_IMAGE)" \
+	  $(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_maven_transport.py' -v
 export CLOUD_APPLY_COMMIT
 export CLOUD_SNAPSHOT_PROBE_IMAGE
 export CLOUD_KEY_PROBE_IMAGE
