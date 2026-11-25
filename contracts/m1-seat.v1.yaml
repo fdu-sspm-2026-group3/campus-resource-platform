@@ -27,6 +27,18 @@ info:
     使用当前注册m1-seat服务凭据及X-Caller-Service=m1-seat，Idempotency-Key=eventId；
     仅202受理（含幂等重放）标记已提交，401/403/409、网络及5xx保留待发，不按SYSTEM或角色名绕过接收方当前鉴权。
     复用已有审计队列与D_IDENTITY_AUDIT_TOKEN、M1_AUDIT_POLL_MS/M1_AUDIT_SCHEDULING_ENABLED；不改变ROOM_BLOCK原审计语义。
+    正常完成：已签到CHECKED_IN且checkedInAt已保存的预约，在timeTo<=注入Clock当前时刻时由后台置COMPLETED。
+    单轮最多100条，按timeTo、预约ID扫描；逐笔同房间锁和预约行锁下重新检查，不依赖身份或空间HTTP。
+    COMPLETED为预约终态，保留checkedInAt、创建/签到/取消原幂等回执及元数据快照；
+    未到期、未签到RESERVED、CANCELLED、VIOLATED、已有COMPLETED不被完成任务转换。
+    完成状态、CHECKED_IN到AVAILABLE的M1_SELF座位日志与最小审计原子提交；日志sourceRef为预约ID，
+    reason=RESERVATION_COMPLETED、operator=system，仅解除原预约来源，不改变M2/M3阻断或主数据可用性。
+    完成审计action=SEAT_RESERVATION_COMPLETED、eventId=m1-seat:reservation:<id>:completed，
+    actorType=SYSTEM、actorId显式null，before仅status=CHECKED_IN，after仅status=COMPLETED及source=M1_SELF。
+    occurredAt为首次成功处理的Clock时刻；本地日志/审计入队失败回滚，恢复后或重启再次扫描，
+    并发/重扫不重复完成或新增副作用；外部审计故障保留原事件，不回滚成功完成。
+    完成调度复用M1_CHECKIN_SCHEDULING_ENABLED和M1_CHECKIN_POLL_MS（默认true/30000ms）；
+    独立于未签到违约处理，无新增公开完成写接口或个人数据字段；见ADR-0022。
     签到遵循ADR-0004随机日码与独立设备凭证；违约封禁遵循ADR-0005，GAP-006改约补偿另行确定。
     全局500表示INTERNAL_ERROR；错误码与docs/02 §1.5保持一致。
 servers:
@@ -1187,6 +1199,7 @@ components:
     ReservationStatus:
       type: string
       enum: [RESERVED, CHECKED_IN, COMPLETED, VIOLATED, CANCELLED]
+      description: CHECKED_IN且有checkedInAt的预约于timeTo到期后由后台变COMPLETED；查询可能在一次轮询内仍为CHECKED_IN。COMPLETED不可新键取消/签到，原成功回执同键重放仍返回首次结果。
     SeatStatus:
       type: string
       enum: [AVAILABLE, RESERVED, CHECKED_IN, BLOCKED_BY_APPROVAL, BLOCKED_BY_MAINTENANCE, UNAVAILABLE_MASTER, SUSPENDED]
