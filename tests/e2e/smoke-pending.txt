@@ -18,11 +18,9 @@
 
 # ---- M2：原七业务操作和流程配置已实现，详情见 docs/05 本轮进展 ----
 
-# ---- D-space：仅以下四个当前契约写操作仍无 Controller（GAP-024）----
-d-space  POST    /rooms/{roomId}/seats:batch       # GAP-024 座位批量登记未实现
-d-space  PUT     /rooms/{roomId}                 # GAP-024 房间修改未实现
-d-space  DELETE  /rooms/{roomId}                 # GAP-024 房间注销未实现
-d-space  PUT     /seats/{seatId}                 # GAP-024 座位修改未实现
+# ---- D-space：四项管理操作已交付，不再列为待实现 ----
+# GAP-024 的单座位注销增量及 GAP-043 的运行验收仍独立记录。
+# 移除过期登记不代表成功业务验收，匿名鉴权拒绝仍分类为未验证。
 
 # ---- M3 工单：12 个契约操作已有入口，业务验收见 GAP-052/054/059 ---------
 # 2026-11-22 移除。移除后这 6 条不再按 PENDING 跳过，而由冒烟脚本按契约路径实际
