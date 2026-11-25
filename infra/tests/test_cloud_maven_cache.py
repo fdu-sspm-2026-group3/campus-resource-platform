@@ -126,6 +126,15 @@ class MavenCacheTest(unittest.TestCase):
         self.assertNotIn("type=secret", text)
         self.assertNotIn("COPY repository", text)
 
+    def test_req_p_014_replay_does_not_ignore_or_reset_the_warmed_cache_mount(self):
+        module = self.module()
+        text = module.seed_dockerfile(module.cache_scope())
+        self.assertIn("ARG CSP_CACHE_REPLAY", text)
+        self.assertIn('test -n "$CSP_CACHE_REPLAY"', text)
+        source = (ROOT / "scripts/cloud-maven-cache.py").read_text()
+        self.assertNotIn("--no-cache-filter", source)
+        self.assertNotIn('"--no-cache"', source)
+
 
 if __name__ == "__main__":
     unittest.main()
