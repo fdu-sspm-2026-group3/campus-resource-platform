@@ -136,7 +136,7 @@ class CloudMavenTest(unittest.TestCase):
         java = (ROOT / "infra/docker/service.Dockerfile").read_text()
         self.assertIn("id=csp_maven_settings", java)
         self.assertIn("sharing=locked", java)
-        self.assertIn("maven-build.sh go-offline", java)
+        self.assertNotIn("maven-build.sh go-offline", java)
         self.assertIn("maven-build.sh package", java)
         shell = (ROOT / "infra/docker/maven-build.sh").read_text()
         for expected in ("aether.connector.connectTimeout", "aether.connector.requestTimeout",

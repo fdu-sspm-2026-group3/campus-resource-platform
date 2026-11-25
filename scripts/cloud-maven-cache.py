@@ -222,17 +222,35 @@ def cache_scope():
     return policy("test")["args"]["CSP_MAVEN_CACHE_SCOPE"]
 
 
+def source_files(candidate, output):
+    paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", candidate],
+                                    cwd=ROOT, stderr=subprocess.DEVNULL, timeout=15).decode().splitlines()
+    for name in paths:
+        if name != "pom.xml" and not name.startswith("services/"):
+            continue
+        if not path_safe(name) or "target" in Path(name).parts:
+            raise Failure("INVALID_MAVEN_CACHE_CANDIDATE_SOURCE")
+        mode = subprocess.check_output(["git", "ls-tree", candidate, "--", name],
+                                       cwd=ROOT, stderr=subprocess.DEVNULL, timeout=15).split()[0]
+        if mode not in (b"100644", b"100755"):
+            raise Failure("INVALID_MAVEN_CACHE_CANDIDATE_SOURCE")
+        path = Path(output) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(subprocess.check_output(["git", "show", candidate + ":" + name],
+                                                cwd=ROOT, stderr=subprocess.DEVNULL, timeout=15))
+
+
 def seed_dockerfile(scope):
     return ("FROM csp-cache-maven AS warm\nARG CSP_CACHE_REPLAY\n"
             "RUN --network=none --mount=type=bind,from=csp-cache-bundle,target=/tmp/csp_cache_bundle,readonly "
             "--mount=type=cache,id=" + scope + ",target=/root/.m2/repository,sharing=locked "
             'test -n "$CSP_CACHE_REPLAY" && cp -a /tmp/csp_cache_bundle/repository/. /root/.m2/repository/\n'
-            "FROM warm AS coverage\nCOPY poms/ /workspace/\nWORKDIR /workspace\n"
+            "FROM warm AS coverage\nCOPY source/ /workspace/\nWORKDIR /workspace\n"
             "COPY maven-build.sh /opt/csp/maven-build.sh\n"
-            "# Original dependency:go-offline, offline without source rebuilding or network.\n"
+            "# Original bounded package compiles the exact candidate; no network.\n"
             "RUN --network=none --mount=type=cache,id=" + scope +
             ",target=/root/.m2/repository,sharing=locked "
-            "MAVEN_ARGS=-o bash /opt/csp/maven-build.sh go-offline\n")
+            "MAVEN_ARGS=-o bash /opt/csp/maven-build.sh package\n")
 
 
 def seed_cache():
@@ -275,10 +293,7 @@ def run_seed(archive, checksum, candidate, context, scope, log):
     with tempfile.TemporaryDirectory(prefix=".cache-seed-", dir=archive.parent) as temporary:
         folder = Path(temporary)
         manifest = verify_cache(archive, checksum, candidate, folder / "verified")
-        for name, data in candidate_poms(candidate).items():
-            path = folder / "poms" / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+        source_files(candidate, folder / "source")
         build_script = subprocess.check_output(["git", "show", candidate + ":infra/docker/maven-build.sh"],
                                                cwd=ROOT, stderr=subprocess.DEVNULL, timeout=15)
         (folder / "maven-build.sh").write_bytes(build_script)
