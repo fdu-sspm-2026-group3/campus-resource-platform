@@ -22,6 +22,21 @@ TICKET_REPORT/READ/DISPATCH/REPAIR/MANAGE，读操作仍按工单关系裁剪，
 BLOCK 尚未 SENT 时 RELEASE 等待，迟到 worker 不能覆盖新认领的确认/死信。
 同键并发在取得工单锁后再次回读回执。首次失败和进程中断由 outbox 恢复。
 
+M1已提交但响应断连、响应体无法解析时，同样进入待补偿；完整
+RestClientException由写回客户端处理，不能在本地状态提交后泄漏500。
+重试最多两次，均复用同键和原始载荷；首次失败不消耗后台重试预算。
+独立HTTP/PG回归包含响应断连、非法JSON，先实际202断言红灯再修复。
+本地PENDING在后台重放确认后变为SENT，状态日志仍只有一次迁移。
+
+实际test已在M1提交后分别丢弃三次BLOCK和三次RELEASE响应；
+首次返回202，后台同键同载荷确认后待补偿归零，每座位仅保留下架/释放两条历史。
+当前运行版本为 `fbbf309`；M3全量139项HTTP/PG回归通过。
+
+学生 `/student/repair` 已增加相关工单工作区，支持按工单关系和当前权限
+开工、完工、验收、退回、取消和评价。管理页分别按TICKET_DISPATCH和
+TICKET_MANAGE控制派单与待补偿；10项Vue行为、类型及构建通过，
+运行 `make test-web-ticket`。新工作区源码已提交，尚未部署到test或完成浏览器验收。
+
 服务凭据使用 `make identity-service-issue/renew` 发行和更新，配置 M3_SERVICE_TOKEN、
 D_NOTIFY_M3_TOKEN 和 M1_M3_SERVICE_SUBJECT。缺凭据保留 PENDING/DEAD，不假装写回成功。
 派单/改派给本次维修人员发送 TICKET_ASSIGNED，验收通过/退回给上报人发送
