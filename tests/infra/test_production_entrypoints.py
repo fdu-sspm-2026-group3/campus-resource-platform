@@ -25,7 +25,8 @@ class ProductionEntrypointTest(unittest.TestCase):
                          "web/src/admin/operations/behavior-tools.mk",
                          "tests/web/navigation-tools.mk",
                          "tests/infra/closeout-tools.mk",
-                         "tests/infra/integration-tools.mk"):
+                         "tests/infra/integration-tools.mk",
+                         "tests/e2e/seat_closeout_tools.mk"):
             target = self.repo / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
