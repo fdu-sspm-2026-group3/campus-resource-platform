@@ -2,12 +2,19 @@
 CLOUD_STATE_DIR ?= /var/lib/csp
 CLOUD_RUNNER_DIR ?= /opt/csp-runner
 export CLOUD CLOUD_STATE_DIR CLOUD_ENV_FILE CLOUD_TOKEN_ENV_FILE CLOUD_RUNNER_DIR
+export CLOUD_PROBE_IMAGE CLOUD_TRUSTED_REGISTRIES
 export CLOUD_APT_SOURCE CLOUD_RUNNER_VERSION CLOUD_RUNNER_SHA256 CLOUD_RUNNER_TOKEN_FILE
 export CLOUD_RUNNER_NAME CLOUD_RUNNER_URL CLOUD_RUNNER_USER
 export IDENTITY_KEY_DIRECTORY IDENTITY_RECEIPT_KEY_DIRECTORY
 
 .PHONY: test-cloud test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow
-test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow test-cloud-production
+test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-cloud-workflow test-cloud-production test-cloud-images
+.PHONY: test-cloud-images
+test-cloud-images:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_images.py' -v
+.PHONY: cloud-image-probe
+cloud-image-probe: ## 仅拉取显式可信registry的完整digest并检查Linux/amd64
+	@$(PYTHON) -B scripts/cloud-images.py
 .PHONY: test-cloud-production
 test-cloud-production:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_production.py' -v
