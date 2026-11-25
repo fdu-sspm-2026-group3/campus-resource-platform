@@ -71,3 +71,10 @@ test('req_m1_013_operations_and_device_components_are_registered_in_the_applicat
     '/admin/operations/history', '/student/violations', '/device/checkin'])
     assert.ok(source.includes(`path: '${path}'`), path + ' lacks a route')
 })
+test('req_d_016_self_notifications_are_registered_and_visible_without_admin_permission', async () => {
+  const source = await readFile(resolve('web/src/router/index.ts'), 'utf8')
+  const html = await render('/student/seat', ['SEAT_BOOK'])
+  assert.ok(source.includes("path: '/student/notifications'"))
+  assert.ok(html.includes('href="/student/notifications"'))
+  assert.ok(!html.includes('href="/admin/notify"'))
+})
