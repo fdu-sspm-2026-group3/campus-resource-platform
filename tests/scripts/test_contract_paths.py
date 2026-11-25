@@ -95,6 +95,10 @@ class ContractPathsTest(unittest.TestCase):
         self.assert_operations(
             (ROOT / "contracts/m2-room.v1.yaml").read_text(),
             {
+                ("GET", "/approval-rules"), ("PUT", "/approval-rules"),
+                ("POST", "/room-bookings/{id}:transfer"),
+                ("POST", "/room-bookings/{id}:takeover"),
+                ("GET", "/compensations"), ("POST", "/compensations/{id}:retry"),
                 ("PUT", "/approval-flows/{roomId}"),
                 ("POST", "/room-bookings"),
                 ("GET", "/room-bookings"),
@@ -128,10 +132,14 @@ class ContractPathsTest(unittest.TestCase):
             },
         )
 
-    def test_req_x_013_m3_contract_has_exactly_twelve_operations(self):
+    def test_req_x_013_m3_contract_preserves_lifecycle_and_management_operations(self):
         self.assert_operations(
             (ROOT / "contracts/m3-ticket.v1.yaml").read_text(),
             {
+                ("GET", "/repairers"), ("PUT", "/repairers/{userId}"),
+                ("GET", "/tickets/{id}/candidates"), ("POST", "/tickets/{id}:auto-dispatch"),
+                ("POST", "/outbox/{outboxId}:retry"), ("GET", "/audit-outbox"),
+                ("POST", "/audit-outbox/{outboxId}:retry"),
                 ("POST", "/tickets"), ("GET", "/tickets"), ("GET", "/tickets/{id}"),
                 *{("POST", "/tickets/{id}:" + action) for action in
                   ("dispatch", "start", "complete", "accept", "reject", "cancel")},
