@@ -22,6 +22,7 @@ class Fixture:
             ("m1.checkin.window-minutes", 15))}
         self.receipts, self.reservations, self.messages = {}, {}, {}
         self.calls, self.audit_enabled, self.service_allowed = [], True, True
+        self.fail_live_creation = False
         fixture = self
         class Handler(BaseHTTPRequestHandler):
             def handle_call(self):
@@ -105,6 +106,8 @@ class Fixture:
         if path.endswith("/checkin-code"):
             return 403, {}
         if path.endswith("/reservations") and method == "POST":
+            if self.fail_live_creation and len(self.reservations) == 1 and headers["Idempotency-Key"] not in self.receipts:
+                return 400, {}
             receipt = headers["Idempotency-Key"]
             if receipt not in self.receipts:
                 rid = len(self.reservations) + 1
@@ -226,3 +229,35 @@ class ReqX008RunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(support.Failure, "CURRENT_PERMISSION_REQUIRED"):
             self.runner.prepare()
         self.assertFalse(self.fixture.reservations)
+
+    def test_req_x_008_resume_after_cancel_and_config_change_reuses_original_schedule(self):
+        self.fixture.fail_live_creation = True
+        with self.assertRaisesRegex(support.Failure, "HTTP_m1_400"):
+            self.runner.prepare()
+        self.assertEqual(self.state["phase"], "prepare")
+        self.assertEqual(self.fixture.reservations[1]["status"], "CANCELLED")
+        self.assertEqual(self.fixture.configs["m1.remind.before-minutes"]["value"], 1)
+        self.fixture.fail_live_creation = False
+        self.runner.prepare()
+        self.assertEqual(self.state["phase"], "before")
+        self.assertEqual(len(self.fixture.reservations), 2)
+
+    def test_req_x_008_audit_can_arrive_after_old_deadline_only_with_saved_early_violation_proof(self):
+        self.through_grace()
+        self.fixture.audit_enabled = False
+        self.fixture.now = support.instant(self.fixture.plan["newExpiry"]) + dt.timedelta(seconds=1)
+        with self.assertRaises(support.Pending):
+            self.runner.expire()
+        self.assertIn("violated", self.state["evidence"])
+        self.fixture.audit_enabled = True
+        self.fixture.now = support.instant(self.fixture.plan["oldExpiry"]) + dt.timedelta(minutes=2)
+        self.runner.expire()
+        self.assertEqual(self.state["phase"], "complete")
+
+    def test_req_x_008_abort_restores_configs_but_does_not_announce_acceptance(self):
+        self.runner.prepare()
+        self.runner.restore()
+        self.assertEqual(self.state["phase"], "aborted")
+        self.assertTrue(self.state["restored"])
+        self.assertEqual(self.fixture.reservations[2]["status"], "CANCELLED")
+        self.assertNotIn("audit", self.state["evidence"])
