@@ -79,7 +79,7 @@ def prepare(root, service, evidence, mvn):
     child(config, "mutationUnitSize", "1")
     # One JVM per mutant avoids static @AfterAll shutdown affecting a later mutant.
     child(config, "timeoutConstant", "60000")
-    child(config, "threads", "1")
+    child(config, "threads", os.environ.get("PIT_THREADS", "1"))
     child(config, "mutationThreshold", "80")
     extra = child(config, "additionalClasspathElements")
     child(extra, "param", str(jar))

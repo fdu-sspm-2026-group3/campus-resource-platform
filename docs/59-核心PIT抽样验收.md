@@ -111,6 +111,51 @@ owner补测应真实核验合法配置两端仍接受、8级链可选取，以�
 断档拒绝且不创建申请；不以达80%为由隐藏剩余边界覆盖不足。
 writer/nodes完整阶段仍需报告，不能用rule通过代替原M2范围完成。
 
+完整m2-nodes报告已完成：38变异、30 KILLED、8 SURVIVED，
+严格杀死率78.95%，父80阈值真实失败，0无覆盖/超时/错误。
+/private/tmp/csp-core-pit-m2-nodes-first保存report/index.html、mutations.xml，
+summary.json/run.json/pit.log；候选e151487，PIT进程590.81秒。
+实际overlay固定1worker覆盖了命令行2，thread记录仅一个工作线程，
+不把run.json命令参数误称实际2。工具8a2d077修正overlay接线，
+当前writer/nodes原运行保留，不因工具配置重启或隐藏首次结果。
+
+WorkflowNodes八条存活交owner补测：第103行expire事务调用被移除；
+第107行expireDue返回0；第98行expireLocked省略finish；第101行返回false；
+第112行扫描计数递增改递减与条件取反；第113行扫描返回0；
+第93行WorkflowEvents.record被移除。
+有意义行为应核验真实到期节点EXPIRED、未开始节点CANCELLED，
+同事务更新申请及事件outbox、扫描准确计数且不重复产生事件；
+不能只看申请状态或忽略扫描返回值就认为超时全链已覆盖。
+
+给Pauli优先的一项真实边界：构造一个到期的两级链，expireDue返回1，
+当前节点EXPIRED、未开始节点CANCELLED，申请结束与事件outbox同事务，
+再次扫描返回0且不重复事件。该项针对98/107/112/113行，其他存活仍保留。
+用户要求有限收尾，writer真正双worker当前轮结束后不再重复同范围；
+需要owner新增有意义行为测试后才触发下一次业务候选验证。
+
+writer单类首轮900.44秒退出124，summary为PIT_XML_REQUIRED，
+/private/tmp/csp-core-pit-m2-writer-first保留部分HTML与未完整XML。
+扫描实际71变异，部分HTML49 KILLED、15 SURVIVED、3 NO_COVERAGE，
+缺4条未完成，不能把该部分分数称完整验收。原因包含实际仅1worker，
+工具修正8a2d077后以原类/原6测试和真正2worker在新目录
+/private/tmp/csp-core-pit-m2-writer-two-workers重跑。没有削减难测方法或算子。
+
+## Notify完整首轮未通过
+
+/private/tmp/csp-core-pit-notify-first完整HTML/XML已出，实际候选e704ca0，
+862.69秒，退出1是PIT分数68低于原80阈值（非工具/容器失败）。
+59变异：40 KILLED、16 SURVIVED、3 NO_COVERAGE，严格杀死率67.80%，
+SURVIVED率27.12%，未杀死率32.20%；超时/错误均0。保留实际失败。
+各类：InboxService 14/18，RetryPolicy 4/8，ScheduledDispatcher 22/33。
+报告report/index.html、mutations.xml与summary.json/run.json/pit.log均在上述目录。
+
+补测方向：Inbox第36行size合法边界、第47行page×size分页、第53行64字符ID；
+RetryPolicy第51/52行精确退避时刻/首次退避及shouldRetry两处无覆盖；
+ScheduledDispatcher第99行真实SMTP afterCommit无覆盖，第103/106/119/124行
+updatedAt/sentAt清理/渠道与尝试留痕，第121行地址选择，第125/141行
+失败转成功与耗尽边界，第131/138行最后错误清理/更新。
+不靠去掉难测类或无覆盖方法达标，继续通知owner独立树补有意义行为测试。
+
 ## PIT生命周期问题与工具适配
 
 原identity运行/private/tmp/csp-core-pit-identity-first反复TIMED_OUT，
@@ -152,6 +197,8 @@ make -f Makefile -f tests/quality/core-pit.mk core-pit \
 
 PIT_STAGE固定选m3/identity/m1/m2/notify，或完整分区m2-rule/m2-writer/m2-nodes；
 每组一个新证据目录，拒绝覆盖旧报告。PIT_THREADS默认1，可显式2。
+合入独立行为补测后，m1-followup与notify-followup保留原类/原测试，
+只追加已交付的行为测试类，避免复现时遗漏补测又跑旧报告。
 主可直接第二个-f，无需修改共享Make。PIT core使用真实数据库但不部署，
 不执行SMTP外部发信；测试SMTP夹具若被原通知测试使用仅本地测试收件。
 尚需M2/通知实际报告及存活交接，不把当前工具绿宣称整轮核心全达标。

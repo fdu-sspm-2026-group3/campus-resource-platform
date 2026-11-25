@@ -32,6 +32,11 @@ STAGES = {
 for part, target in {"rule": "ApprovalRuleSelector", "writer": "BookingApprovalWriter",
                      "nodes": "WorkflowNodes"}.items():
     STAGES["m2-" + part] = (STAGES["m2"][0], ["m2room.application." + target], STAGES["m2"][2])
+STAGES["m1-followup"] = (STAGES["m1"][0], STAGES["m1"][1],
+                         STAGES["m1"][2] + ["m1seat.RoomClaimBoundaryHttpTest"])
+STAGES["notify-followup"] = (STAGES["notify"][0], STAGES["notify"][1], STAGES["notify"][2] + [
+    "dnotify.InboxBoundaryHttpTest", "dnotify.RetryPolicyBoundaryTest",
+    "dnotify.ScheduledRoutingBoundaryTest", "dnotify.ScheduledSmtpBoundaryTest"])
 
 
 def main():
