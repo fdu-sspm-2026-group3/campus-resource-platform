@@ -28,6 +28,10 @@ STAGES = {
                ["dnotify.InboxTest", "dnotify.RetryOutboxTest", "dnotify.ScheduledDispatchTest",
                 "dnotify.ScheduledFailureRecoveryTest"]),
 }
+# Resource partitions retain all original M2 classes and tests; every class has its own 80% gate.
+for part, target in {"rule": "ApprovalRuleSelector", "writer": "BookingApprovalWriter",
+                     "nodes": "WorkflowNodes"}.items():
+    STAGES["m2-" + part] = (STAGES["m2"][0], ["m2room.application." + target], STAGES["m2"][2])
 
 
 def main():
@@ -47,6 +51,9 @@ def main():
     budget = int(os.environ.get("PIT_BUDGET_SECONDS", "900"))
     if not 30 <= budget <= 900:
         raise ValueError("STAGE_BUDGET_30_TO_900_REQUIRED")
+    threads = int(os.environ.get("PIT_THREADS", "1"))
+    if threads not in (1, 2):
+        raise ValueError("PIT_WORKERS_ONE_OR_TWO_REQUIRED")
     service, classes, tests = STAGES[stage]
     classes, tests = [PREFIX + item for item in classes], [PREFIX + item for item in tests]
     with (evidence / "prepare.log").open("w") as log:
@@ -62,7 +69,7 @@ def main():
         "-B", "-ntp", "-f", str(evidence / "pom.xml"), "test-compile",
         "org.pitest:pitest-maven:1.15.3:mutationCoverage",
         "-DtargetClasses=" + ",".join(classes), "-DtargetTests=" + ",".join(tests),
-        "-DmutationThreshold=80", "-Dthreads=1", "-DoutputFormats=XML,HTML",
+        "-DmutationThreshold=80", "-Dthreads=" + str(threads), "-DoutputFormats=XML,HTML",
         "-DreportsDirectory=" + str(evidence / "report"), "-DtimestampedReports=false",
         "-DjvmArgs=-Djava.io.tmpdir=/private/tmp,-Dapi.version=1.44",
         "-Djunit.jupiter.tempdir.basedir=/private/tmp", "-DtimeoutConstant=60000", "-DmutationUnitSize=1",
@@ -72,7 +79,8 @@ def main():
     if any(item.startswith("services/") or item == "pom.xml" for item in dirty):
         raise ValueError("COMMITTED_BUSINESS_BASELINE_REQUIRED")
     metadata = {"stage": stage, "commit": commit, "classes": classes, "tests": tests,
-                "command": command, "budgetSeconds": budget, "pitVersion": "1.15.3", "junit5Plugin": "1.2.1"}
+                "command": command, "budgetSeconds": budget, "threads": threads,
+                "pitVersion": "1.15.3", "junit5Plugin": "1.2.1"}
     (evidence / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
     started = time.monotonic()
     with (evidence / "pit.log").open("w") as log:
