@@ -60,6 +60,23 @@ class TicketFixture implements AutoCloseable {
                     out.write(bytes);
                 }
             });
+            server.createContext("/authorize", exchange -> {
+                // Existing business tests grant all operation capabilities via external HTTP.
+                // Manager visibility still mirrors the intended caller fixture claim.
+                var body = JSON.readTree(exchange.getRequestBody());
+                String auth = exchange.getRequestHeaders().getFirst("Authorization");
+                var claims = JSON.readTree(Base64.getUrlDecoder().decode(auth.substring(7).split("\\.")[1]));
+                boolean manager = "TICKET_MANAGE".equals(body.path("permission").asText());
+                boolean granted = !manager;
+                for (var permission : claims.path("permissions")) {
+                    if ("TICKET_MANAGE".equals(permission.asText())) granted = true;
+                }
+                byte[] bytes = JSON.writeValueAsBytes(Map.of("allowed", granted, "reason", "FIXTURE",
+                        "matchedRoles", List.of()));
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, bytes.length);
+                try (var out = exchange.getResponseBody()) { out.write(bytes); }
+            });
             server.start();
         } catch (Exception e) {
             throw new IllegalStateException("无法启动 JWKS 夹具", e);
@@ -69,6 +86,7 @@ class TicketFixture implements AutoCloseable {
     void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri",
                 () -> "http://localhost:" + server.getAddress().getPort() + "/jwks");
+        registry.add("m3.identity.base-url", () -> "http://localhost:" + server.getAddress().getPort());
     }
 
     String token(String subject) throws Exception {
