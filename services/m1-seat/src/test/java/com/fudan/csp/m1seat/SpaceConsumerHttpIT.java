@@ -135,7 +135,7 @@ class SpaceConsumerHttpIT {
                  {"dayOfWeek":2,"windows":[{"from":"00:00","to":"02:00"}]}]
                 """, """
                 [{"date":"2026-11-23","windows":[],"reason":"关闭例外"},
-                 {"date":"2026-12-01","windows":[{"from":"00:00","to":"00:30"}],"reason":"缩短开放"}]
+                 {"date":"2026-12-01","windows":[],"reason":"跨日关闭"}]
                 """);
         var day = SPACE.expect(SPACE.provider("GET", CONSUMER + "/rooms/" + room
                 + "/open-windows?date=2026-11-30", null, student), 200);
@@ -160,6 +160,21 @@ class SpaceConsumerHttpIT {
                 + "/open-windows?date=2026-11-23", null, student), 200);
         assertThat(closed.path("exceptionReason").asText()).isEqualTo("关闭例外");
         assertThat(closed.path("available").asBoolean()).isFalse();
+    }
+
+    @Test void req_x_013_nonEmptyDateExceptionMustOverrideWeeklyWindowsThroughM1() throws Exception {
+        long room = room(null, 2, "CAMPUS");
+        long seat = seat(room, "exception-global", "NONE", true);
+        rules(room, "[{\"dayOfWeek\":2,\"windows\":[{\"from\":\"00:00\",\"to\":\"02:00\"}]}]",
+                "[{\"date\":\"2026-12-01\",\"windows\":[{\"from\":\"00:00\",\"to\":\"00:30\"}],\"reason\":\"缩短开放\"}]");
+        var day = SPACE.expect(SPACE.provider("GET", CONSUMER + "/rooms/" + room
+                + "/open-windows?date=2026-12-01", null, student), 200);
+        assertThat(day.path("exceptionReason").asText()).isEqualTo("缩短开放");
+        assertThat(day.path("windows").get(0).path("to").asText()).isEqualTo("00:30");
+        assertThat(ids(query("/rooms/" + room + "/available-seats", "2026-12-01T00:00:00+08:00",
+                "2026-12-01T00:30:00+08:00", 200), "seatId")).containsExactly(seat);
+        assertThat(query("/rooms/" + room + "/available-seats", "2026-12-01T00:00:00+08:00",
+                "2026-12-01T01:00:00+08:00", 200)).isEmpty();
     }
 
     @Test void req_x_013_nullableFloorStaysExplicitAndIdentityScopeFailsClosed() throws Exception {
