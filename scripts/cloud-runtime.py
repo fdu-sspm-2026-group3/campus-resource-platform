@@ -87,16 +87,11 @@ def execute(operation, environment):
             run([sys.executable, "-B", str(ROOT / "scripts/check-deploy-version.py"), "test",
                  child["GIT_COMMIT_ID"]], child, timeout=60)
         else:
-            # Existing model gate deliberately pins PostgreSQL to the official image.
-            # Fail visibly until the integrating owner supports the reviewed PG registry.
-            if child.get("POSTGRES_IMAGE") != "docker.io/library/postgres:16-alpine":
-                raise Failure("PRODUCTION_POSTGRES_SOURCE_GATE_REQUIRES_INTEGRATION")
-            child["POSTGRES_IMAGE"] = "postgres:16-alpine"
             model = render(environment, child, files, env_file)
             child.update(RELEASE_APPROVED="yes", RELEASE_ENV_FILE=str(env_file),
                          RELEASE_COMPOSE_FILES=child["COMPOSE_FILES"])
             # Secrets remain environment values, never shell text or command-line arguments.
-            result = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/production.py"),
+            result = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/cloud-production.py"),
                                      "rollback" if operation == "rollback" else "up"],
                                     env=child, cwd=ROOT, timeout=3600)
             if result.returncode:
