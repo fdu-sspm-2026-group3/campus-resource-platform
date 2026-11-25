@@ -27,6 +27,10 @@ class ComposeIsolationTest(unittest.TestCase):
                 child_env = dict(os.environ, POSTGRES_DB_SUFFIX=environment, SPRING_PROFILES_ACTIVE="dev", IMAGE_TAG="v1.2.3")
                 child_env.update(M3_SUPERVISOR_USER_ID="912", M3_ESCALATION_DISPATCH_TIMEOUT="10m",
                                  M3_ESCALATION_REPAIR_TIMEOUT="2h")
+                child_env.update(M3_IDENTITY_SERVICE_TOKEN="fixture-identity-token",
+                                 M2_WORKFLOW_POLL_MS="9000", M2_LEGACY_TIMEOUT_MINUTES="45",
+                                 SMTP_HOST="fixture.smtp.local", SMTP_PORT="2525",
+                                 SMTP_FROM="notification@example.test", SMTP_STARTTLS="false")
                 command = [
                     "docker", "compose", "--env-file", str(fixture), "-p", "csp-" + environment,
                     "-f", str(ROOT / "infra/compose/docker-compose.base.yml"),
@@ -82,6 +86,31 @@ class ComposeIsolationTest(unittest.TestCase):
                 self.assertEqual("http://d-identity:8080/api/d/identity/v1", values.get("D_IDENTITY_BASE_URL"))
                 self.assertEqual("http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json",
                                  values.get("D_IDENTITY_JWKS_URI"))
+
+    def test_req_d_007_business_consumers_use_school_compatible_master_data(self):
+        for environment, config in self.configs.items():
+            for service in ("m1-seat", "m2-room"):
+                with self.subTest(environment=environment, service=service):
+                    self.assertEqual("http://d-space:8080/api/d/space/v2/consumer",
+                                     config["services"][service]["environment"].get("D_SPACE_BASE_URL"))
+
+    def test_req_m2_009_workflow_has_notification_and_scheduler_configuration(self):
+        for environment, config in self.configs.items():
+            values = config["services"]["m2-room"]["environment"]
+            with self.subTest(environment=environment):
+                self.assertEqual("http://d-notify:8080/api/d/notify/v1", values.get("D_NOTIFY_BASE_URL"))
+                self.assertEqual("9000", values.get("M2_WORKFLOW_POLL_MS"))
+                self.assertEqual("45", values.get("M2_LEGACY_TIMEOUT_MINUTES"))
+
+    def test_req_m3_009_identity_service_and_smtp_are_injected(self):
+        for environment, config in self.configs.items():
+            with self.subTest(environment=environment):
+                self.assertEqual("fixture-identity-token",
+                                 config["services"]["m3-ticket"]["environment"].get("M3_IDENTITY_SERVICE_TOKEN"))
+                values = config["services"]["d-notify"]["environment"]
+                for key, expected in (("SMTP_HOST", "fixture.smtp.local"), ("SMTP_PORT", "2525"),
+                                      ("SMTP_FROM", "notification@example.test"), ("SMTP_STARTTLS", "false")):
+                    self.assertEqual(expected, values.get(key))
 
     def test_req_p_032_env_init_generates_matching_profiles(self):
         with tempfile.TemporaryDirectory() as directory:

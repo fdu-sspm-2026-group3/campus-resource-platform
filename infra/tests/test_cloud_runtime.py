@@ -56,6 +56,13 @@ class CloudRuntimeTest(unittest.TestCase):
                 cloud_config.values_checked({key: "fixture"})
         cloud_config.values_checked({"POSTGRES_PASSWORD": "fixture-password", "POSTGRES_IMAGE": "fixture"})
 
+    def test_req_d_013_cloud_accepts_workflow_smtp_configuration_and_identity_token(self):
+        import cloud_config
+        cloud_config.values_checked({"SMTP_HOST": "smtp.example.test", "SMTP_PORT": "587",
+                                     "SMTP_FROM": "notify@example.test", "SMTP_STARTTLS": "true",
+                                     "M2_WORKFLOW_POLL_MS": "30000", "M2_LEGACY_TIMEOUT_MINUTES": "1440"})
+        self.assertIn("M3_IDENTITY_SERVICE_TOKEN", cloud_config.TOKENS)
+
     def test_req_p_014_offline_base_images_are_test_only_and_match_import_receipts(self):
         import cloud_config
         import json
