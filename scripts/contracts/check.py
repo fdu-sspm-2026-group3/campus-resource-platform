@@ -44,8 +44,14 @@ def main():
     compare.add_argument("--old")
     compare.add_argument("--new")
     compare.add_argument("--base", default="origin/main")
+    commands.add_parser("runtime")
     args = parser.parse_args()
     try:
+        if args.command == "runtime":
+            from runtime import run
+            result, status = run()
+            print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+            return status
         result = diff(args)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 2 if result["unsupported"] else 1 if result["breaking"] else 0
