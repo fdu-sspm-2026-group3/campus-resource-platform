@@ -82,6 +82,9 @@ test('req_m1_005_room_change_and_disposal_ignore_pending_reply_and_forbidden_dis
 })
 test('req_m1_005_real_vue_password_form_is_one_time_and_manual_no_url_input', async () => {
   const Page = (await server.ssrLoadModule('/src/device/CheckinScreen.vue')).default
+  const savedDocument = globalThis.document, savedWindow = globalThis.window
+  globalThis.document = { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible' }
+  globalThis.window = { addEventListener() {}, removeEventListener() {} }
   const view = mount(Page, 'web/src/device/CheckinScreen.vue')
   const calls = []
   globalThis.fetch = async (url, options) => { calls.push({ url, options }); return json(day) }
@@ -94,5 +97,5 @@ test('req_m1_005_real_vue_password_form_is_one_time_and_manual_no_url_input', as
     assert.equal(calls.length, 1); assert.equal(inputs[1].value, '')
     assert.ok(!view.text().includes(secret))
     assert.ok(view.text().includes('签到日码屏幕'))
-  } finally { view.app.unmount() }
+  } finally { view.app.unmount(); globalThis.document = savedDocument; globalThis.window = savedWindow }
 })
