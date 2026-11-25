@@ -8,6 +8,7 @@ export CLOUD_APPLY_COMMIT
 export CLOUD_SNAPSHOT_PROBE_IMAGE
 export CLOUD_KEY_PROBE_IMAGE
 export CLOUD_KEY_DOCKER_PROBE_IMAGE
+export CLOUD_OPERATOR_USER CLOUD_STATE_TRANSFER_USER
 export CLOUD_OFFLINE_TEST CLOUD_OFFLINE_ARCHIVE CLOUD_OFFLINE_SHA256 CLOUD_OFFLINE_ENV_FILE
 export CLOUD_OFFLINE_IMAGE_KEY CLOUD_OFFLINE_SSH_TARGET CLOUD_OFFLINE_REMOTE_ARCHIVE CLOUD_REGISTRY_AUTH_HOST
 export ENV
@@ -26,6 +27,16 @@ test-cloud: test-cloud-python-compat
 test-cloud: test-cloud-log
 .PHONY: test-cloud-safe-apply cloud-identity-apply
 .PHONY: test-cloud-key-probe
+.PHONY: cloud-operator-prepare cloud-state-transfer test-cloud-operator test-cloud-operator-linux
+cloud-operator-prepare: ## 显式root准备非root账号home docker组与linger，不迁state不启动服务
+	@bash scripts/cloud-operator-prepare.sh
+cloud-state-transfer: ## 显式root对空闲既有锁同inode移交state与锁owner，不递归
+	@$(PYTHON) -B scripts/cloud-state-transfer.py
+test-cloud: test-cloud-operator
+test-cloud-operator:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_operator.py' -v
+test-cloud-operator-linux:
+	@$(PYTHON) -B infra/tests/cloud_operator_linux.py -v
 test-cloud: test-cloud-key-probe
 test-cloud-key-probe:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_key_probe.py' -v
