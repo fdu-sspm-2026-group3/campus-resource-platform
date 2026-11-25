@@ -149,12 +149,18 @@ def audit_proof(rows, reservation, resource_type, action):
                and row["action"] == action]
     require(len(matches) == 1, "VIOLATION_AUDIT_MISSING_OR_DUPLICATE")
     event = matches[0]
-    require(event["eventId"] and event["actorType"] == "SYSTEM" and event.get("actorId") is None
+    require(set(event) == {"eventId", "service", "actorId", "actorType", "action", "resourceType",
+            "resourceId", "before", "after", "occurredAt", "requestId"}, "AUDIT_FIELDS_INVALID")
+    require(resource_type == "SEAT_RESERVATION" and action == "SEAT_RESERVATION_VIOLATED"
+            and event["eventId"] == f"m1-seat:reservation:{reservation}:violated"
+            and event["actorType"] == "SYSTEM" and event["actorId"] is None
             and event.get("before", {}).get("status") == "RESERVED"
-            and event.get("after", {}).get("status") == "VIOLATED", "VIOLATION_AUDIT_INVALID")
+            and event.get("after", {}).get("status") == "VIOLATED"
+            and event["after"].get("source") == "M1_SELF"
+            and event["after"].get("reason") == "CHECKIN_TIMEOUT", "VIOLATION_AUDIT_INVALID")
     require(_uuid(event["requestId"]), "AUDIT_TRACE_INVALID")
     instant(event["occurredAt"])
-    allowed = {"status", "reason", "roomId", "seatId", "reservationId"}
+    allowed = {"status", "reason", "source", "roomId", "seatId", "reservationId"}
     require(all(set(event.get(key, {})) <= allowed for key in ("before", "after")), "AUDIT_PERSONAL_DATA")
     return event
 
