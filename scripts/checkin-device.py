@@ -119,7 +119,7 @@ def execute(action):
             private(path)
         paths.append(path)
     bearer, config, state_path = paths
-    lock_path = state_path.with_name(state_path.name + ".lock")
+    lock_path = config.with_name(config.name + ".lock")
     if len(set([*paths, lock_path])) != 4 or len({p.parent for p in paths}) != 1:
         raise Failure("FILES_MUST_BE_DISTINCT_IN_ONE_PRIVATE_DIRECTORY")
     if lock_path.exists() or lock_path.is_symlink():
@@ -134,6 +134,13 @@ def execute(action):
         hashes = read(config, {})
         valid_hashes(hashes)
         state = read(state_path, {"version": 1, "operations": {}, "pending": None})
+        # Reserve the configuration for an unfinished operation across process restarts.
+        # Another device must not overwrite a pending journal after a crashed issuer.
+        lock.seek(0)
+        reservation = lock.read()
+        expected_reservation = json.dumps([str(state_path), operation, action, room])
+        if reservation and reservation != expected_reservation:
+            raise Failure("PENDING_OPERATION_REQUIRES_ORIGINAL_REPLAY")
         context = [str(config), str(bearer), room]
         if (not isinstance(state, dict) or state.get("version") != 1
                 or not isinstance(state.get("operations"), dict)):
@@ -160,12 +167,14 @@ def execute(action):
                     raise Failure("BEARER_CONFIG_MISMATCH")
             pending = {"operation": operation, "action": action, "context": context,
                        "room": room, "token": None if action == "revoke" else secrets.token_hex(32)}
+            lock.seek(0); lock.truncate(); lock.write(expected_reservation); lock.flush(); os.fsync(lock.fileno())
             state["pending"] = pending
             save(state_path, state)
         apply(pending, hashes, bearer, config)
         state["operations"][operation] = [action, *context]
         state["pending"] = None
         save(state_path, state)
+        lock.seek(0); lock.truncate(); lock.flush(); os.fsync(lock.fileno())
 
 
 if __name__ == "__main__":
