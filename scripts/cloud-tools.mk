@@ -3,6 +3,7 @@ CLOUD_STATE_DIR ?= /var/lib/csp
 CLOUD_RUNNER_DIR ?= /opt/csp-runner
 export CLOUD CLOUD_STATE_DIR CLOUD_ENV_FILE CLOUD_TOKEN_ENV_FILE CLOUD_RUNNER_DIR
 export CLOUD_PROBE_IMAGE CLOUD_TRUSTED_REGISTRIES
+export CLOUD_BUILD_LOG_FILE
 export CLOUD_OFFLINE_TEST CLOUD_OFFLINE_ARCHIVE CLOUD_OFFLINE_SHA256 CLOUD_OFFLINE_ENV_FILE
 export CLOUD_OFFLINE_IMAGE_KEY CLOUD_OFFLINE_SSH_TARGET CLOUD_OFFLINE_REMOTE_ARCHIVE CLOUD_REGISTRY_AUTH_HOST
 export ENV
@@ -17,6 +18,10 @@ test-cloud: test-cloud-compose test-cloud-bootstrap test-cloud-runtime test-clou
 test-cloud: test-cloud-offline
 .PHONY: test-cloud-python-compat
 test-cloud: test-cloud-python-compat
+.PHONY: test-cloud-log
+test-cloud: test-cloud-log
+test-cloud-log:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_log.py' -v
 .PHONY: test-cloud-identity-slots
 test-cloud: test-cloud-identity-slots
 .PHONY: test-cloud-identity-watch cloud-identity-watch-prepare cloud-identity-watch-install
