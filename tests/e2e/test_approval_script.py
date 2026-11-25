@@ -75,6 +75,29 @@ def configured(origin):
 
 
 class ApprovalScriptTests(unittest.TestCase):
+    def test_req_x_011_space_consumer_default_and_explicit_exact_endpoint(self):
+        consumer = "/api/d/space/v2/consumer"
+        room = {"roomId": 7, "roomType": "LAB", "type": "LAB", "active": True}
+        with http_fixture(lambda _: (200, room)) as (origin, requests):
+            workflow = configured(origin)
+            workflow.settings["baseUrls"]["space"] = origin + consumer
+            workflow.room_data = workflow.call("space", "/rooms/7", role="student")
+            self.assertEqual("LAB", workflow.actual_room_type())
+            self.assertEqual(consumer + "/rooms/7", requests[0]["path"])
+            workflow.settings["baseUrls"].pop("space")
+            self.assertEqual("http://localhost:28085" + consumer, workflow.endpoint("space"))
+
+    def test_req_x_011_only_space_accepts_exact_consumer_prefix(self):
+        workflow = configured("http://127.0.0.1:1")
+        for wrong in ("/api/d/space/v1", "/api/d/space/v2", "/api/d/space/v2/consumer-extra",
+                      "/api/other/v2/consumer", "/api/d/space/v2/consumer/"):
+            workflow.settings["baseUrls"]["space"] = "http://127.0.0.1:1" + wrong
+            with self.assertRaisesRegex(AssertionError, "^Unsafe E2E endpoint$"):
+                workflow.endpoint("space")
+        workflow.settings["baseUrls"]["notify"] = "http://127.0.0.1:1/api/d/space/v2/consumer"
+        with self.assertRaisesRegex(AssertionError, "^Unsafe E2E endpoint$"):
+            workflow.endpoint("notify")
+
     def test_req_x_011_block_queries_page_past_old_history(self):
         def dispatch(request):
             page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(request["path"]).query).get("page", [0])[0])
