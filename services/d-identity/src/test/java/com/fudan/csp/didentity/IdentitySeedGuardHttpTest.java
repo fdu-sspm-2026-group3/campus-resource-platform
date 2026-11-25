@@ -37,6 +37,7 @@ class IdentitySeedGuardHttpTest {
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
+    @Autowired Flyway applicationFlyway;
     @TempDir Path temp;
 
     @BeforeEach
@@ -112,6 +113,7 @@ class IdentitySeedGuardHttpTest {
     private Flyway flyway(Path directory) {
         return Flyway.configure().dataSource(PG.getJdbcUrl(), PG.getUsername(), PG.getPassword())
                 .locations("filesystem:" + directory.toAbsolutePath())
+                .callbacks(applicationFlyway.getConfiguration().getCallbacks())
                 .placeholders(Map.of("m2DemoRoomId", "0")).cleanDisabled(false).load();
     }
 
