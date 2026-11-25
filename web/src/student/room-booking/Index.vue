@@ -1,23 +1,57 @@
 <script setup lang="ts">
-// 占位页 —— 提交整教室申请
-//
-// Owner: G2（P3）
-// 路由: /student/room-booking
-//
-// 实现时请遵循：
-//   1. 后端调用统一走 @/shared/api/http（自动带 X-Request-Id 并统一展开错误结构）
-//      ★ 写操作（POST/PUT/PATCH/DELETE）必须显式传 idempotencyKey，否则客户端直接抛错；
-//        一次用户意图只生成一个键（打开表单时生成并 ref 住），不要每次点击现生成
-//   2. 学生端页面必须响应式，375px 宽度下可用（REQ-M1-013）
-//   3. 调用路径以 /api/<服务>/v1/... 开头（docs/02 §1.1）
+import { onMounted, onBeforeUnmount } from 'vue'
+import { useRoomBooking } from './model'
+import { campusTime, pending, statusLabel, syncLabels } from './types'
+import Detail from './Detail.vue'
+import './booking.css'
+const model = useRoomBooking()
+const { form, rooms, items, total, page, filter, detail, records, busy, loading, error, notice, roomError, canSubmit } = model
+const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'))
+onMounted(() => { void model.load(); void model.loadRooms() })
+onBeforeUnmount(model.dispose)
+function changePage(delta: number) { page.value += delta; void model.load() }
+function changeFilter() { page.value = 1; void model.load() }
 </script>
-
 <template>
-  <section class="csp-card">
-    <div class="csp-placeholder">
-      <div class="csp-placeholder__title">提交整教室申请</div>
-      <div>此页面尚未实现，等待 owner 填充。</div>
-      <span class="csp-placeholder__owner">Owner：G2（P3）</span>
-    </div>
+  <section class="m2-page">
+    <h1>整教室申请</h1>
+    <p>申请提交后等待指定审批人处理；时间采用北京时间，时长上限由所选教室配置决定。</p>
+    <p v-if="error" class="m2-error" role="alert">{{ error }}</p>
+    <p v-if="notice" class="m2-notice" role="status">{{ notice }}</p>
+    <form v-if="canSubmit" class="m2-panel m2-form" @submit.prevent="model.submit">
+      <h2>提交申请</h2>
+      <p v-if="roomError" class="m2-error" role="alert">{{ roomError }} <button type="button" class="csp-btn" @click="model.loadRooms">重试</button></p>
+      <fieldset :disabled="busy">
+        <label>教室<select v-model="form.roomId" required><option :value="0" disabled>请选择教室</option>
+          <option v-for="room in rooms" :key="room.roomId" :value="room.roomId">{{ room.name }} · {{ room.location }}</option></select></label>
+        <label>日期<input v-model="form.date" type="date" required /></label>
+        <label>开始时间<select v-model="form.fromHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option></select></label>
+        <label>结束时间<select v-model="form.toHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option></select></label>
+        <label class="m2-wide">用途<textarea v-model="form.purpose" required /></label>
+        <label>预计人数<input v-model.number="form.expectedAttendees" type="number" min="1" step="1" required /></label>
+        <label>联系电话<input v-model="form.contactPhone" type="tel" autocomplete="tel" required /></label>
+        <button class="csp-btn m2-wide" type="submit">{{ busy ? '提交中…' : '提交申请' }}</button>
+      </fieldset>
+    </form>
+    <p v-else>当前账号没有整教室申请权限，可查看已有申请。</p>
+    <section class="m2-panel">
+      <h2>我的申请</h2>
+      <div class="m2-actions">
+        <label>状态<select v-model="filter" @change="changeFilter"><option value="">全部</option>
+          <option v-for="status in ['PENDING_L1', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']" :key="status" :value="status">{{ statusLabel(status) }}</option></select></label>
+        <button class="csp-btn" :disabled="loading" @click="model.load">刷新列表</button>
+      </div>
+      <p v-if="loading" role="status">加载中…</p><p v-else-if="!items.length">暂无申请。</p>
+      <ul class="m2-list"><li v-for="booking in items" :key="booking.bookingId">
+        <strong>#{{ booking.bookingId }} · 教室 #{{ booking.roomId }} · {{ statusLabel(booking.status) }}</strong>
+        <p>{{ campusTime(booking.timeFrom) }} — {{ campusTime(booking.timeTo) }} · {{ booking.purpose }}</p>
+        <p>{{ syncLabels[booking.syncStatus] }}</p>
+        <div class="m2-actions"><button class="csp-btn" @click="model.open(booking.bookingId)">详情与时间线</button>
+          <button v-if="pending(booking) && canSubmit" class="csp-btn" :disabled="busy" @click="model.cancel(booking)">撤销申请</button></div>
+      </li></ul>
+      <div class="m2-actions"><button class="csp-btn" :disabled="loading || page === 1" @click="changePage(-1)">上一页</button>
+        <span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="csp-btn" :disabled="loading || page * 20 >= total" @click="changePage(1)">下一页</button></div>
+    </section>
+    <Detail v-if="detail" :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
   </section>
 </template>

@@ -1,0 +1,84 @@
+import { computed, reactive, ref } from 'vue'
+import { http } from '@/shared/api/http'
+import { identitySession } from '@/shared/auth/session'
+import { createIntent } from '@/admin/identity/intent'
+import { describe, pending, root, type Booking, type BookingPage, type TimelineRecord } from './types'
+
+export function useRoomBooking() {
+  const form = reactive({ roomId: 0, date: '', fromHour: '09', toHour: '10', purpose: '', expectedAttendees: 1, contactPhone: '' })
+  const items = ref<Booking[]>([]), rooms = ref<{ roomId: number; name: string; location: string }[]>([])
+  const total = ref(0), page = ref(1), filter = ref('')
+  const detail = ref<Booking | null>(null), records = ref<TimelineRecord[]>([])
+  const busy = ref(false), loading = ref(false), error = ref(''), notice = ref(''), roomError = ref('')
+  const canSubmit = computed(() => identitySession.profile.value?.permissions.includes('ROOM_BOOKING_SUBMIT') ?? false)
+  const intent = createIntent(), cancellation = createIntent()
+  let alive = true, listVersion = 0, detailVersion = 0
+  const actor = () => identitySession.profile.value?.id
+  const current = (id: number | undefined) => alive && id !== undefined && id === actor()
+
+  async function load() {
+    const id = actor(), version = ++listVersion
+    if (!id) return
+    loading.value = true; error.value = ''
+    try {
+      const query = new URLSearchParams({ applicantId: String(id), page: String(page.value), pageSize: '20' })
+      if (filter.value) query.set('status', filter.value)
+      const result = await http.get<BookingPage>(root + '/room-bookings?' + query)
+      if (!current(id) || version !== listVersion) return
+      items.value = result.items; total.value = result.total
+    } catch (failure) {
+      if (current(id) && version === listVersion) { items.value = []; total.value = 0; error.value = describe(failure) }
+    } finally { if (current(id) && version === listVersion) loading.value = false }
+  }
+  async function loadRooms() {
+    const id = actor()
+    try {
+      const result = await http.get<typeof rooms.value>('/api/d/space/v1/rooms?active=true')
+      if (current(id)) { rooms.value = result; roomError.value = '' }
+    } catch (failure) { if (current(id)) roomError.value = '教室加载失败：' + describe(failure) }
+  }
+  async function submit() {
+    if (busy.value || !canSubmit.value) return
+    if (!form.roomId || !form.date || !form.purpose.trim() || !form.contactPhone.trim()
+        || !Number.isInteger(form.expectedAttendees) || form.expectedAttendees < 1
+        || Number(form.fromHour) >= Number(form.toHour)) { error.value = '请填写完整申请，结束时间须晚于开始时间。'; return }
+    const id = actor()
+    busy.value = true; error.value = ''; notice.value = ''
+    const body = { roomId: form.roomId, date: form.date,
+      timeFrom: `${form.date}T${form.fromHour}:00:00+08:00`, timeTo: `${form.date}T${form.toHour}:00:00+08:00`,
+      purpose: form.purpose.trim(), expectedAttendees: form.expectedAttendees, contactPhone: form.contactPhone.trim() }
+    try {
+      const result = await intent.run(body, key => http.post<Booking>(root + '/room-bookings', body, { idempotencyKey: key }))
+      if (!current(id)) return
+      intent.reset(); form.contactPhone = ''; notice.value = `申请 #${result.bookingId} 已提交，等待审批。`
+      page.value = 1; await load()
+    } catch (failure) { if (current(id)) error.value = describe(failure) }
+    finally { if (current(id)) busy.value = false }
+  }
+  async function open(bookingId: number) {
+    const id = actor(), version = ++detailVersion
+    detail.value = null; records.value = []; error.value = ''
+    try {
+      const [booking, timeline] = await Promise.all([
+        http.get<Booking>(`${root}/room-bookings/${bookingId}`),
+        http.get<{ records: TimelineRecord[] }>(`${root}/room-bookings/${bookingId}/timeline`),
+      ])
+      if (current(id) && version === detailVersion) { detail.value = booking; records.value = timeline.records }
+    } catch (failure) { if (current(id) && version === detailVersion) error.value = describe(failure) }
+  }
+  async function cancel(booking: Booking) {
+    if (busy.value) return
+    if (!pending(booking) || booking.applicantId !== actor()) { error.value = '只能撤销本人待审批的申请。'; return }
+    const id = actor(); busy.value = true; error.value = ''; notice.value = ''
+    try {
+      await cancellation.run({ bookingId: booking.bookingId }, key =>
+        http.post(`${root}/room-bookings/${booking.bookingId}:cancel`, {}, { idempotencyKey: key }))
+      if (!current(id)) return
+      cancellation.reset(); notice.value = `申请 #${booking.bookingId} 已撤销。`
+      await load(); if (detail.value?.bookingId === booking.bookingId) await open(booking.bookingId)
+    } catch (failure) { if (current(id)) error.value = describe(failure) }
+    finally { if (current(id)) busy.value = false }
+  }
+  return { form, rooms, items, total, page, filter, detail, records, busy, loading, error, notice, roomError, canSubmit,
+    load, loadRooms, submit, open, cancel, dispose() { alive = false; listVersion++; detailVersion++ } }
+}
