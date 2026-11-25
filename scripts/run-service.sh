@@ -4,7 +4,7 @@
 #
 #  前提：PostgreSQL 已在目标环境启动（make up ENV=dev 会起全部；也可只起 postgres）
 #
-#  用法：bash scripts/run-service.sh <服务名> [dev|test|prod]
+#  用法：bash scripts/run-service.sh <服务名> [dev|test]
 #        make run-svc SVC=m1-seat
 # ==============================================================================
 
@@ -15,9 +15,15 @@ cd "${REPO_ROOT}" || exit 1
 
 SVC="${1:-}"
 ENV="${2:-dev}"
+case "$ENV" in
+  prod) echo "PRODUCTION_REQUIRES_TAG_IMAGES" >&2; exit 1 ;;
+  dev|test) ;;
+  *) echo "INVALID_ENVIRONMENT" >&2; exit 1 ;;
+esac
+
 
 if [ -z "${SVC}" ]; then
-  echo "用法：make run-svc SVC=<服务名> [ENV=dev|test|prod]"
+  echo "用法：make run-svc SVC=<服务名> [ENV=dev|test]"
   echo "可用服务：d-identity d-space d-notify m1-seat m2-room m3-ticket"
   exit 1
 fi
@@ -39,7 +45,7 @@ declare -A DB_NAME=(
   ["d-identity"]=db_d_identity ["d-space"]=db_d_space ["d-notify"]=db_d_notify
 )
 
-HOST_PORT="${PORT_BASE[$ENV]}${SVC_OFFSET[$SVC]}"
+HOST_PORT="$(( PORT_BASE[$ENV] * 10000 + 8000 + SVC_OFFSET[$SVC] ))"
 
 export SPRING_PROFILES_ACTIVE="${ENV}"
 export SERVER_PORT="${HOST_PORT}"
