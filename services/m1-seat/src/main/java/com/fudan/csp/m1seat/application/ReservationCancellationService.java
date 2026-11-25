@@ -19,11 +19,13 @@ public class ReservationCancellationService {
     private final DspaceSearchClient space;
     private final BookingConfigClient config;
     private final Clock clock;
+    private final ReservationAuditRepository audit;
     private final TransactionTemplate transactions;
     public ReservationCancellationService(ReservationCancellationRepository repository,CheckinRepository bookings,
             ReservationCreationRepository rooms,ReservationReminderRepository reminders,DspaceSearchClient space,BookingConfigClient config,
-            Clock clock,PlatformTransactionManager manager) {
+            Clock clock,PlatformTransactionManager manager,ReservationAuditRepository audit) {
         this.repository=repository; this.bookings=bookings; this.rooms=rooms; this.reminders=reminders; this.space=space; this.config=config; this.clock=clock;
+        this.audit=audit;
         transactions=new TransactionTemplate(manager); transactions.setTimeout(20);
         transactions.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -51,7 +53,10 @@ public class ReservationCancellationService {
             rooms.lockRoom(preview.room());
             var b=bookings.booking(id).filter(v->v.user()==user).orElseThrow(()->fail(404,"RESOURCE_NOT_FOUND"));
             if(!List.of("RESERVED","CHECKED_IN","CANCELLED").contains(b.status())) throw fail(409,"CONFLICT");
-            if(!b.status().equals("CANCELLED")) {var now=clock.instant(); repository.cancel(b,now); reminders.stop(id,now);}
+            if(!b.status().equals("CANCELLED")) {
+                var now=clock.instant(); repository.cancel(b,now); reminders.stop(id,now);
+                audit.enqueue(id,ReservationAuditRepository.Kind.CANCELLED,b.status(),user,now,trace);
+            }
             var response=new ReservationCreated(id,snapshot.seatId(),snapshot.roomId(),snapshot.roomName(),snapshot.seatNo(),snapshot.powerSocketType(),
                     snapshot.timeFrom(),snapshot.timeTo(),"CANCELLED",snapshot.checkinDeadline());
             repository.save(user,key,id,response); return response;
