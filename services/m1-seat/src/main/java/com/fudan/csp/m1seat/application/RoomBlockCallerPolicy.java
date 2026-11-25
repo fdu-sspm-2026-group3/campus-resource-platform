@@ -13,11 +13,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class RoomBlockCallerPolicy {
     private final String m2,m3;
-    private RoomServiceAuthorization current;
+    private final RoomServiceAuthorization current;
     public RoomBlockCallerPolicy(@Value("${m1.room-blocks.m2-subject:}") String m2,
-            @Value("${m1.room-blocks.m3-subject:}") String m3) { this.m2=m2; this.m3=m3; }
+            @Value("${m1.room-blocks.m3-subject:}") String m3) { this(m2,m3,null); }
     @org.springframework.beans.factory.annotation.Autowired
-    void currentAuthorization(RoomServiceAuthorization current) { this.current = current; }
+    public RoomBlockCallerPolicy(@Value("${m1.room-blocks.m2-subject:}") String m2,
+            @Value("${m1.room-blocks.m3-subject:}") String m3, RoomServiceAuthorization current) {
+        this.m2=m2; this.m3=m3; this.current=current;
+    }
     public String authorize(Source source,String caller,Jwt jwt) {
         String expected=source==Source.M2_APPROVAL?m2:m3;
         String service=source==Source.M2_APPROVAL?"m2-room":"m3-ticket";
