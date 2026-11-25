@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"dspace.audit.scheduling-enabled=false", "dspace.audit.token="})
 @Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 abstract class ManagementHttpFixture {
     static final ObjectMapper JSON = new ObjectMapper();
     static final RSAKey KEY = key();
