@@ -12,6 +12,8 @@ import com.fudan.csp.dnotify.domain.Channel;
 import com.fudan.csp.dnotify.domain.NotificationChannel;
 import com.fudan.csp.dnotify.domain.ChannelConfiguration;
 import com.fudan.csp.dnotify.infrastructure.NotifyChannelConfigRepository;
+import com.fudan.csp.dnotify.application.PreferenceService;
+import com.fudan.csp.dnotify.domain.Recipient;
 
 /**
  * 渠道路由与渠道查询共用配置快照（REQ-D-013）。
@@ -24,10 +26,13 @@ public class ChannelRouter {
 
     private final Map<Channel, NotificationChannel> implementations = new EnumMap<>(Channel.class);
     private final NotifyChannelConfigRepository configs;
+    private final PreferenceService preferences;
 
-    public ChannelRouter(List<NotificationChannel> channels, NotifyChannelConfigRepository configs) {
+    public ChannelRouter(List<NotificationChannel> channels, NotifyChannelConfigRepository configs,
+                         PreferenceService preferences) {
         channels.forEach(c -> implementations.put(c.channel(), c));
         this.configs = configs;
+        this.preferences = preferences;
     }
 
     /**
@@ -44,6 +49,27 @@ public class ChannelRouter {
                 .findFirst().orElse(null);
     }
 
+    public List<NotificationChannel> candidates(Channel requested, List<Recipient> recipients) {
+        var eligible = configuration().stream().filter(ChannelConfiguration::enabled)
+                .filter(c -> requested == null || requested == Channel.AUTO || c.channel() == requested)
+                .filter(c -> !external(implementations.get(c.channel())) || recipients.stream()
+                        .allMatch(r -> r.email() != null && !r.email().isBlank())).toList();
+        if (requested != null && requested != Channel.AUTO)
+            return eligible.stream().map(c -> implementations.get(c.channel())).toList();
+        var orders = recipients.stream().map(r -> preferences.order(r.userId())).toList();
+        return eligible.stream().sorted(Comparator
+                .comparingInt((ChannelConfiguration c) -> orders.stream().mapToInt(order -> {
+                    int index = order.indexOf(c.channel());
+                    return index < 0 ? order.size() : index;
+                }).sum())
+                .thenComparingInt(ChannelConfiguration::priority).thenComparing(c -> c.channel().name()))
+                .map(c -> implementations.get(c.channel())).toList();
+    }
+
+    public boolean external(NotificationChannel channel) {
+        return channel instanceof SmtpNotificationChannel;
+    }
+
     public List<ChannelConfiguration> configuration() {
         var rows = configs.findAllByOrderByPriorityAsc();
         List<ChannelConfiguration> result = new ArrayList<>();
@@ -56,7 +82,8 @@ public class ChannelRouter {
             }
             if (code == Channel.AUTO) continue;
             result.add(new ChannelConfiguration(code,
-                    row.isEnabled() && implementations.containsKey(code), row.getPriority()));
+                    row.isEnabled() && implementations.containsKey(code)
+                            && implementations.get(code).available(), row.getPriority()));
         }
         int fallback = (int) Math.min(Integer.MAX_VALUE,
                 (long) result.stream().mapToInt(ChannelConfiguration::priority).max().orElse(0) + 100);
@@ -73,6 +100,7 @@ public class ChannelRouter {
 
     /** 当前已注册的真实渠道，不包含路由指令 AUTO。 */
     public List<Channel> available() {
-        return implementations.keySet().stream().filter(c -> c != Channel.AUTO).sorted().toList();
+        return implementations.keySet().stream()
+                .filter(c -> c != Channel.AUTO && implementations.get(c).available()).sorted().toList();
     }
 }

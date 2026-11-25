@@ -1,0 +1,100 @@
+package com.fudan.csp.dnotify;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "notify.scheduling.enabled=false")
+@Testcontainers
+class InboxTest {
+    static final NotifyIdentityFixture ID = new NotifyIdentityFixture();
+    @Container @ServiceConnection
+    static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
+    @DynamicPropertySource static void properties(DynamicPropertyRegistry r) { ID.properties(r); }
+    @Autowired TestRestTemplate http;
+    @Autowired JdbcTemplate jdbc;
+    static final String API = "/api/d/notify/v1";
+    @BeforeEach void prepare() {
+        http.getRestTemplate().setRequestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory());
+        ID.admin.set(true); ID.serviceEnabled.set(true); ID.identityStatus.set(200);
+    }
+    @Test void req_d_013_inboxOnlyOwnVisibleMessagesEvenForAdministrator() {
+        String own = create("inbox-admin", List.of(90, 12), false);
+        create("inbox-other", List.of(13), false);
+        create("inbox-future", List.of(90), true);
+        var response = call(HttpMethod.GET, "/inbox", 90, null);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getBody().get("total")).isEqualTo(1);
+        assertThat(response.getBody().get("unreadCount")).isEqualTo(1);
+        List<Map> items = (List<Map>) response.getBody().get("items");
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).get("messageId")).isEqualTo(own);
+        assertThat(items.get(0)).doesNotContainKeys("recipients", "variables", "bizKey", "sourceService");
+        assertThat(items.get(0).get("subject")).isEqualTo("提醒");
+    }
+    @Test void req_d_013_readIsConcurrentIdempotentAndIndependentForEachRecipient() throws Exception {
+        String id = create("inbox-read", List.of(21, 22), false);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> call(HttpMethod.PUT, "/inbox/" + id + "/read", 21, null));
+            var second = pool.submit(() -> call(HttpMethod.PUT, "/inbox/" + id + "/read", 21, null));
+            var a = first.get(10, TimeUnit.SECONDS);
+            var b = second.get(10, TimeUnit.SECONDS);
+            assertThat(a.getStatusCode().value()).isEqualTo(200);
+            assertThat(b.getBody()).isEqualTo(a.getBody());
+            assertThat(a.getBody().get("readAt")).isNotNull();
+            assertThat(call(HttpMethod.PUT, "/inbox/" + id + "/read", 21, null).getBody()).isEqualTo(a.getBody());
+            assertThat(call(HttpMethod.GET, "/inbox?unreadOnly=true", 21, null).getBody().get("total")).isEqualTo(0);
+            assertThat(call(HttpMethod.GET, "/inbox", 22, null).getBody().get("unreadCount")).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM notify_message_read WHERE message_id=?",
+                    Integer.class, id)).isEqualTo(1);
+        } finally { pool.shutdownNow(); }
+    }
+    @Test void req_d_013_ownershipAndCurrentIdentityFailClosedForRead() {
+        String id = create("inbox-boundary", List.of(31), false);
+        assertThat(call(HttpMethod.PUT, "/inbox/" + id + "/read", 90, null).getStatusCode().value()).isEqualTo(404);
+        assertThat(call(HttpMethod.GET, "/inbox", 71, "m1-seat").getStatusCode().value()).isEqualTo(403);
+        assertThat(call(HttpMethod.GET, "/inbox?size=0", 31, null).getStatusCode().value()).isEqualTo(400);
+        ID.identityStatus.set(403);
+        assertThat(call(HttpMethod.PUT, "/inbox/" + id + "/read", 31, null).getStatusCode().value()).isEqualTo(403);
+        ID.identityStatus.set(503);
+        assertThat(call(HttpMethod.GET, "/inbox", 31, null).getStatusCode().value()).isEqualTo(503);
+    }
+    private String create(String key, List<Integer> recipients, boolean scheduled) {
+        jdbc.update("INSERT INTO notify_template(code,name,subject,body,variables) "
+                + "VALUES ('INBOX_TEST','测试','提醒','通知正文','[]') ON CONFLICT (code) DO NOTHING");
+        var body = new java.util.HashMap<String, Object>(Map.of("bizKey", key, "templateCode", "INBOX_TEST",
+                "channel", "LOG", "recipients", recipients.stream()
+                    .map(id -> Map.of("userId", id, "email", "recipient" + id + "@example.invalid")).toList(),
+                "variables", Map.of()));
+        if (scheduled) body.put("scheduledAt", "2099-01-01T00:00:00Z");
+        var headers = headers(71, "m1-seat"); headers.set("Idempotency-Key", key);
+        var result = http.exchange(API + "/messages", HttpMethod.POST, new HttpEntity<>(body, headers), Map.class);
+        assertThat(result.getStatusCode().value()).isEqualTo(202);
+        return (String) result.getBody().get("messageId");
+    }
+    private HttpHeaders headers(long user, String service) {
+        var h = new HttpHeaders(); h.setBearerAuth(ID.token(user, service));
+        if (service != null) h.set("X-Caller-Service", service);
+        return h;
+    }
+    private ResponseEntity<Map> call(HttpMethod method, String path, long user, String service) {
+        return http.exchange(API + path, method, new HttpEntity<>(headers(user, service)), Map.class);
+    }
+}

@@ -16,6 +16,11 @@
   <description>通知服务 —— owner: G3 / P6</description>
 
   <dependencies>
+    <!-- Mature SMTP/MIME/TLS implementation; credentials remain environment-only. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-mail</artifactId>
+    </dependency>
     <!-- 同其他消费者使用 JWKS 本地验签，避免自行实现 JWT 密码学。 -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

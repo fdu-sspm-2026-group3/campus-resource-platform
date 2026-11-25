@@ -40,13 +40,16 @@ public class ScheduledDispatcher {
     private final ChannelRouter router;
     private final Clock clock;
     private final RetryPolicy retryPolicy;
+    private final ExternalDelivery external;
+    private final DeliveryAttempts attempts;
 
     public ScheduledDispatcher(NotifyMessageRepository messages, ChannelRouter router, Clock clock,
-                               RetryPolicy retryPolicy) {
+                               RetryPolicy retryPolicy, ExternalDelivery external, DeliveryAttempts attempts) {
         this.messages = messages;
         this.router = router;
         this.clock = clock;
         this.retryPolicy = retryPolicy;
+        this.external = external; this.attempts = attempts;
     }
 
     @Scheduled(fixedDelayString = "${notify.dispatch-interval-ms:60000}",
@@ -90,7 +93,13 @@ public class ScheduledDispatcher {
 
     /** 重投一条失败消息：成功则收工，失败则按退避策略排下一次或彻底放弃。 */
     private void retry(NotifyMessageEntity message, Instant now) {
-        NotificationChannel channel = router.resolve(message.getChannel());
+        var requested = message.getRequestedChannel() == null ? message.getChannel() : message.getRequestedChannel();
+        var candidates = router.candidates(requested, message.getRecipients());
+        if (candidates.stream().anyMatch(router::external)) {
+            external.afterCommit(message.getMessageId());
+            return;
+        }
+        NotificationChannel channel = candidates.isEmpty() ? null : candidates.get(0);
         message.setUpdatedAt(now);
         message.setAttemptCount(message.getAttemptCount() + 1);
         message.setStatus(MessageStatus.FAILED);
@@ -105,9 +114,16 @@ public class ScheduledDispatcher {
             return;
         }
 
-        List<String> addresses = message.getRecipients().stream().map(Recipient::address).toList();
-        NotificationChannel.DeliveryResult result = ChannelDelivery.send(channel, new DeliveryTarget(
-                message.getSubjectRendered(), message.getBodyRendered(), addresses), message.getMessageId());
+        NotificationChannel.DeliveryResult result = NotificationChannel.DeliveryResult.failure("渠道不可用");
+        for (var candidate : candidates) {
+            message.setChannel(candidate.channel());
+            List<String> addresses = message.getRecipients().stream().map(r ->
+                    candidate.channel() == com.fudan.csp.dnotify.domain.Channel.EMAIL ? r.email() : r.address()).toList();
+            result = ChannelDelivery.send(candidate, new DeliveryTarget(
+                    message.getSubjectRendered(), message.getBodyRendered(), addresses), message.getMessageId());
+            attempts.record(message.getMessageId(), candidate.channel(), result.success(), result.error(), now);
+            if (result.success()) break;
+        }
 
         if (result.success()) {
             message.setStatus(MessageStatus.SENT);

@@ -85,6 +85,13 @@ logging:
     com.fudan.csp: DEBUG
 
 notify:
+  smtp:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    from: ${SMTP_FROM:}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    starttls: ${SMTP_STARTTLS:true}
   identity:
     base-url: ${D_IDENTITY_BASE_URL:http://d-identity:8080/api/d/identity/v1}
     issuer: ${D_IDENTITY_JWT_ISSUER:csp-d-identity}

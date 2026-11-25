@@ -57,6 +57,16 @@ public class NotifyMessageEntity {
     private Channel channel;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "requested_channel", length = 16)
+    private Channel requestedChannel;
+
+    @Column(name = "delivery_claim", length = 64)
+    private String deliveryClaim;
+
+    @Column(name = "delivery_claim_until")
+    private Instant deliveryClaimUntil;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 16)
     private MessageStatus status;
 

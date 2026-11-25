@@ -45,6 +45,8 @@ public class MessageService {
     private final MessageCreationLock creationLock;
     private final RequestFingerprint fingerprints;
     private final EntityManager entityManager;
+    private final ExternalDelivery external;
+    private final DeliveryAttempts attempts;
 
     public MessageService(NotifyTemplateRepository templates,
                           NotifyMessageRepository messages,
@@ -54,7 +56,7 @@ public class MessageService {
                           RetryPolicy retryPolicy,
                           MessageCreationLock creationLock,
                           RequestFingerprint fingerprints,
-                          EntityManager entityManager) {
+                          EntityManager entityManager, ExternalDelivery external, DeliveryAttempts attempts) {
         this.templates = templates;
         this.messages = messages;
         this.router = router;
@@ -64,6 +66,8 @@ public class MessageService {
         this.creationLock = creationLock;
         this.fingerprints = fingerprints;
         this.entityManager = entityManager;
+        this.external = external;
+        this.attempts = attempts;
     }
 
     /**
@@ -115,7 +119,8 @@ public class MessageService {
         String body = renderer.render(template.getBody(), cmd.variables());
 
         Channel requested = cmd.channel() == null ? Channel.AUTO : cmd.channel();
-        NotificationChannel channel = router.resolve(requested);
+        var candidates = router.candidates(requested, cmd.recipients());
+        NotificationChannel channel = candidates.isEmpty() ? null : candidates.get(0);
 
         Instant now = clock.instant();
         boolean scheduled = cmd.scheduledAt() != null && cmd.scheduledAt().isAfter(now);
@@ -126,6 +131,7 @@ public class MessageService {
         entity.setSourceService(actor.service());
         entity.setTemplateCode(cmd.templateCode());
         entity.setChannel(channel == null ? requested : channel.channel());
+        entity.setRequestedChannel(requested);
         entity.setRecipients(cmd.recipients());
         entity.setVariables(cmd.variables());
         entity.setSubjectRendered(subject);
@@ -140,6 +146,14 @@ public class MessageService {
             entity.setScheduledAt(cmd.scheduledAt());
             entity.setAttemptCount(0);
             return persistedResult(entity);
+        }
+
+        if (candidates.stream().anyMatch(router::external)) {
+            entity.setStatus(MessageStatus.FAILED);
+            entity.setNextRetryAt(now);
+            var persisted = persistedResult(entity);
+            external.afterCommit(entity.getMessageId());
+            return persisted;
         }
 
         // ---- 渠道不可用：落库为 FAILED 并排队，而不是只抛 503（REQ-D-017 / GAP-021）--
@@ -163,9 +177,16 @@ public class MessageService {
         entity.setSentAt(now);
         entity.setAttemptCount(1);
 
-        List<String> addresses = cmd.recipients().stream().map(r -> r.address()).toList();
-        NotificationChannel.DeliveryResult result =
-                ChannelDelivery.send(channel, new DeliveryTarget(subject, body, addresses), entity.getMessageId());
+        messages.saveAndFlush(entity);
+        NotificationChannel.DeliveryResult result = NotificationChannel.DeliveryResult.failure("渠道不可用");
+        for (var candidate : candidates) {
+            entity.setChannel(candidate.channel());
+            List<String> addresses = cmd.recipients().stream().map(r ->
+                    candidate.channel() == Channel.EMAIL ? r.email() : r.address()).toList();
+            result = ChannelDelivery.send(candidate, new DeliveryTarget(subject, body, addresses), entity.getMessageId());
+            attempts.record(entity.getMessageId(), candidate.channel(), result.success(), result.error(), now);
+            if (result.success()) break;
+        }
 
         if (!result.success()) {
             // 投递失败同样进入重试队列，不静默丢弃
