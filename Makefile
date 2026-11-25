@@ -333,7 +333,11 @@ test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状�
 test-web-room-booking: ## 验证教室申请审批页面的Vue行为与请求意图
 	@node --test tests/web/room-booking.test.mjs tests/web/room-approval.test.mjs
 
-check: test-web-room-booking
+.PHONY: test-web-ticket
+test-web-ticket: ## 验证工单相关方操作与当前权限页面行为
+	@node --test tests/web/ticket-workflow.test.mjs
+
+check: test-web-room-booking test-web-ticket
 
 check-web: ## 检查前端 TypeScript 类型
 	@cd web && npm run type-check
