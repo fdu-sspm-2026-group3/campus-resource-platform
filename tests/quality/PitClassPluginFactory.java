@@ -20,7 +20,7 @@ public final class PitClassPluginFactory implements TestPluginFactory {
         var delegate = new JUnit5TestPluginFactory()
                 .createTestFrameworkConfiguration(groups, source, excludedRunners, methods);
         return new Configuration() {
-            @Override public int priority() { return DEFAULT_PRIORITY + 1; }
+            @Override public int priority() { return DEFAULT_PRIORITY - 1; }
             @Override public TestSuiteFinder testSuiteFinder() { return delegate.testSuiteFinder(); }
             @Override public Optional<PitHelpError> verifyEnvironment() { return delegate.verifyEnvironment(); }
             @Override public TestUnitFinder testUnitFinder() {
