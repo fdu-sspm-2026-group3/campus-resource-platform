@@ -72,7 +72,9 @@ jobs:
           npm run build
 
       - name: 身份申请审批与工单网页行为回归
-        run: make test-web-identity test-web-room-booking test-web-ticket
+        run: |
+          make test-web-identity test-web-room-booking test-web-ticket
+          make test-web-notifications test-web-space test-web-seat-operations test-web-seat-violations test-web-checkin-screen test-web-navigation-closeout
 
       - name: 构建 + 单元测试 + 集成测试
         run: mvn -B -ntp verify
@@ -159,7 +161,7 @@ jobs:
         run: make -f Makefile -f scripts/cloud-tools.mk test-cloud
 
       - name: 网页CI门禁接线回归
-        run: make test-web-ci
+        run: make test-web-ci test-closeout-make test-checkin-device
 
       - name: 跨库访问扫描（R-05）
         run: bash scripts/check-cross-db.sh
