@@ -184,6 +184,49 @@ class ReqM1005HttpTools(unittest.TestCase):
             self.runner().prepare()
         self.assertFalse(self.fixture.bookings)
 
+    def test_req_m1_005_early_revoke_then_restored_device_requires_fresh_final_revoke(self):
+        self.rotated()
+        self.fixture.active = None
+        self.runner().revoke()
+        self.assertIn("revoke", self.state["evidence"])
+        self.fixture.active = self.fixture.new
+        self.fixture.now = instant(self.state["plan"]["rolloverTimeFrom"]) + dt.timedelta(seconds=1)
+        self.runner().rollover()
+        self.assertFalse(self.flow.complete(self.state))
+        self.assertNotIn("revoke", self.state["evidence"])
+        self.fixture.active = None
+        self.runner().revoke()
+        self.assertTrue(self.flow.complete(self.state))
+
+    def test_req_m1_005_rollover_uncertain_reply_reuses_first_observed_new_day_code(self):
+        self.rotated()
+        self.fixture.now = instant(self.state["plan"]["rolloverTimeFrom"]) + dt.timedelta(seconds=1)
+        self.fixture.server_error = True
+        with self.assertRaises(Failure):
+            self.runner().rollover()
+        self.fixture.server_error = False
+        self.runner().rollover()
+        self.assertIn("rollover", self.state["evidence"])
+        self.assertEqual(len(self.fixture.bookings), 2)
+
+    def test_req_m1_005_late_rollover_cannot_create_backdated_business(self):
+        self.rotated()
+        self.fixture.now = instant(self.state["plan"]["rolloverTimeTo"]) + dt.timedelta(seconds=1)
+        self.fixture.calls.clear()
+        with self.assertRaisesRegex(Failure, "CHECKIN_OBSERVATION_WINDOW_MISSED"):
+            self.runner().rollover()
+        self.assertEqual(len(self.fixture.bookings), 1)
+        self.assertFalse(any(call[1].endswith("/reservations") and call[0] == "POST"
+                             for call in self.fixture.calls))
+
+    def test_req_m1_005_changed_body_same_checkin_key_must_conflict(self):
+        self.checked()
+        changes = [call for call in self.fixture.calls if call[1].endswith("/checkins")
+                   and call[3]["code"] == "invalid-checkin-code"
+                   and call[2]["Authorization"] == "Bearer fixture.jwt.student"]
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(changes[0][2]["Idempotency-Key"], self.state["operations"]["check:initial"]["key"])
+
     def test_req_m1_005_cli_pending_and_private_state_never_prints_credentials(self):
         self.runner().prepare()
         with patch.dict(os.environ, {"CHECKIN_HTTP_SETTINGS_FILE": self.settings_file,
