@@ -88,7 +88,7 @@ class NotificationOutboxTest {
 
         Map<String, Object> row = jdbc.queryForMap(
                 "SELECT action, status, recipient_id, payload->>'ticketNo' AS ticket_no,"
-                        + " payload->>'category' AS category FROM m3_outbox WHERE ticket_id = ?", id);
+                        + " payload->>'category' AS category FROM m3_outbox WHERE ticket_id = ? AND action='NOTIFY_DISPATCHED'", id);
         assertThat(row.get("action")).isEqualTo("NOTIFY_DISPATCHED");
         assertThat(row.get("status")).as("只入队，不在请求里发 HTTP").isEqualTo("PENDING");
         assertThat(row.get("recipient_id"))
@@ -96,12 +96,13 @@ class NotificationOutboxTest {
         assertThat(row.get("category")).as("枚举要翻成中文，不能把 AIR_CONDITIONER 抛给用户")
                 .isEqualTo("空调");
 
-        assertThat(dispatcher.dispatchDue(NOW.plusSeconds(31))).isEqualTo(1);
+        assertThat(dispatcher.dispatchDue(NOW.plusSeconds(31))).isEqualTo(2);
 
-        assertThat(NotifyStub.calls()).hasSize(1);
-        assertThat(NotifyStub.calls().get(0))
+        assertThat(NotifyStub.calls()).hasSize(2);
+        assertThat(NotifyStub.calls().stream().filter(call -> call.startsWith("TICKET_DISPATCHED|")).toList()).hasSize(1);
+        assertThat(NotifyStub.calls().stream().filter(call -> call.startsWith("TICKET_DISPATCHED|")).findFirst().orElseThrow())
                 .startsWith("TICKET_DISPATCHED|M3_NOTIFY:" + id + ":dispatched|" + REPORTER + "|");
-        assertThat(jdbc.queryForObject("SELECT status FROM m3_outbox WHERE ticket_id = ?",
+        assertThat(jdbc.queryForObject("SELECT status FROM m3_outbox WHERE ticket_id = ? AND action='NOTIFY_DISPATCHED'",
                 String.class, id)).isEqualTo("SENT");
     }
 
@@ -114,7 +115,7 @@ class NotificationOutboxTest {
         assertThat(dispatcher.dispatchDue(NOW.plusSeconds(31))).isZero();
 
         Map<String, Object> row = jdbc.queryForMap(
-                "SELECT status, attempts, last_error FROM m3_outbox WHERE ticket_id = ?", id);
+                "SELECT status, attempts, last_error FROM m3_outbox WHERE ticket_id = ? AND action='NOTIFY_DISPATCHED'", id);
         assertThat(row.get("status")).as("通知失败不能丢，也不能让派单失败").isEqualTo("PENDING");
         assertThat(row.get("attempts")).isEqualTo(1);
         assertThat((String) row.get("last_error")).contains("d-notify");
@@ -129,7 +130,65 @@ class NotificationOutboxTest {
         dispatch(id, "dispatch-key-3", ASSIGNEE).andExpect(status().isOk());
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox WHERE ticket_id = ?",
-                Integer.class, id)).as("一张工单一次派单只应有一条通知").isEqualTo(1);
+                Integer.class, id)).as("上报人和维修人员各一条，同事件重放不重复").isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox WHERE ticket_id=? AND action='NOTIFY_DISPATCHED'",
+                Integer.class, id)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox WHERE ticket_id=? AND action='NOTIFY_ASSIGNED'",
+                Integer.class, id)).isEqualTo(1);
+    }
+
+    @Test void req_m3_002_reassignmentSnapshotsEachNewRecipientAndUsesCommittedEventKeys() throws Exception {
+        long id = seed("REPORTED", false, false);
+        dispatch(id, "assign-first", ASSIGNEE).andExpect(status().isOk());
+        mvc.perform(post("/api/m3/v1/tickets/{id}:dispatch", id)
+                .header("Authorization", "Bearer " + HTTP.token(String.valueOf(DISPATCHER)))
+                .header("Idempotency-Key", "assign-second").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"assigneeId\":3050,\"reassign\":true}")).andExpect(status().isOk());
+        var rows = jdbc.queryForList("SELECT recipient_id,idempotency_key,payload::text FROM m3_outbox"
+                + " WHERE ticket_id=? AND action='NOTIFY_ASSIGNED' ORDER BY id", id);
+        assertThat(rows).hasSize(2);
+        assertThat(rows.stream().map(row -> row.get("recipient_id")).toList()).containsExactly(ASSIGNEE, 3050L);
+        var events = jdbc.queryForList("SELECT id FROM ticket_transitions WHERE ticket_id=? ORDER BY id", Long.class, id);
+        assertThat(rows.stream().map(row -> row.get("idempotency_key")).toList()).containsExactly(
+                "M3_NOTIFY:" + id + ":assigned:" + events.get(0), "M3_NOTIFY:" + id + ":assigned:" + events.get(1));
+        assertThat(rows.get(0).get("payload").toString()).contains("ticketNo", "room", "category");
+        dispatcher.dispatchDue(NOW.plusSeconds(31));
+        assertThat(NotifyStub.calls().stream().filter(call -> call.startsWith("TICKET_ASSIGNED|")).toList()).hasSize(2);
+    }
+
+    @Test void req_m3_005_rejectionAndRepeatedAcceptanceHaveSeparateExactlyOnceNotifications() throws Exception {
+        long id = seed("COMPLETED", true, true);
+        transition(id, "reject", REPORTER, "result-reject", "{\"reason\":\"照明仍然故障需要返修\"}");
+        transition(id, "complete", ASSIGNEE, "result-complete", "{\"repairNote\":\"照明设施返修完成复验\"}");
+        transition(id, "accept", REPORTER, "result-accept", "{}");
+        transition(id, "accept", REPORTER, "result-accept", "{}");
+        var rows = jdbc.queryForList("SELECT recipient_id,payload->>'result' AS result,payload->>'reason' AS reason,"
+                + "idempotency_key FROM m3_outbox WHERE ticket_id=? AND action='NOTIFY_ACCEPTANCE_RESULT' ORDER BY id", id);
+        assertThat(rows).hasSize(2);
+        assertThat(rows.stream().map(row -> row.get("recipient_id")).toList()).containsExactly(REPORTER, REPORTER);
+        assertThat(rows.stream().map(row -> row.get("result")).toList()).containsExactly("退回维修", "验收通过");
+        assertThat(rows.stream().map(row -> row.get("reason")).toList()).containsExactly("照明仍然故障需要返修", "无");
+        assertThat(rows.stream().map(row -> row.get("idempotency_key")).distinct().count()).isEqualTo(2);
+        dispatcher.dispatchDue(NOW.plusSeconds(31));
+        assertThat(NotifyStub.calls().stream().filter(call -> call.startsWith("TICKET_ACCEPTANCE_RESULT|")).toList()).hasSize(2);
+    }
+
+    @Test void req_m3_002_notificationInsertFailureRollsBackDispatchAndTransition() throws Exception {
+        long id = seed("REPORTED", false, false);
+        jdbc.execute("ALTER TABLE m3_outbox ADD CONSTRAINT reject_assigned_fixture CHECK(action<>'NOTIFY_ASSIGNED')");
+        try {
+            dispatch(id, "assigned-rollback", ASSIGNEE).andExpect(status().isInternalServerError());
+            assertThat(jdbc.queryForObject("SELECT status FROM tickets WHERE id=?", String.class, id)).isEqualTo("REPORTED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE ticket_id=?", Integer.class, id)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox WHERE ticket_id=?", Integer.class, id)).isZero();
+        } finally { jdbc.execute("ALTER TABLE m3_outbox DROP CONSTRAINT reject_assigned_fixture"); }
+    }
+
+    private void transition(long id, String action, long actor, String key, String body) throws Exception {
+        mvc.perform(post("/api/m3/v1/tickets/{id}:" + action, id)
+                .header("Authorization", "Bearer " + HTTP.token(String.valueOf(actor)))
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
     }
 
     @Test
