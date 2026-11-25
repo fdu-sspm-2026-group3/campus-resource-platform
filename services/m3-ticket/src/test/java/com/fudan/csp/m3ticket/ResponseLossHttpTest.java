@@ -101,7 +101,7 @@ class ResponseLossHttpTest {
     private long seed(String state, boolean active) {
         return jdbc.queryForObject("INSERT INTO tickets(ticket_no,status,room_id,category,description,"
                 + "contact_phone,reporter_id,assignee_id,repair_note,room_block_active,dispatched_at,started_at,completed_at)"
-                + " VALUES ('T20261106901',?,7,'LIGHTING','故障响应读取测试','00000000000',12,3041,'已修复',?,"
+                + " VALUES ('T20261106901',?,7,'LIGHTING','故障响应读取测试','00000000000',12,3041,'照明故障已修复',?,"
                 + "'2026-11-06T01:00:00Z','2026-11-06T01:00:00Z','2026-11-06T01:30:00Z') RETURNING id",
                 Long.class, state, active);
     }
