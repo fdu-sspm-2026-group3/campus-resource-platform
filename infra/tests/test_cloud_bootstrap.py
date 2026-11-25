@@ -12,6 +12,14 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 
 class CloudBootstrapTest(unittest.TestCase):
+    def test_req_p_014_official_runner_asset_fits_bounded_download_budget(self):
+        script = ROOT / "scripts/cloud-runner.py"
+        spec = importlib.util.spec_from_file_location("cloud_runner_size", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertGreaterEqual(getattr(module, "MAX_RUNNER_DOWNLOAD", 0), 228071396)
+        self.assertLessEqual(getattr(module, "MAX_RUNNER_DOWNLOAD", 0), 536870912)
+
     def test_req_p_014_runner_probe_does_not_require_linux_or_register(self):
         script = ROOT / "scripts/cloud-runner.py"
         spec = importlib.util.spec_from_file_location("cloud_runner_probe", script)
