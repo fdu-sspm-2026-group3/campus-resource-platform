@@ -89,6 +89,15 @@ class RoomBlockHttpTest {
                 .andExpect(status().isUnauthorized());
         assertThat(HTTP.calls.get()).isZero();
     }
+    @Test void req_x_006_currentServiceDenialOrOutagePreventsAnyBlock() throws Exception {
+        String body = block("M3_MAINTENANCE","revoked",null,null);
+        HTTP.serviceAllowed = false;
+        call("M3_MAINTENANCE","revoked",body).andExpect(status().isForbidden());
+        HTTP.authorizationStatus = 503;
+        call("M3_MAINTENANCE","revoked",body).andExpect(status().isServiceUnavailable());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block",Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_audit_outbox",Integer.class)).isZero();
+    }
     @Test void req_x_001_invalidTimesScopeAndBusinessKeyHaveNoSideEffects() throws Exception {
         for(String body:List.of(block("M3_MAINTENANCE","invalid",FROM,null),block("M3_MAINTENANCE","invalid",TO,FROM),
                 block("M3_MAINTENANCE","invalid",FROM,FROM),block("M3_MAINTENANCE","invalid",null,null).replace("WHOLE_ROOM","SEAT")))

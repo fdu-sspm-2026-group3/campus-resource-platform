@@ -23,6 +23,8 @@ class RoomBlockFixture implements AutoCloseable {
     final KeyPair key;
     final HttpServer server;
     volatile int roomStatus=200,seatsStatus=200,auditStatus=202;
+    volatile int authorizationStatus = 200;
+    volatile boolean serviceAllowed = true;
     volatile List<Map<String,Object>> seats;
     volatile Map<String,Object> lastAudit;
     volatile String auditKey,auditBearer;
@@ -39,6 +41,10 @@ class RoomBlockFixture implements AutoCloseable {
                     var k=(RSAPublicKey)key.getPublic();
                     body=JSON.writeValueAsString(Map.of("keys",List.of(Map.of("kty","RSA","kid","block-test",
                             "alg","RS256","use","sig","n",unsigned(k.getModulus()),"e",unsigned(k.getPublicExponent())))));
+                } else if(path.endsWith("/authorize")) {
+                    code = authorizationStatus;
+                    body = JSON.writeValueAsString(Map.of("allowed", serviceAllowed, "reason", "CURRENT",
+                            "matchedRoles", List.of()));
                 } else if(path.endsWith("/audit-events")) {
                     auditCalls.incrementAndGet(); code=auditStatus;
                     lastAudit=JSON.readValue(e.getRequestBody(),Map.class);
@@ -74,7 +80,8 @@ class RoomBlockFixture implements AutoCloseable {
         p.add("m1.audit.scheduling-enabled",()->"false");
     }
     void reset() {
-        roomStatus=200; seatsStatus=200; auditStatus=202; calls.set(0); auditCalls.set(0); acceptedEvents.clear();
+        roomStatus=200; seatsStatus=200; auditStatus=202; authorizationStatus=200; serviceAllowed=true;
+        calls.set(0); auditCalls.set(0); acceptedEvents.clear();
         seats=List.of(seat(101,true),seat(102,true),seat(103,false)); lastAudit=null;
         auditSignal=new java.util.concurrent.CountDownLatch(1);
     }
