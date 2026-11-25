@@ -114,6 +114,15 @@ class GateTest(unittest.TestCase):
         self.assertIn("RUNTIME_PLAN_REQUIRED", result.stdout)
         self.assertEqual(self.http.received, [])
 
+    def test_req_x_013_body_coverage_requirement_does_not_leak_into_other_make_targets(self):
+        target = self.folder / "Makefile"
+        target.write_text(f"include {ROOT / 'scripts/contracts/gate.mk'}\nprobe:\n"
+                          "\t@" + sys.executable + " -c 'import os; print(os.getenv("
+                          "\"CONTRACT_SCHEMA_REQUIRE_BODY_COVERAGE\", \"unset\"))'\n")
+        result = self.make("-f", str(target), "probe")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "unset")
+
     def test_req_x_013_ci_candidate_requires_dependency_full_history_and_no_failure_masking(self):
         snippet = yaml.safe_load((ROOT / "scripts/contracts/candidates/ci-steps.yaml").read_text())
         static = snippet["contract"]
