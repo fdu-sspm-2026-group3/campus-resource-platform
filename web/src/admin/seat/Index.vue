@@ -24,6 +24,7 @@ onMounted(state.refresh)
         <li v-for="room in rooms" :key="room.roomId">
           <button :disabled="busy" @click="state.openRoom(room)">{{ room.name }}</button>
           <span>{{ room.location }} · {{ room.departmentId === null ? '校级' : `院系 ${room.departmentId}` }} · {{ room.active ? '启用' : '停用' }}</span>
+          <span>类型 {{ room.roomType ?? '未返回' }}</span>
         </li>
       </ul>
       <form v-if="editing" @submit.prevent="state.saveRoom">
@@ -32,6 +33,8 @@ onMounted(state.refresh)
           <legend>基础信息</legend>
           <label>名称 <input v-model="form.name" required maxlength="100" /></label>
           <label>位置 <input v-model="form.location" required maxlength="255" /></label>
+          <label>教室类型 <input v-model="form.roomType" maxlength="40" pattern="[A-Z][A-Z0-9_]{0,39}" placeholder="GENERAL / LAB" :required="!selected" /></label>
+          <p>审批规则按类型匹配。新教室默认为 GENERAL；可输入1–40字大写标识。</p>
           <label>容量 <input v-model.number="form.capacity" type="number" min="1" required /></label>
           <label>楼层 <input v-model.number="form.floor" type="number" min="1" placeholder="未知可留空" /></label>
           <label>可见范围 <select v-model="form.visibility"><option value="CAMPUS">全校可见</option><option value="DEPARTMENT">所属院系</option></select></label>
