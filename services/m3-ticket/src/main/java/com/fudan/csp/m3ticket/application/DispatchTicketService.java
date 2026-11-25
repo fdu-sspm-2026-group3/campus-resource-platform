@@ -132,8 +132,19 @@ public class DispatchTicketService {
     private TicketStateChange replay(RecordedTransition stored, DispatchCommand command, String fingerprint,
             String idempotencyKey) {
         String expectedAction = command.reassign() ? ACTION_REASSIGN : TicketAction.DISPATCH.name();
+        return replay(stored, command.ticketId(), expectedAction, fingerprint, idempotencyKey);
+    }
+
+    public TicketStateChange replayAuto(long ticketId, boolean reassign, String key, String rawBody) {
+        var stored = repository.findTransitionByIdempotencyKey(key).orElseThrow();
+        return replay(stored, ticketId, reassign ? ACTION_REASSIGN : TicketAction.DISPATCH.name(),
+                fingerprints.of(rawBody), key);
+    }
+
+    private TicketStateChange replay(RecordedTransition stored, long ticketId, String expectedAction,
+            String fingerprint, String idempotencyKey) {
         if (!fingerprint.equals(stored.requestFingerprint())
-                || stored.ticketId() != command.ticketId()
+                || stored.ticketId() != ticketId
                 || !expectedAction.equals(stored.action())) {
             throw new IdempotencyConflictException(idempotencyKey, stored.ticketNo());
         }

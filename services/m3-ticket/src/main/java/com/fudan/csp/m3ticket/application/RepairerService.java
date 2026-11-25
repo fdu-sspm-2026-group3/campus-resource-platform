@@ -45,7 +45,7 @@ public class RepairerService {
         try { categories.forEach(FaultCategory::valueOf); }
         catch (RuntimeException invalid) { throw new InvalidArgumentException("故障类别不合法"); }
         var row = new Coverage(user, enabled, categories.stream().sorted().toList(), rooms.stream().sorted().toList());
-        String fingerprint = fingerprints.of("coverage:" + repository.encode(row));
+        String fingerprint = fingerprints.of(repository.encode(java.util.Map.of("operation", "coverage", "coverage", row)));
         // Replays do not revalidate or overwrite a configuration that has since changed.
         var stored = repository.receipt(actor, key, fingerprint);
         if (stored.isPresent()) return repository.decode(stored.get().response(), Coverage.class);
