@@ -47,8 +47,8 @@ class Workflow:
         self.configure()
 
     def call(self, service, path, *, role=None, method="GET", body=None, expected=(200,), key=None):
-        ports = {"m1": 28081, "m2": 28082, "m3": 28083, "identity": 28084, "space": 28085}
-        prefix = "/api/d/" + service + "/v1" if service in ("identity", "space") else "/api/" + service + "/v1"
+        ports = {"m1": 28081, "m2": 28082, "m3": 28083, "identity": 28084, "space": 28085, "notify": 28086}
+        prefix = "/api/d/" + service + "/v1" if service in ("identity", "space", "notify") else "/api/" + service + "/v1"
         trace = str(uuid.uuid4())
         headers = {"Content-Type": "application/json", "X-Request-Id": trace}
         if role:
@@ -183,6 +183,23 @@ class Workflow:
             time.sleep(1)
         raise AssertionError(f"{source} {ref} did not reach {status}")
 
+    def notifications(self, ticket):
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            rows = self.call("notify", "/messages?page=0&size=100", role="admin")["items"]
+            relevant = [row for row in rows if row["bizKey"].startswith(f"M3_NOTIFY:{ticket}:")]
+            assigned = [row for row in relevant if row["templateCode"] == "TICKET_ASSIGNED"]
+            results = [row for row in relevant if row["templateCode"] == "TICKET_ACCEPTANCE_RESULT"]
+            if len(assigned) == 1 and len(results) == 2 and all(row["status"] == "SENT" for row in assigned + results):
+                require(assigned[0]["recipients"][0]["userId"] == self.ids["maintainer"], "Assigned notification wrong recipient")
+                require(all(row["recipients"][0]["userId"] == self.ids["student"] for row in results),
+                        "Acceptance notification wrong reporter")
+                require(len({row["bizKey"] for row in results}) == 2, "Acceptance event keys collided")
+                require(all(row["channel"] == "LOG" for row in assigned + results), "Unexpected demo delivery channel")
+                return
+            time.sleep(1)
+        raise AssertionError("New M3 event notifications did not reach exactly three SENT LOG records")
+
     def m3(self):
         free, overlap = self.free_intervals(2)
         before = self.seats(free)
@@ -215,6 +232,7 @@ class Workflow:
                 "M3 release incorrectly removed another source")
         timeline = self.call("m3", f"/tickets/{ticket}/timeline", role="student")
         require(timeline["currentStatus"] == "ACCEPTED" and len(timeline["records"]) >= 7, "Timeline lost transitions")
+        self.notifications(ticket)
         print(f"M3_CHAIN_PASSED ticketId={ticket} independentM2BookingId={booking}")
 
 
