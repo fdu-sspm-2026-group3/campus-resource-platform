@@ -175,3 +175,42 @@ test('req_d_007_double_click_and_edit_cannot_submit_second_pending_body', async 
   await Promise.all([first, second, third])
   assert.equal(writes, 1)
 })
+test('req_d_007_room_type_defaults_and_edit_round_trip_to_v2', async () => {
+  const state = await model(), writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST' || options.method === 'PUT') {
+      writes.push(JSON.parse(options.body))
+      return json({ ...room, roomType: 'LAB' })
+    }
+    if (path.endsWith('/opening-rules') || path.endsWith('/seats')) return reads(path)
+    return json(path.endsWith('/rooms') ? [{ ...room, roomType: 'LAB' }] : { ...room, roomType: 'LAB' })
+  }
+  state.newRoom()
+  assert.equal(state.form.roomType, 'GENERAL')
+  Object.assign(state.form, { name: '实验室', location: '测试楼', roomType: 'LAB' })
+  await state.saveRoom()
+  assert.equal(writes[0].roomType, 'LAB')
+  await state.openRoom(room)
+  assert.equal(state.form.roomType, 'LAB')
+  state.form.roomType = 'SEMINAR'
+  await state.saveRoom()
+  assert.equal(writes[1].roomType, 'SEMINAR')
+})
+test('req_d_007_invalid_room_type_blocks_request_and_forty_chars_are_valid', async () => {
+  const state = await model(), writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') { writes.push(JSON.parse(options.body)); return json(room) }
+    return reads(path)
+  }
+  state.newRoom()
+  Object.assign(state.form, { name: '类型测试', location: '测试楼' })
+  for (const roomType of ['', ' ', 'lab', 'LAB-ROOM', 'A'.repeat(41)]) {
+    state.form.roomType = roomType
+    await state.saveRoom()
+    assert.equal(writes.length, 0)
+    assert.ok(state.error.value.includes('类型'))
+  }
+  state.form.roomType = 'A'.repeat(40)
+  await state.saveRoom()
+  assert.equal(writes[0].roomType, 'A'.repeat(40))
+})
