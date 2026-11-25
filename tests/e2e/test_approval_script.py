@@ -65,7 +65,7 @@ def http_fixture(dispatch):
 
 def configured(origin):
     workflow = Workflow.__new__(Workflow)
-    workflow.settings = {"baseUrls": {service: origin + "/api/" + service + "/v1"
+    workflow.settings = {"baseUrls": {service: origin + "/api/" + service + ("/v2" if service == "m2" else "/v1")
                                      for service in ("identity", "m1", "m2", "notify", "space", "m3")},
                          "waitSeconds": 1, "pollSeconds": .01}
     workflow.actors = {role: role + "-fixture" for role in ("admin", "student", "maintainer", "m2", "m3")}
