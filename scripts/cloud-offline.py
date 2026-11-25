@@ -95,6 +95,22 @@ def execute(operation):
                         raise Failure("INVALID_OFFLINE_IMAGE_FILE")
                     values[name] = value
             values[key] = actual_id
+            receipt = output.with_name(output.name + "." + key + ".proof.json")
+            if receipt.exists() or receipt.is_symlink():
+                secret_file(receipt)
+            layout_name = "." + key + "-" + proof["imageId"].split(":")[1]
+            layout = outside_checkout(output.parent / layout_name)
+            if layout.exists():
+                if not layout.is_dir() or layout.stat().st_mode & 0o077:
+                    raise Failure("UNSAFE_OFFLINE_LAYOUT")
+                raw = layout / "blobs/sha256" / reference.split("@sha256:")[1]
+                from cloud_oci import file_digest
+                if not raw.is_file() or "sha256:" + file_digest(raw) != reference.split("@")[1]:
+                    raise Failure("OFFLINE_LAYOUT_HASH_MISMATCH")
+            else:
+                # Retain original compressed blobs for BuildKit's verified OCI context.
+                shutil.copytree(folder / "verified", layout)
+                os.chmod(layout, 0o700)
             descriptor, temporary_path = tempfile.mkstemp(prefix=".offline-", dir=output.parent)
             try:
                 with os.fdopen(descriptor, "w") as stream:
@@ -102,21 +118,14 @@ def execute(operation):
                     stream.flush()
                     os.fsync(stream.fileno())
                 os.replace(temporary_path, output)
-                receipt = output.with_name(output.name + "." + key + ".proof.json")
-                layout_name = "." + key + "-" + proof["imageId"].split(":")[1]
-                layout = output.parent / layout_name
-                if layout.exists():
-                    raise Failure("OFFLINE_LAYOUT_ALREADY_EXISTS")
-                # Retain original compressed blobs for BuildKit's verified OCI context.
-                shutil.copytree(folder / "verified", layout)
-                os.chmod(layout, 0o700)
                 receipt.write_text(json.dumps({name: proof[name] for name in
                                   ("reference", "platform", "imageId", "archiveSha256")} | {
                                       "loadedImageId": actual_id, "layoutDirectory": layout_name}, indent=2) + "\n")
                 receipt.chmod(0o600)
             finally:
                 Path(temporary_path).unlink(missing_ok=True)
-        print("OFFLINE_OCI_VERIFIED platform=linux/amd64 imageId=" + proof["imageId"]
+        print("OFFLINE_OCI_VERIFIED platform=linux/amd64 configDigest=" + proof["imageId"]
+              + (" loadedImageId=" + actual_id if operation == "import" else "")
               + " archiveSha256=" + checksum + " registryProof=original-manifest")
 
 
