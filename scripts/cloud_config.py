@@ -138,20 +138,28 @@ def build_contexts(model, contexts):
 
 def key_directories(environment):
     directories = []
+    nonroot = os.getuid() != 0
     for variable, filename in (("IDENTITY_KEY_DIRECTORY", "signing.jwk"),
                                ("IDENTITY_RECEIPT_KEY_DIRECTORY", "mac.key")):
         raw = os.getenv(variable)
         if not raw:
             raise Failure("CLOUD_IDENTITY_DIRECTORY_REQUIRED")
-        directory = outside_checkout(raw)
-        # The app's non-root UID must own its 0700 read-only secret mount.
-        secret_file(directory / filename, owner=10001)
-        directories.append(directory.resolve())
+        if nonroot:
+            from cloud_key_probe import directory_checked
+            directory = directory_checked(raw)
+        else:
+            directory = outside_checkout(raw)
+            # Root preserves the existing direct ownership/mode check.
+            secret_file(directory / filename, owner=10001)
+        directories.append(directory)
     if directories[0] == directories[1]:
         raise Failure("CLOUD_SECRET_DIRECTORIES_MUST_BE_DISTINCT")
     # Require environment in the path to prevent test/prod accidentally sharing secrets.
     if any(environment not in directory.parts for directory in directories):
         raise Failure("CLOUD_SECRET_ENVIRONMENT_MISMATCH")
+    if nonroot:
+        from cloud_key_probe import probe
+        probe(directories, environment)
     return directories
 
 
