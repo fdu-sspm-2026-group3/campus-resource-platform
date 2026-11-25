@@ -22,6 +22,12 @@ class CloudWorkflowTest(unittest.TestCase):
             for key in ("CLOUD_ENV_FILE", "CLOUD_TOKEN_ENV_FILE", "IDENTITY_KEY_DIRECTORY",
                         "IDENTITY_RECEIPT_KEY_DIRECTORY"):
                 self.assertIn(key, steps[0]["env"])
+            if name == "deploy-test":
+                self.assertIn("cloud-deploy-test-ci", steps[0]["run"])
+                self.assertIn("ENV=test", steps[0]["run"])
+                for key in ("TEST_CLOUD_OFFLINE_ENABLED", "TEST_CLOUD_OFFLINE_ENV_FILE",
+                            "TEST_CLOUD_KEY_PROBE_IMAGE", "TEST_CLOUD_BUILD_LOG_FILE"):
+                    self.assertEqual("${{ vars." + key + " }}", steps[0]["env"].get(key))
         self.assertIn("publish-images", jobs["deploy-prod"]["needs"])
         self.assertIn("refs/tags/v", jobs["deploy-prod"]["if"])
         static = "\n".join(s.get("run", "") for s in jobs["static"]["steps"])
