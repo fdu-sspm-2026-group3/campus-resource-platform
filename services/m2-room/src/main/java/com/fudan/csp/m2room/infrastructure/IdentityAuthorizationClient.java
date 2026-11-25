@@ -36,13 +36,18 @@ public class IdentityAuthorizationClient {
     }
 
     public Decision authorize(Jwt jwt, String permission, String trace) {
+        return authorizeSubject(jwt.getTokenValue(), Long.parseLong(jwt.getSubject()), permission, trace);
+    }
+
+    public Decision authorizeSubject(String token, long subject, String permission, String trace) {
         if (base.isBlank()) return Decision.UNAVAILABLE;
+        if (token == null || token.isBlank()) return Decision.UNAVAILABLE;
         var headers = new HttpHeaders();
-        headers.setBearerAuth(jwt.getTokenValue());
+        headers.setBearerAuth(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.set("X-Caller-Service", "m2-room");
         headers.set("X-Request-Id", trace);
-        var body = Map.of("subjectId", Long.parseLong(jwt.getSubject()), "permission", permission);
+        var body = Map.of("subjectId", subject, "permission", permission);
         // authorize 是只读判定；只对连接故障和 5xx 重试，不能将此策略套用到业务写操作。
         for (int attempt = 0; attempt < 3; attempt++) {
             try {
