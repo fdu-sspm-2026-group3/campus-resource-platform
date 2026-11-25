@@ -27,6 +27,15 @@ public class RoomBlockRepository {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(command))); }
         catch(JsonProcessingException|NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
+    public void requireNoRejectedClaim(String key, String hash) {
+        var receipts = jdbc.query("SELECT request_hash,response::text FROM room_claim_conflict_receipt"
+                + " WHERE idempotency_key=?", (rs, index) -> {
+                    if (!hash.equals(rs.getString(1))) throw new SearchFailure(409,
+                            "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY", "同一请求键不能用于不同内容");
+                    return decode(rs.getString(2));
+                }, key);
+        if (!receipts.isEmpty()) throw new SearchFailure(409, "ROOM_TIME_CONFLICT", "原申请占用已被拒绝");
+    }
     public Optional<JsonNode> replay(String operation,String key,String hash) {
         return jdbc.query("SELECT request_hash,response::text FROM room_block_operation WHERE operation=? AND idempotency_key=?",
                 (r,n)->{

@@ -78,6 +78,7 @@ public class RoomBlockService {
         validateKey(q.source(),q.sourceRef(),"block",key);
         repository.lockSource(q.source(),q.sourceRef());
         String hash=repository.hash(q);
+        repository.requireNoRejectedClaim(key,hash);
         var replay=repository.replay("block",key,hash);
         if(replay.isPresent()) return replay.get();
         if(repository.find(q.source(),q.sourceRef()).isPresent())
