@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 
 from checkin_http_fixture import Fixture
@@ -249,6 +250,36 @@ class ReqM1005HttpTools(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("ISOLATED_TEST_REQUIRED", result.stderr)
         self.assertNotIn("private-password", result.stderr)
+
+    def test_req_m1_005_actual_cli_prepare_uses_real_now_and_public_socket_calls(self):
+        self.fixture.now = dt.datetime.now(self.fixture.now.tzinfo)
+        start = self.fixture.now.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+        if start - self.fixture.now < dt.timedelta(minutes=5):
+            start += dt.timedelta(hours=1)
+        self.settings["timeFrom"] = start.isoformat()
+        self.settings.pop("rolloverTimeFrom")
+        write_json(self.settings_file, self.settings)
+        Path(self.state_file).unlink()
+        env = {**os.environ, "CHECKIN_HTTP_SETTINGS_FILE": self.settings_file,
+               "CHECKIN_HTTP_STATE_FILE": self.state_file}
+        command = [sys.executable, "-B", "tests/e2e/checkin_device_http.py"]
+        root = Path(__file__).resolve().parents[2]
+        for phase in ("plan", "prepare", "prepare"):
+            result = subprocess.run([*command, phase], cwd=root, env=env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for secret in (self.fixture.old, "private-password", "fixture.jwt.student"):
+                self.assertNotIn(secret, result.stdout + result.stderr)
+        saved = read_json(self.state_file)
+        self.assertIn("prepared", saved["evidence"])
+        self.assertEqual(len(self.fixture.bookings), 1)
+        for method, _, headers, _ in self.fixture.calls:
+            uuid.UUID(headers["X-Request-Id"])
+            if method == "POST" and "Idempotency-Key" in headers:
+                uuid.UUID(headers["Idempotency-Key"])
+        result = subprocess.run([*command, "checkin"], cwd=root, env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 75)
+        self.assertEqual(json.loads(result.stdout)["status"], "PENDING")
+        self.assertFalse(any(path.endswith("/checkins") for _, path, _, _ in self.fixture.calls))
 
 
 if __name__ == "__main__":
