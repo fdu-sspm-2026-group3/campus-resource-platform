@@ -56,7 +56,8 @@ public class ChannelRouter {
             }
             if (code == Channel.AUTO) continue;
             result.add(new ChannelConfiguration(code,
-                    row.isEnabled() && implementations.containsKey(code), row.getPriority()));
+                    row.isEnabled() && implementations.containsKey(code)
+                            && implementations.get(code).available(), row.getPriority()));
         }
         int fallback = (int) Math.min(Integer.MAX_VALUE,
                 (long) result.stream().mapToInt(ChannelConfiguration::priority).max().orElse(0) + 100);
@@ -73,6 +74,7 @@ public class ChannelRouter {
 
     /** 当前已注册的真实渠道，不包含路由指令 AUTO。 */
     public List<Channel> available() {
-        return implementations.keySet().stream().filter(c -> c != Channel.AUTO).sorted().toList();
+        return implementations.keySet().stream()
+                .filter(c -> c != Channel.AUTO && implementations.get(c).available()).sorted().toList();
     }
 }
