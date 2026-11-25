@@ -64,8 +64,8 @@ def matches(value, kind):
         "string": isinstance(value, str), "object": isinstance(value, dict),
         "array": isinstance(value, list),
         "number": isinstance(value, (int, float)) and not isinstance(value, bool),
-        "integer": isinstance(value, (int, float)) and not isinstance(value, bool)
-                   and math.isfinite(value) and value == int(value),
+        "integer": isinstance(value, int) and not isinstance(value, bool)
+                   or isinstance(value, float) and math.isfinite(value) and value.is_integer(),
     }.get(kind, False)
 
 
@@ -162,7 +162,7 @@ def validate(value, schema, direction="response", location="$"):
         if "pattern" in schema and not re.search(schema["pattern"], value):
             error("PATTERN")
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        if not math.isfinite(value):
+        if isinstance(value, float) and not math.isfinite(value):
             error("NONFINITE_NUMBER")
         if value < schema.get("minimum", float("-inf")):
             error("MINIMUM")
