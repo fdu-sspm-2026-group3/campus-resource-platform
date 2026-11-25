@@ -100,6 +100,8 @@ def snapshot(item, service):
                         "host_ip": "127.0.0.1", "protocol": "tcp"}],
              "labels": {key: value for key, value in config.get("Labels", {}).items()
                         if not key.startswith("com.docker.compose.")}}
+    if host.get("MemorySwap"):
+        model["memswap_limit"] = host["MemorySwap"]
     health = config["Healthcheck"]
     model["healthcheck"] = {"test": health["Test"]}
     for source, target in (("Interval", "interval"), ("Timeout", "timeout"), ("StartPeriod", "start_period"),
