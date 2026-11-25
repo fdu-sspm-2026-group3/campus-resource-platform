@@ -23,9 +23,7 @@ import jakarta.validation.Valid;
 /**
  * 模板管理接口（契约 paths./templates 与 /templates/{templateCode}，REQ-D-014）。
  *
- * <p><b>权限现状</b>：契约注明写操作需 {@code NOTIFY_ADMIN} 权限，但 d-notify 目前
- * 没有接入 Spring Security（无 SecurityFilterChain、无 JWKS 校验），
- * 因此写接口实际未鉴权。这是已知缺口，已登记 docs/05，不是本块遗漏。</p>
+ * <p>模板写操作由安全过滤器使用当前 {@code NOTIFY_ADMIN} 权限保护。</p>
  */
 @RestController
 @RequestMapping("/api/d/notify/v1")

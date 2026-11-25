@@ -46,6 +46,9 @@ public class NotifyMessageEntity {
     @Column(name = "biz_key", nullable = false, length = 200)
     private String bizKey;
 
+    @Column(name = "source_service", length = 32)
+    private String sourceService;
+
     @Column(name = "template_code", nullable = false, length = 64)
     private String templateCode;
 

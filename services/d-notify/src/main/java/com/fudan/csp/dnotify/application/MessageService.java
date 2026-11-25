@@ -79,6 +79,8 @@ public class MessageService {
      */
     @Transactional(noRollbackFor = NotifyException.class)
     public CreateResult create(CreateMessageCommand cmd) {
+        NotifyActor actor = NotifyActor.current();
+        if (actor.service() == null) throw NotifyActor.forbidden();
         creationLock.acquire(cmd.bizKey());
         String fingerprint = fingerprints.current(cmd);
 
@@ -86,6 +88,7 @@ public class MessageService {
         var existing = messages.findByBizKey(cmd.bizKey());
         if (existing.isPresent()) {
             NotifyMessageEntity prev = existing.get();
+            actor.requireSource(prev.getSourceService());
             String stored = prev.getRequestFingerprint();
             boolean matches = stored.startsWith("v2:") ? stored.equals(fingerprint)
                     : stored.equals(fingerprints.legacy(cmd)) && legacyScheduleMatches(prev, cmd);
@@ -120,6 +123,7 @@ public class MessageService {
         NotifyMessageEntity entity = new NotifyMessageEntity();
         entity.setMessageId(newMessageId());
         entity.setBizKey(cmd.bizKey());
+        entity.setSourceService(actor.service());
         entity.setTemplateCode(cmd.templateCode());
         entity.setChannel(channel == null ? requested : channel.channel());
         entity.setRecipients(cmd.recipients());
@@ -187,8 +191,12 @@ public class MessageService {
 
     @Transactional(readOnly = true)
     public MessageView findById(String messageId) {
+        NotifyActor actor = NotifyActor.current();
         return messages.findByMessageId(messageId)
-                .map(MessageService::toView)
+                .map(entity -> {
+                    actor.requireRead(entity.getSourceService(), entity.getRecipients());
+                    return actor.visible(toView(entity));
+                })
                 .orElseThrow(() -> NotifyException.messageNotFound(messageId));
     }
 
@@ -200,8 +208,10 @@ public class MessageService {
      */
     @Transactional
     public MessageView cancel(String messageId) {
+        NotifyActor actor = NotifyActor.current();
         NotifyMessageEntity entity = messages.findForUpdateByMessageId(messageId)
                 .orElseThrow(() -> NotifyException.messageNotFound(messageId));
+        actor.requireSource(entity.getSourceService());
 
         if (entity.getStatus() != MessageStatus.SCHEDULED) {
             throw NotifyException.notCancellable(messageId, entity.getStatus().name());
@@ -216,9 +226,14 @@ public class MessageService {
     @Transactional(readOnly = true)
     public Page<MessageView> search(String bizKey, String status, String channel,
                                     Long recipientUserId, int page, int size) {
+        NotifyActor actor = NotifyActor.current();
+        if (!actor.admin() && actor.service() == null) {
+            if (recipientUserId != null && recipientUserId != actor.userId()) throw NotifyActor.forbidden();
+            recipientUserId = actor.userId();
+        }
         Pageable pageable = PageRequest.of(page, size);
-        return messages.search(bizKey, status, channel, recipientUserId, pageable)
-                .map(MessageService::toView);
+        return messages.search(bizKey, status, channel, recipientUserId, actor.service(), pageable)
+                .map(entity -> actor.visible(toView(entity)));
     }
 
     // --------------------------------------------------------------------------
