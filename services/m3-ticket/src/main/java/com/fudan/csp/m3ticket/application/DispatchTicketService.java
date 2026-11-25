@@ -83,6 +83,7 @@ public class DispatchTicketService {
         apply(ticket, command, current, planned, now);
         // 通知只入队（同一事务），由后台在事务外发出：通知失败不能让派单失败（R-33）
         notifications.dispatched(ticket);
+        notifications.assigned(ticket, command.assigneeId(), appended.orElseThrow());
         return new TicketStateChange(ticket.id(), ticket.ticketNo(), planned.targetStatus(), now, false);
     }
 

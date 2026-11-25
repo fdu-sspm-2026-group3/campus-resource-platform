@@ -40,13 +40,15 @@ public class TicketTransitionWriter {
     private final TicketWorkflowRepository repository;
     private final M3OutboxRepository outbox;
     private final RequestFingerprint fingerprints;
+    private final TicketNotificationService notifications;
     private final Clock clock;
 
     public TicketTransitionWriter(TicketWorkflowRepository repository, M3OutboxRepository outbox,
-            RequestFingerprint fingerprints, Clock clock) {
+            RequestFingerprint fingerprints, TicketNotificationService notifications, Clock clock) {
         this.repository = repository;
         this.outbox = outbox;
         this.fingerprints = fingerprints;
+        this.notifications = notifications;
         this.clock = clock;
     }
 
@@ -101,6 +103,9 @@ public class TicketTransitionWriter {
         if (action != null) {
             RoomWriteback request = RoomWriteback.of(action, ticket.ticketNo(), ticket.roomId(), command.operatorId());
             outbox.enqueue(ticket.id(), OutboxAction.valueOf(action.name()), null, request.toPayload(), null, now);
+        }
+        if (command.action() == TicketAction.ACCEPT || command.action() == TicketAction.REJECT) {
+            notifications.acceptance(ticket, command.action() == TicketAction.ACCEPT, command.note(), appended.orElseThrow());
         }
         return new Applied(ticket.id(), ticket.ticketNo(), target, now, false);
     }

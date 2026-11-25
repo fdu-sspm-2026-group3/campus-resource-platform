@@ -65,6 +65,20 @@ public class TicketNotificationService {
         enqueue(ticket.id(), OutboxAction.NOTIFY_DISPATCHED, ticket.reporterId(), variables);
     }
 
+    @Transactional
+    public void assigned(TicketRow ticket, long assigneeId, long transitionId) {
+        outbox.enqueueEvent(ticket.id(), OutboxAction.NOTIFY_ASSIGNED, transitionId, assigneeId,
+                Map.of("ticketNo", ticket.ticketNo(), "room", "教室 " + ticket.roomId(),
+                        "category", CATEGORY_LABELS.getOrDefault(ticket.category(), ticket.category())), clock.instant());
+    }
+
+    @Transactional
+    public void acceptance(TicketRow ticket, boolean accepted, String reason, long transitionId) {
+        outbox.enqueueEvent(ticket.id(), OutboxAction.NOTIFY_ACCEPTANCE_RESULT, transitionId, ticket.reporterId(),
+                Map.of("ticketNo", ticket.ticketNo(), "result", accepted ? "验收通过" : "退回维修",
+                        "reason", reason == null || reason.isBlank() ? "无" : reason.strip()), clock.instant());
+    }
+
     /**
      * 超时升级通知：发给配置的上级账号（REQ-M3-004）。
      *
