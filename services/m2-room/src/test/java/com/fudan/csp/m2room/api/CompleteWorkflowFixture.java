@@ -100,7 +100,7 @@ abstract class CompleteWorkflowFixture {
         var headers = new HttpHeaders(); headers.setBearerAuth(token(actor));
         headers.setContentType(MediaType.APPLICATION_JSON);
         if (key != null) headers.set("Idempotency-Key", key);
-        return http.exchange("/api/m2/v1" + path, method, new HttpEntity<>(body, headers), String.class);
+        return http.exchange("/api/m2/v2" + path, method, new HttpEntity<>(body, headers), String.class);
     }
     JsonNode ok(ResponseEntity<String> r, int status) throws Exception {
         assertThat(r.getStatusCode().value()).as(r.getBody()).isEqualTo(status);
