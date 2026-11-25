@@ -111,6 +111,22 @@ owner补测应真实核验合法配置两端仍接受、8级链可选取，以�
 断档拒绝且不创建申请；不以达80%为由隐藏剩余边界覆盖不足。
 writer/nodes完整阶段仍需报告，不能用rule通过代替原M2范围完成。
 
+完整m2-nodes报告已完成：38变异、30 KILLED、8 SURVIVED，
+严格杀死率78.95%，父80阈值真实失败，0无覆盖/超时/错误。
+/private/tmp/csp-core-pit-m2-nodes-first保存report/index.html、mutations.xml，
+summary.json/run.json/pit.log；候选e151487，PIT进程590.81秒。
+实际overlay固定1worker覆盖了命令行2，thread记录仅一个工作线程，
+不把run.json命令参数误称实际2。工具8a2d077修正overlay接线，
+当前writer/nodes原运行保留，不因工具配置重启或隐藏首次结果。
+
+WorkflowNodes八条存活交owner补测：第103行expire事务调用被移除；
+第107行expireDue返回0；第98行expireLocked省略finish；第101行返回false；
+第112行扫描计数递增改递减与条件取反；第113行扫描返回0；
+第93行WorkflowEvents.record被移除。
+有意义行为应核验真实到期节点EXPIRED、未开始节点CANCELLED，
+同事务更新申请及事件outbox、扫描准确计数且不重复产生事件；
+不能只看申请状态或忽略扫描返回值就认为超时全链已覆盖。
+
 ## Notify完整首轮未通过
 
 /private/tmp/csp-core-pit-notify-first完整HTML/XML已出，实际候选e704ca0，
