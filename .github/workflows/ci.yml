@@ -144,6 +144,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: 安装工作流解析测试依赖
+        run: python -m pip install -r tests/infra/requirements.txt
+
+      - name: 环境凭据与生产工具回归
+        run: make test-compose-isolation test-identity-tools test-production
+
       - name: 跨库访问扫描（R-05）
         run: bash scripts/check-cross-db.sh
 
