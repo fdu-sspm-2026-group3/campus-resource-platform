@@ -80,6 +80,13 @@ x-pending-decisions:
   - "U-06：M2 确认采用配置中心按教室设置分钟上限，初值 60；提供方契约登记、种子和真实联调尚未完成。"
   - "U-07/U-08：按级超时、截止边界及跨服务竞争后续确认；预校验不是资源锁。"
   - "分页、时间筛选、响应裁剪及幂等作用域为草案提出的接口细节，待消费方评审后冻结。"
+x-approval-recheck-task:
+  id: "TASK-M2-APPROVAL-RECHECK"
+  block: "G2-22-C2/T2/F2/D2"
+  requirements: ["REQ-M2-006", "REQ-X-003", "REQ-X-007"]
+  sequence: "contract(m2-room) → test(m2-room) 真实红测试 → fix(m2-room) → docs"
+  decision: "采用事务外 HTTP 复查并在提交事务中重新校验状态；不在数据库锁内等待上游。"
+  limitation: "availability-check 不是资源锁；检查与阻断之间的跨服务竞争仍待 U-08 冻结。"
 servers:
   - { url: "http://localhost:18082/api/m2/v1", description: "dev" }
   - { url: "http://localhost:28082/api/m2/v1", description: "test" }
@@ -215,9 +222,15 @@ paths:
       tags: ["RoomBookings"]
       operationId: "approveRoomBooking"
       summary: "当前节点审批通过"
-      x-requirements: ["REQ-M2-003", "REQ-X-003", "REQ-X-007"]
+      x-requirements: ["REQ-M2-003", "REQ-M2-006", "REQ-X-003", "REQ-X-007"]
       description: |
         需 ROOM_BOOKING_APPROVE，并满足当前节点审批资格及资源范围；不能越级。
+        新的通过动作在资格及状态检查后，以 M2 服务身份重新调用 M1 availability-check，
+        使用申请保存的教室和原始时段；不能仅依赖提交时的可用性快照。
+        冲突返回 409 ROOM_TIME_CONFLICT，查询失败返回 503 UPSTREAM_UNAVAILABLE；
+        均保持申请、节点及时间线不变，不创建操作回执或阻断待发记录。
+        HTTP 预校验在本地事务外执行，提交事务持锁后再次检查资格、状态和幂等回执。
+        既有成功或已受理的同键回放仍检查当前权限与归属，返回首次结果，不重新查询 M1。
         只处理 PENDING_Ln；有下一节点时进入 PENDING_L(n+1)，最后节点通过才进入 APPROVED。
         申请状态、节点及业务审批记录原子更新，并发竞争只能一个结果成功，其余返回 409。
         终审的原始 M1 写回请求与审批状态、业务记录及操作回执必须同事务保存。
