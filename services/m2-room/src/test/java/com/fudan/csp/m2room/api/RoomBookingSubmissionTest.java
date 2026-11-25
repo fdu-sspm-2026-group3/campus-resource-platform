@@ -341,7 +341,9 @@ class RoomBookingSubmissionTest {
         assertThat(JSON.readTree(second.getBody())).isEqualTo(JSON.readTree(first.getBody()));
         assertThat(CALLS.stream().filter(c -> c.startsWith("block:")).count()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
-                .isEqualTo(2);
+                .isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE action='SYNC_CONFIRMED' AND actor_type='SYSTEM'",
+                Integer.class)).isEqualTo(1);
         reject(operation(id, "approve", "same", 2048, Map.of("opinion", "不同意见")), 409,
                 "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY");
     }
@@ -404,7 +406,7 @@ class RoomBookingSubmissionTest {
                     reject.get(20, TimeUnit.SECONDS).getStatusCode().value());
             assertThat(statuses).containsExactlyInAnyOrder(200, 409);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM approval_record WHERE booking_id=?", Integer.class, id))
-                    .isEqualTo(2);
+                    .isEqualTo("APPROVED".equals(jdbc.queryForObject("SELECT status FROM room_booking WHERE id=?", String.class, id)) ? 3 : 2);
         } finally { executor.shutdownNow(); }
     }
 
