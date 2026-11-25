@@ -61,7 +61,7 @@ class RoomCreationTest {
     @AfterAll static void closeJwks() { JWKS.stop(0); }
     @BeforeEach void identityAndIntent() throws Exception {
         name = "创建测试-" + UUID.randomUUID(); key = UUID.randomUUID().toString();
-        admin = token(17, List.of("SPACE_MANAGE"), List.of());
+        admin = token(17, List.of("SPACE_ADMIN"), List.of());
         reader = token(18, List.of(), List.of("STUDENT"));
     }
 

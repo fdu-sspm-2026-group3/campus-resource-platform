@@ -46,7 +46,7 @@ abstract class ManagementHttpFixture {
     }
     @BeforeEach void resetIntent() throws Exception {
         allowed = true; authorizationStatus = 200; AUTH_CALLS.clear();
-        key = UUID.randomUUID().toString(); token = token(17, List.of("SPACE_MANAGE"));
+        key = UUID.randomUUID().toString(); token = token(17, List.of("SPACE_ADMIN"));
     }
     HttpResponse<String> call(String method, String path, String body, String intent) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))

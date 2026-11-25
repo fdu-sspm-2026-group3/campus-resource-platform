@@ -70,7 +70,7 @@ class SpaceManagementTest extends ManagementHttpFixture {
         expect(call("PUT", V1 + "/rooms/" + room, roomBody(), key), 403);
         assertThat(AUTH_CALLS).allSatisfy(body -> {
             assertThat(body.path("subjectId").asLong()).isEqualTo(17);
-            assertThat(body.path("permission").asText()).isEqualTo("SPACE_MANAGE");
+            assertThat(body.path("permission").asText()).isEqualTo("SPACE_ADMIN");
         });
         authorizationStatus = 503;
         expect(call("PUT", V1 + "/rooms/" + room, roomBody(), key), 503);

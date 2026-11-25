@@ -79,7 +79,7 @@ class RoomAvailabilityTest {
                 + "VALUES (?,'A01','FIXED',true," + TS + "," + TS + ")", roomId);
         jdbc.update("INSERT INTO room_weekly_open_window(room_id,day_of_week,start_minute,end_minute,"
                 + "created_at,updated_at) VALUES (?,1,480,1320," + TS + "," + TS + ")", roomId);
-        admin = token(17, List.of("SPACE_MANAGE"), List.of());
+        admin = token(17, List.of("SPACE_ADMIN"), List.of());
         reader = token(18, List.of(), List.of("STUDENT"));
         key = UUID.randomUUID().toString();
     }
@@ -324,7 +324,7 @@ class RoomAvailabilityTest {
     @Test
     void req_d_011_idempotencyKeysAreIsolatedBetweenActors() throws Exception {
         expect(send(roomId, admin, key, body(false, "考试占用")), 200, null);
-        String otherAdmin = token(19, List.of("SPACE_MANAGE"), List.of());
+        String otherAdmin = token(19, List.of("SPACE_ADMIN"), List.of());
         JsonNode second = expect(send(roomId, otherAdmin, key, body(true, "考试结束")), 200, null);
         assertThat(second.path("active").asBoolean()).isTrue();
         assertThat(room().get("active")).isEqualTo(true);
