@@ -33,6 +33,7 @@ include services/d-space/space-tools.mk
 include web/src/admin/operations/behavior-tools.mk
 include tests/web/navigation-tools.mk
 include tests/infra/closeout-tools.mk
+include tests/infra/integration-tools.mk
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat
@@ -372,3 +373,4 @@ check: test-cloud
 check: test-web-identity test-web-notifications test-web-space test-web-seat-operations \
        test-web-seat-violations test-web-checkin-screen test-web-navigation-closeout \
        test-checkin-device test-closeout-make
+check: test-integration-gate

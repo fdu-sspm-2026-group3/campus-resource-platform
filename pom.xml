@@ -169,6 +169,10 @@
     </pluginManagement>
 
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+      </plugin>
       <!-- 生成 META-INF/build-info.properties，使 /actuator/info 返回 build.version
            （对应 AGENTS.md R-32：能说明当前运行的是哪个版本） -->
       <plugin>
