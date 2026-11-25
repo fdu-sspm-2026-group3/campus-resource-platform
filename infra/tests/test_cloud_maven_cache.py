@@ -118,6 +118,14 @@ class MavenCacheTest(unittest.TestCase):
         self.assertNotIn("apt-get", text)
         self.assertNotIn("|| true", text)
 
+    def test_req_p_014_large_public_cache_uses_readonly_bind_instead_of_small_secret(self):
+        module = self.module()
+        text = module.seed_dockerfile(module.cache_scope())
+        self.assertIn("type=bind,from=csp-cache-bundle", text)
+        self.assertIn("readonly", text)
+        self.assertNotIn("type=secret", text)
+        self.assertNotIn("COPY repository", text)
+
 
 if __name__ == "__main__":
     unittest.main()
