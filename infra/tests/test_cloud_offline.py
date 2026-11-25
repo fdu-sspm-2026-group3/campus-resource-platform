@@ -109,11 +109,14 @@ class CloudOfflineTest(unittest.TestCase):
         archive = self.module("cloud_oci").docker_archive(proof, self.path / "docker.tar")
         result = subprocess.run(["docker", "load", "--input", str(archive)], capture_output=True, text=True, timeout=30)
         self.assertEqual(0, result.returncode, "real Docker load failed")
-        self.addCleanup(subprocess.run, ["docker", "image", "rm", proof["imageId"]],
+        self.addCleanup(subprocess.run, ["docker", "image", "rm", proof["localTag"]],
                         capture_output=True, timeout=30)
-        image = json.loads(subprocess.check_output(["docker", "image", "inspect", proof["imageId"]]))[0]
+        image = json.loads(subprocess.check_output(["docker", "image", "inspect", proof["localTag"]]))[0]
+        saved = self.path / "saved.tar"
+        subprocess.run(["docker", "image", "save", "-o", str(saved), image["Id"]], check=True, timeout=30)
+        image_id = self.module("cloud_oci").loaded_checked(proof, image, saved)
         self.assertEqual("amd64", image["Architecture"])
-        self.assertEqual(proof["imageId"], image["Id"])
+        self.assertEqual(image_id, image["Id"])
         self.assertEqual([], image.get("RepoDigests") or [])
 
     def test_req_p_014_prod_is_rejected_before_network_or_docker(self):
