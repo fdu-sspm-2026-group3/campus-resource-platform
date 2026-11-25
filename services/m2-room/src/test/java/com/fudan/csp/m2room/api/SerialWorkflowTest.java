@@ -36,6 +36,9 @@ class SerialWorkflowTest extends CompleteWorkflowFixture {
         error(action(id, 20, "transfer", "denied", body), 403, "FORBIDDEN_MISSING_PERMISSION");
         denySubject = 0;
         var moved = ok(action(id, 20, "transfer", "move", body), 200);
+        var timeline = ok(call("/room-bookings/" + id + "/timeline", org.springframework.http.HttpMethod.GET, 10, null, null), 200);
+        assertThat(timeline.path("records").get(1).path("details").path("fromApproverId").asLong()).isEqualTo(20);
+        assertThat(timeline.path("records").get(1).path("details").path("toApproverId").asLong()).isEqualTo(30);
         assertThat(moved.path("approvalChain").get(0).path("approverId").asLong()).isEqualTo(20);
         assertThat(moved.path("approvalChain").get(0).path("assignedApproverId").asLong()).isEqualTo(30);
         assertThat(moved.path("approvalChain").get(0).path("deadlineAt").asText()).isEqualTo(NOW.plusSeconds(300).toString());
@@ -55,6 +58,8 @@ class SerialWorkflowTest extends CompleteWorkflowFixture {
         rules("changed", rule("ANY", "ANY", 1, 1, 240, 30));
         var pending = ok(action(id, 10, "cancel", "cancel", Map.of()), 200);
         assertThat(pending.path("status").asText()).isEqualTo("CANCEL_PENDING_L1");
+        var page = ok(call("/room-bookings?status=CANCEL_PENDING_L1", org.springframework.http.HttpMethod.GET, 20, null, null), 200);
+        assertThat(page.path("total").asLong()).isEqualTo(1);
         assertThat(pending.path("cancellationChain").size()).isEqualTo(2);
         assertThat(pending.path("cancellationChain").get(1).path("timeoutMinutes").asInt()).isEqualTo(7);
         error(action(id, 10, "cancel", "cancel-bypass", Map.of()), 409, "BOOKING_ALREADY_FINALIZED");
