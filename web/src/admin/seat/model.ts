@@ -74,6 +74,8 @@ export function useSpaceManagement() {
   }
   async function saveRoom() {
     if (!canManage.value) return
+    if ((form.departmentId as unknown) === '') form.departmentId = null
+    if ((form.floor as unknown) === '') form.floor = null
     if (!form.name.trim() || !form.location.trim() || !Number.isInteger(form.capacity) || form.capacity < 1
       || (form.departmentId === null && form.visibility !== 'CAMPUS')
       || (form.departmentId !== null && (!Number.isInteger(form.departmentId) || form.departmentId < 1))) {
