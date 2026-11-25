@@ -42,10 +42,10 @@ public class TicketQueryRepository {
      * @param reporterId  上报人筛选（仅管理员生效）
      * @param from        创建时间下界（含）
      * @param to          创建时间上界（不含）
-     * @param limit       页大小，已由接口层夹到 1~100
+     * @param limit       页大小，已由服务层校验在 1~100
      */
     public Page list(long viewerId, boolean admin, List<String> statuses, String category,
-            Long assigneeId, Long reporterId, Instant from, Instant to, int offset, int limit) {
+            Long assigneeId, Long reporterId, Instant from, Instant to, long offset, int limit) {
 
         StringBuilder where = new StringBuilder(" WHERE deleted_at IS NULL");
         MapSqlParameterSource params = new MapSqlParameterSource();
