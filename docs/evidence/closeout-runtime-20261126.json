@@ -3,6 +3,7 @@
   "timezone": "Asia/Shanghai",
   "branch": "feature/REQ-X-011-project-closeout",
   "mainBaseline": "26191e5db9eb292c5b552065d3b9124d0caca1a3",
+  "statusEvidenceBaseline": "20c22c0",
   "runtime": {
     "environment": "ecs-isolated-test",
     "version": "v0.4.5-closeout-test",
@@ -17,6 +18,23 @@
   },
   "javaValidation": {
     "singleFullVerifyPassed": false,
+    "singleTestAndItPassed": true,
+    "singleTestAndItLog": "/private/tmp/csp-closeout-v045-fixed-full-verify.log",
+    "currentPassed": {
+      "identity": 241,
+      "space": 153,
+      "notify": 135,
+      "m1Ordinary": 191,
+      "m1IT": 6,
+      "m2": 89,
+      "m3IncludingMigration": 193
+    },
+    "currentAggregateOrdinary": 1002,
+    "currentAggregateIT": 6,
+    "currentAggregateTotal": 1008,
+    "currentFailuresErrorsSkipped": [0, 0, 0],
+    "fullVerifyFailure": "ct against local old stack: d-notify GET /inbox, GET /preferences and PUT /preferences returned 404",
+    "firstAndResumedRunScope": "historical v044 validation; retained separately from the current single test+it",
     "firstRunPassed": {
       "identity": 241,
       "space": 153
@@ -79,6 +97,9 @@
     "survivorsRetained": true
   },
   "cloudSchema": {
+    "runtimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
+    "scope": "historical v044 full-stack schema plan",
+    "v045FullStackStatus": "pending authorized window",
     "success200": 9,
     "authenticated400": 7,
     "anonymous401": 7,
@@ -110,6 +131,7 @@
     "externalEmailAccepted": false,
     "v045Schedule": {
       "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+      "scheduleCasesPassed": 3,
       "passed": true,
       "runExit": 0,
       "restoreExit": 0,
@@ -144,7 +166,9 @@
   },
   "remaining": [
     "latest runtime M3 response loss, restart, human DEAD recovery and historical independent payload proof",
-    "latest candidate response loss, restart, concurrency and five-second measurements",
+    "latest candidate response loss and restart; v045 run-02 concurrency and four normal five-second measurements passed for the observed M1-winner case",
+    "v045 full-stack schema awaiting window; local old-stack ct failed, full verify not passed",
+    "merged M3 M1 endpoint wiring fix awaiting deployment",
     "M1 natural reminders, violation, device and day rollover",
     "375px real browser acceptance",
     "GitHub management auth, runner registration, real owners, protections and Environments",
@@ -177,14 +201,23 @@
   },
   "v045Validation": {
     "singleFullVerifyPassed": false,
-    "singleFullVerifyStatus": "running",
+    "singleFullVerifyStatus": "failed at local old-stack ct after single Java test+it passed",
+    "singleTestAndItPassed": true,
+    "aggregateOrdinary": 1002,
+    "aggregateIT": 6,
+    "aggregateTotal": 1008,
+    "failuresErrorsSkipped": [0, 0, 0],
+    "ctFailedNotifyOperations": ["GET /inbox", "GET /preferences", "PUT /preferences"],
+    "ctNotifyHttpStatus": 404,
     "firstFailure": "Java child Python lacked PyYAML; two notify test failures",
     "resumeFailure": "15 PostgreSQL SSL context errors; SMTP privacy assertion matched timestamp digits 451",
     "notifyFinalPassed": 135,
     "m1OrdinaryPassed": 191,
     "m1ITPassed": 6,
     "m2Passed": 89,
-    "m3Passed": 190,
+    "m3Passed": 193,
+    "m3PassedIncludesMigration": true,
+    "priorM3Passed": 190,
     "newMigrationPassed": 3,
     "logs": [
       "/private/tmp/csp-closeout-v045-full-verify.log",
@@ -233,6 +266,62 @@
     "oldReceivedEventsUnchanged": 9,
     "originalHistoricalPayloadIndependentlyProved": false,
     "restored": true,
-    "lockReleased": true
+    "lockReleased": true,
+    "publicOutboxReadonly": {
+      "dead": 0,
+      "pending": 0,
+      "sent": 43,
+      "auditPending": 0,
+      "evidence": "/var/lib/csp/test/m3-v045-outbox-readonly/evidence.json",
+      "humanDeadRecoveryExecuted": false
+    }
+  },
+  "v045ConcurrencyAndTiming": {
+    "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+    "toolSourceCommit": "ae21d54030dd60fbfd3aae334bdd7036a3001731",
+    "toolSha256SumsHash": "8e4097bc6349fcf90bad3ec54c2bcd7bb53e2e0d74492b7d4dccb0d6c7a88c3c",
+    "run": "run-02",
+    "exit": 0,
+    "elapsedSeconds": 6.751,
+    "passed": true,
+    "roomId": 10,
+    "seatIds": [25, 26, 27, 28, 29],
+    "winner": "M1",
+    "bookingId": 19,
+    "negativeClaimProbeBookingId": 20,
+    "reservationId": 8,
+    "barrierParticipants": 2,
+    "invocationGapNs": 588854,
+    "m2FinalDurable": true,
+    "negativeClaimStableAfterRelease": true,
+    "probeRejected": true,
+    "timingsNs": {
+      "m2Claim": 172937894,
+      "m2CancellationRelease": 126758721,
+      "m3StartBlock": 75277826,
+      "m3AcceptanceRelease": 90822842
+    },
+    "timingLimitNs": 5000000000,
+    "allFourWithinLimit": true,
+    "timingScope": "monotonic from action invocation to public M1 block identity, interval and status confirmation",
+    "rulesRestored": true,
+    "roomRetired": true,
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "evidence": "/var/lib/csp/test/v045-isolated-acceptance/evidence/run-02.json",
+    "log": "/var/lib/csp/test/v045-isolated-acceptance/evidence/cloud-run-02.log",
+    "priorFailureRetained": "run-01 omitted floor; M1 available-seats 503 before race/timing, resources retired and rules restored",
+    "otherWinnerOrdersAccepted": false,
+    "productionLoadAccepted": false,
+    "responseLossAndRestartAccepted": false
+  },
+  "m3EndpointWiring": {
+    "mergedSourceCommit": "06d3842",
+    "deployed": false,
+    "runtimeCommitUnchanged": "485365273f0616932458e5fd884798ebb21f56da"
+  },
+  "browserAcceptance": {
+    "available": false,
+    "real375pxPassed": false
   }
 }
