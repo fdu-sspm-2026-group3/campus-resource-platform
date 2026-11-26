@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -30,6 +31,10 @@ class IdentityApplyTest(unittest.TestCase):
         self.environment = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
                                 CAPTURE_DOCKER=str(self.capture), D_IDENTITY_AUDIT_TOKEN="old.shell.token",
                                 M1_CHECKIN_CONFIG_TOKEN="old.config.token")
+        # Each fixture selects its own environment; overlays are supplied by individual tests.
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES",
+                     "COMPOSE_FILES", "ENV_FILE", "ENV"):
+            self.environment.pop(name, None)
 
     def tearDown(self):
         self.directory.cleanup()
@@ -97,6 +102,33 @@ class IdentityApplyTest(unittest.TestCase):
         self.assertEqual(0, result.returncode)
         self.assertIn(str(override), json.loads(self.capture.read_text())["args"])
 
+    def test_req_d_004_parent_test_make_does_not_pollute_dev_fixtures(self):
+        files = ("-f infra/compose/docker-compose.base.yml"
+                 " -f infra/compose/docker-compose.test.yml")
+        if os.getenv("IDENTITY_APPLY_PARENT_PROBE") == "1":
+            # The nested suite proves the actual parent export, without recursing again.
+            self.assertEqual("test", os.environ["ENV"])
+            self.assertEqual(files, os.environ["COMPOSE_FILES"])
+            return
+        environment = dict(self.environment, PATH=os.environ["PATH"],
+                           IDENTITY_APPLY_PARENT_PROBE="1", COMPOSE_FILES=files)
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"):
+            environment.pop(name, None)
+        command = ["make", "--no-print-directory", "test-identity-tools", "ENV=test",
+                   "PYTHON=" + sys.executable]
+        result = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True,
+                                text=True, timeout=90)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Ran 34 tests", result.stderr)
+        self.assertIn("\nOK\n", result.stderr)
+
+    def test_req_d_004_explicit_wrong_environment_still_rejected_before_docker(self):
+        files = ("-f infra/compose/docker-compose.base.yml"
+                 " -f infra/compose/docker-compose.test.yml")
+        result = self.run_apply(extra=["COMPOSE_FILES=" + files])
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("INVALID_COMPOSE_CONFIG", result.stderr)
+        self.assertFalse(self.capture.exists())
 
     def test_req_d_005_apply_refuses_partial_m1_credentials_before_docker(self):
         self.token_file.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\n")
