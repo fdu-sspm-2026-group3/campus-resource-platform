@@ -152,6 +152,11 @@ test-cloud-production:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_production.py' -v
 test-cloud-compose:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_compose.py' -v
+
+.PHONY: test-cloud-m3-endpoint
+test-cloud-m3-endpoint:
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_m3_endpoint.py' -v
+test-cloud: test-cloud-m3-endpoint
 test-cloud-bootstrap:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_bootstrap.py' -v
 test-cloud-runtime:
