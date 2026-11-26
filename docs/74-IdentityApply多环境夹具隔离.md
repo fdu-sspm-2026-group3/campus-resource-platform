@@ -91,3 +91,32 @@ make test-identity-tools PYTHON=/private/tmp/csp-workflow-tools/bin/python
 `test_identity_credentials.py` 的既有环境overlay夹具；不在授权文件范围，
 因此未修改，也不宣称该更强完整套件已绿。实际主 `check ENV=test` 的父export
 问题已由本增量覆盖。
+
+## 新任务卡 TASK-P-014-CLOUD-MAVEN-FIXTURE
+
+- 需求：REQ-P-014/013/032；docs/10 R-12 门禁支撑的下一独立增量。
+- 基线：IdentityApply已合入的 `b961aa26c5a16391b35357ecc8d925678db7054e`。
+- 分支/工作树：`feature/REQ-P-014-cloud-maven-fixture`，
+  `/private/tmp/csp-cloud-maven-fixture`；不修改主冻结树。
+- 仅允许 `infra/tests/test_cloud_maven.py` 和本74文档续记。
+- 不改产品、安全校验、Make目标、Compose、运行配置或v046 tag。
+- 不跑Java、云、构建、部署，不引入依赖；正常Husky，每提交不超过400行。
+
+主整合日志 `/private/tmp/csp-v046-fixture-integrated-check.log` 已保留：原34项
+Identity通过；云Maven原6项出现2个子断言失败、0Error。父命令行 `ENV=test`
+经 `MAKEFLAGS` 传播，覆盖夹具 `invoke(ENV="prod")` 的进程环境，实际仍选test，
+误生成夹具自身settings；后续ROOT/settings路径拒绝用例因先前文件残留连带失败。
+原 `cloud_maven.prepare` 的test-only校验没有改变，不将此夹具污染记为产品安全失效。
+
+选择A：在 `CloudMavenTest.setUp` 构造环境副本时移除
+`MAKEFLAGS/MFLAGS/MAKELEVEL/MAKEOVERRIDES`，保留夹具明确配置和
+`invoke(**changes)` 的每个显式覆盖。备选B：把覆盖全部翻译为Make命令行参数，
+会改变测试原本的环境注入边界，且不必要，因此不采用。
+
+新提交序列：本任务docs → 新真实父Make回归test（先红）→ 仅夹具隔离fix →
+实际验收docs。父回归调用现有 `make test-cloud-maven ENV=test`，递归标记分支
+断言真实父ENV及MAKEFLAGS命令行传播，随后原6项仍全部执行，不跳过用例。
+红测必须复现prod错误成功及文件残留；修复后原6项+新父入口全绿，prod仍被
+`MAVEN_TEST_ONLY`拒绝、无settings写入。原Make/Compose渲染真实执行，没有网络
+下载或部署，也不mock被测校验。
+证据目录 `/private/tmp/csp-cloud-maven-fixture-evidence-20261126`，每阶段独立日志。
