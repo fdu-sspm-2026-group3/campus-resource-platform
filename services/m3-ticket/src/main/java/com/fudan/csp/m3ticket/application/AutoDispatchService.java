@@ -16,7 +16,7 @@ public class AutoDispatchService {
         this.repairers = repairers; this.dispatch = dispatch; this.workflow = workflow;
     }
     public TicketStateChange auto(long id, long actor, String note, boolean reassign, String key, String raw, String trace) {
-        if (workflow.findTransitionByIdempotencyKey(key).isPresent()) return dispatch.replayAuto(id, reassign, key, raw);
+        if (workflow.findTransitionByIdempotencyKey(key).isPresent()) return dispatch.replayAuto(id, actor, reassign, key, raw);
         var candidates = repairers.candidates(id, trace);
         if (candidates.size() != 1) {
             throw new ManagementException(ErrorCode.CONFLICT, 409,
