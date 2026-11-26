@@ -184,7 +184,6 @@
   },
   "remaining": [
     "human DEAD and old independent payload proof pending; v046 response-loss/restarts have original execution plus independent readonly recovery evidence",
-    "fresh v046 concurrent-rating receipt and sole audit evidence acceptance pending; original attempt failed due operator 15s audit budget shorter than 30s poll",
     "M1 original natural run FAILED_RESTORED preserved; expiry and noon completion independent reviews passed; device rotation, natural day rollover and revocation pending",
     "375px real browser acceptance",
     "GitHub management auth, runner registration, real owners, protections and Environments",
@@ -589,7 +588,7 @@
     "durationVersion": 1,
     "roleMutations": false,
     "lockReleased": true,
-    "ownedResourcesRetainedForSerialAcceptance": true,
+    "ownedResourcesRetainedForSerialAcceptance": false,
     "report": "/var/lib/csp/test/v046-room-setup-e059844-run02/setup-report.json"
   },
   "m2V046BusinessAcceptance": {
@@ -750,5 +749,55 @@
     "lockReleased": true,
     "report": "/var/lib/csp/test/v046-notify-e059844-run01/notify-report.json",
     "externalEmailAccepted": false
+  },
+  "m3V046FreshRatingAcceptance": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "passed": true,
+    "ticketId": 14,
+    "reporterId": 12,
+    "assigneeId": 10,
+    "sameKeyHttp": [
+      201,
+      201
+    ],
+    "oneFirstOneReplay": true,
+    "fullRatingEqual": true,
+    "startGapNs": 579444,
+    "localChecksPassed": true,
+    "currentAuthorizedUnrelatedStudent403BeforeAfter": true,
+    "differentNewKey409": true,
+    "persistedOriginalReplay": true,
+    "auditCount": 1,
+    "auditCausalTimeExact": true,
+    "status": "ACCEPTED",
+    "ownSourceReleased": true,
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "originalFailedTicket12NotRerated": true,
+    "normalLifecycleNotFaultTicket": true,
+    "report": "/var/lib/csp/test/v046-rating-e059844-run01/rating-report.json"
+  },
+  "v046RoomCleanup": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "passed": true,
+    "roomId": 11,
+    "seatIds": [
+      30,
+      31,
+      32,
+      33,
+      34
+    ],
+    "roomAndSeatsSoftRetired": true,
+    "otherResourcesUnchanged": true,
+    "sourceHistoryUnchanged": true,
+    "noActiveSourcesBeforeAfter": true,
+    "durationRetained": true,
+    "flowRetainedNoDeleteApi": true,
+    "historyAndTicketsRetained": true,
+    "beforeAfterEightHealthyAndSixSameSha": true,
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "report": "/var/lib/csp/test/v046-owned-cleanup-e059844-run01/cleanup-report.json"
   }
 }
