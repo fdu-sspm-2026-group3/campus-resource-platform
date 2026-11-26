@@ -184,7 +184,7 @@
   },
   "remaining": [
     "human DEAD and old independent payload proof pending; v046 response-loss/restarts have original execution plus independent readonly recovery evidence",
-    "latest v046 resource schedule, original accept replay, concurrent rating and template real HTTP acceptance",
+    "fresh v046 concurrent-rating receipt and sole audit evidence acceptance pending; original attempt failed due operator 15s audit budget shorter than 30s poll",
     "M1 original natural run FAILED_RESTORED preserved; expiry and noon completion independent reviews passed; device rotation, natural day rollover and revocation pending",
     "375px real browser acceptance",
     "GitHub management auth, runner registration, real owners, protections and Environments",
@@ -211,7 +211,7 @@
   "remotePublication": {
     "published": true,
     "branch": "feature/REQ-X-011-project-closeout",
-    "verifiedSourceCommit": "2365b7104f61874d8f2d52849591c8a541069cd3",
+    "verifiedSourceCommit": "9668413c48cc7ee563b5b7959afd7fa2c7c0e91e",
     "mainChangedByThisWork": false,
     "testTagsPublished": false
   },
@@ -358,12 +358,21 @@
     "sourceImplemented": true,
     "mergedSourceCommit": "4678e152aa658bde5c23ad6991211d881448cf0a",
     "deployed": true,
-    "realHttpAcceptance": "pending serial independent acceptance after M3 response-loss recovery",
+    "realHttpAcceptance": "passed",
     "acceptanceScope": "read existing retired room10 reservation facts; six-field whitelist, filters, paging and current permissions",
     "businessCreationPlanned": false,
     "roleMutationPlanned": false,
     "revokedOldJwtCloudExecuted": false,
-    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0"
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "sixFieldWhitelistPassed": true,
+    "filtersAndPagingPassed": true,
+    "unknownRejected400": true,
+    "anonymous401": true,
+    "ordinary403": true,
+    "currentPermission200": true,
+    "personalHistoryIsolationPassed": true,
+    "businessWrites": 0,
+    "report": "/var/lib/csp/test/v046-api-strict-e059844-run01/resource-schedule.json"
   },
   "latestIndependentModuleValidation": {
     "m1Ordinary": 198,
@@ -683,5 +692,63 @@
     "faultResult": "/home/csp-runner/private/v046-race-fault-e059844-p11qh9it/result.json",
     "recoveryReport": "/home/csp-runner/private/v046-race-fault-e059844-p11qh9it/handoff-independent-47uaa21h/recovery-report.json",
     "historicalProofLimit": "same-container/PENDING verified during original execution; independent review links frozen checker/result/restart logs and immutable action/proxy evidence"
+  },
+  "m3V046AcceptReplay": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "ticketId": 12,
+    "passed": true,
+    "actualOriginalHttp": 202,
+    "confirmedReplayHttp": [
+      200,
+      200
+    ],
+    "fullDownstreamExact": true,
+    "currentFlowUnchanged": true,
+    "originalFull202Preserved": true,
+    "report": "/var/lib/csp/test/v046-api-strict-e059844-run01/m3-replay-notify.json",
+    "reportParentPassed": false
+  },
+  "v046CombinedAttempt01": {
+    "passed": false,
+    "resourceSchedulePassed": true,
+    "reportCancelFirstReceiptPassed": true,
+    "acceptReplayPassed": true,
+    "ratingAuditWaitFailure": "RATING_AUDIT_NOT_DELIVERED",
+    "toolWaitSeconds": 15,
+    "actualAuditDefaultPollSeconds": 30,
+    "independentCurrentRatingAuditCount": 1,
+    "independentCurrentEventId": "m3-ticket:rating:5",
+    "independentCurrentActorId": 12,
+    "originalConcurrentFullResponseEvidenceMissing": true,
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "report": "/var/lib/csp/test/v046-api-strict-e059844-run01/m3-replay-notify.json",
+    "readonlyRatingReport": "/var/lib/csp/test/v046-api-strict-e059844-run01/rating-audit-diag.json",
+    "notificationExecuted": false
+  },
+  "notifyV046TemplateAcceptance": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "passed": true,
+    "undeclaredSubjectAndBodyRejected400": true,
+    "invalidDefinitionsNotSaved": true,
+    "templatePostAndPutFirstJsonExact": true,
+    "sameKeyDifferentBody409": true,
+    "operationAndCodeIsolation": true,
+    "laterEditPreserved": true,
+    "messageExactRender": true,
+    "messageReplayUnchangedBeforeAfterEditAndDisable": true,
+    "oneMessage": true,
+    "oneLogAttempt": true,
+    "channel": "LOG",
+    "status": "SENT",
+    "originalTemplatesModified": false,
+    "ownedTemplateDisabled": true,
+    "currentOtherNotifyAdmin": false,
+    "actorAuthorizedIsolationExecuted": false,
+    "actorEvidence": "current missing permission 403 only; owner PostgreSQL authorized actor tests separate",
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "report": "/var/lib/csp/test/v046-notify-e059844-run01/notify-report.json",
+    "externalEmailAccepted": false
   }
 }
