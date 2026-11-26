@@ -146,6 +146,7 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: db_m1_${POSTGRES_DB_SUFFIX:-dev}
+      M1_M2_SERVICE_SUBJECT: ${M1_M2_SERVICE_SUBJECT:-}
       D_IDENTITY_AUDIT_TOKEN: ${D_IDENTITY_AUDIT_TOKEN:-}
       DB_USER: ${POSTGRES_USER:-csp}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
@@ -181,6 +182,13 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       DB_NAME: db_m2_${POSTGRES_DB_SUFFIX:-dev}
+      D_IDENTITY_JWKS_URI: ${D_IDENTITY_JWKS_URI:-http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json}
+      D_IDENTITY_BASE_URL: ${D_IDENTITY_BASE_URL:-http://d-identity:8080/api/d/identity/v1}
+      D_SPACE_BASE_URL: ${D_SPACE_BASE_URL:-http://d-space:8080/api/d/space/v1}
+      M1_BASE_URL: ${M1_BASE_URL:-http://m1-seat:8080/api/m1/v1}
+      M1_M2_SERVICE_TOKEN: ${M1_M2_SERVICE_TOKEN:-}
+      M2_DEMO_ROOM_ID: ${M2_DEMO_ROOM_ID:-0}
+      M2_DEMO_APPROVER_ID: ${M2_DEMO_APPROVER_ID:-0}
       DB_USER: ${POSTGRES_USER:-csp}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-csp}
       GIT_COMMIT_ID: ${GIT_COMMIT_ID:-unknown}
