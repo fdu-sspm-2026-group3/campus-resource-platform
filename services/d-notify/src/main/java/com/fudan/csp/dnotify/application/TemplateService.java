@@ -10,6 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.fudan.csp.dnotify.domain.NotifyException;
 import com.fudan.csp.dnotify.infrastructure.NotifyTemplateEntity;
 import com.fudan.csp.dnotify.infrastructure.NotifyTemplateRepository;
+import com.fudan.csp.dnotify.infrastructure.TemplateWriteReceipts;
+import jakarta.persistence.EntityManager;
 
 /**
  * 模板管理（G3-09，REQ-D-014）。
@@ -28,10 +30,15 @@ public class TemplateService {
 
     private final NotifyTemplateRepository templates;
     private final Clock clock;
+    private final TemplateWriteReceipts receipts;
+    private final EntityManager entities;
 
-    public TemplateService(NotifyTemplateRepository templates, Clock clock) {
+    public TemplateService(NotifyTemplateRepository templates, Clock clock,
+                           TemplateWriteReceipts receipts, EntityManager entities) {
         this.templates = templates;
         this.clock = clock;
+        this.receipts = receipts;
+        this.entities = entities;
     }
 
     /**
@@ -56,6 +63,7 @@ public class TemplateService {
 
     @Transactional
     public TemplateView create(CreateTemplateCommand cmd) {
+        receipts.lock(receipts.encode(List.of("template-create", cmd.code())));
         if (templates.existsByCode(cmd.code())) {
             throw NotifyException.templateCodeConflict(cmd.code());
         }
@@ -87,7 +95,7 @@ public class TemplateService {
      */
     @Transactional
     public TemplateView update(String code, UpdateTemplateCommand cmd) {
-        NotifyTemplateEntity entity = templates.findByCode(code)
+        NotifyTemplateEntity entity = templates.findForUpdateByCode(code)
                 .orElseThrow(() -> NotifyException.templateNotFound(code));
         TemplateRenderer.validateDefinition(cmd.subject(), cmd.body(), cmd.variables());
 
@@ -101,6 +109,46 @@ public class TemplateService {
         entity.setUpdatedAt(clock.instant());
 
         return toView(templates.save(entity));
+    }
+
+    @Transactional
+    public String create(CreateTemplateCommand cmd, String key) {
+        long actor = currentAdmin();
+        if (key == null) return receipts.encode(create(cmd));
+        String fingerprint = receipts.fingerprint(cmd);
+        var replay = receipts.replay(actor, "CREATE", cmd.code(), key, fingerprint);
+        if (replay.isPresent()) return replay.get();
+        create(cmd);
+        String response = persistedResponse(cmd.code());
+        receipts.save(actor, "CREATE", cmd.code(), key, fingerprint, response, clock.instant());
+        return response;
+    }
+
+    @Transactional
+    public String update(String code, UpdateTemplateCommand cmd, String key) {
+        long actor = currentAdmin();
+        if (key == null) return receipts.encode(update(code, cmd));
+        String fingerprint = receipts.fingerprint(cmd);
+        var replay = receipts.replay(actor, "UPDATE", code, key, fingerprint);
+        if (replay.isPresent()) return replay.get();
+        update(code, cmd);
+        String response = persistedResponse(code);
+        receipts.save(actor, "UPDATE", code, key, fingerprint, response, clock.instant());
+        return response;
+    }
+
+    private String persistedResponse(String code) {
+        templates.flush();
+        NotifyTemplateEntity entity = templates.findByCode(code).orElseThrow();
+        // Snapshot PostgreSQL's stored microseconds so first/replayed JSON stays byte-identical.
+        entities.refresh(entity);
+        return receipts.encode(toView(entity));
+    }
+
+    private static long currentAdmin() {
+        NotifyActor actor = NotifyActor.current();
+        if (!actor.admin()) throw NotifyActor.forbidden();
+        return actor.userId();
     }
 
     private static TemplateView toView(NotifyTemplateEntity e) {

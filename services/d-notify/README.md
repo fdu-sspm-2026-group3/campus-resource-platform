@@ -34,6 +34,26 @@ messages / templates / channels
 
 ## 身份与消息归属（2026-11-25）
 
+### 模板写入可选幂等（REQ-D-014 / R-12）
+
+POST/PUT 模板接口可携带1～128字符、非空白的 `Idempotency-Key`。当前 NOTIFY_ADMIN
+先于回执查询检查；回执按当前用户/CREATE或UPDATE/模板码/key隔离，撤权后无法重放。
+同scope/key同体返回持久的首次完整JSON与原状态（创建201、修改200），不更新模板或
+updatedAt，不覆盖后来编辑；异体沿用409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+指纹覆盖文案及声明数组，UPDATE含enabled；省略/null与显式true/false区分。
+
+V8独立新增receipt表，原模板和种子不回填。数据库意图锁与模板行锁协调并发，
+业务写入和首响应同事务。不同key的修改在行锁后读取最新状态，省略enabled保留最新值；
+完整PUT显式字段按串行提交顺序生效，无revision/If-Match离线陈旧表单检测。
+无key保留原v1行为，不代表无key旧调用已满足严格R-12。
+取消通知仍遵守原CANCELLED→409契约，未在本轮改变。
+
+管理端模板页复用统一HTTP；失败同体再次点击保持key，修改请求内容或打开新表单换key，
+成功后丢弃，不自动重试。模块163、定向48、实际Vue2及typecheck通过；
+一次UCG Quick返回空findings/unconfirmed且无Manifest，不能称审查通过，AGENTS自动追加已恢复。
+完整证据及独立Make/CI接线说明见
+[任务与验收](../../docs/47-通知模板写入幂等任务与验收.md)。
+
 接口使用 JWKS 本地验签，校验签发方、有效期及正整数主体；健康和接口文档仍可访问。
 配置 `D_IDENTITY_BASE_URL`、`D_IDENTITY_JWKS_URI`、`D_IDENTITY_JWT_ISSUER`，
 默认使用 Compose 内身份服务地址及 `csp-d-identity` 签发方。
