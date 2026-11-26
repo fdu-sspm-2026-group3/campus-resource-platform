@@ -158,6 +158,12 @@ public class TicketTransitionWriter {
     /** 幂等回执：指纹、工单、动作三者都相同才算"同键重放"，否则是"同键复用"。 */
     private Applied replay(RecordedTransition stored, TransitionCommand command, String fingerprint,
             String idempotencyKey) {
+        if (!java.util.Objects.equals(stored.operatorId(), command.operatorId())) {
+            if (command.action() == TicketAction.START || command.action() == TicketAction.COMPLETE) {
+                throw new NotAssigneeException(command.ticketId(), command.operatorId());
+            }
+            throw new NotReporterException(command.ticketId(), command.operatorId());
+        }
         if (!fingerprint.equals(stored.requestFingerprint())
                 || stored.ticketId() != command.ticketId()
                 || !stored.action().equals(command.action().name())) {

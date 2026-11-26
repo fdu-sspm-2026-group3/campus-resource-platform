@@ -1,6 +1,8 @@
 package com.fudan.csp.m3ticket.application;
 
 import com.fudan.csp.m3ticket.domain.ticket.DispatchCommand;
+import com.fudan.csp.m3ticket.domain.ErrorCode;
+import com.fudan.csp.m3ticket.domain.ManagementException;
 import com.fudan.csp.m3ticket.domain.ticket.IdempotencyConflictException;
 import com.fudan.csp.m3ticket.domain.ticket.IllegalStateTransitionException;
 import com.fudan.csp.m3ticket.domain.ticket.ReassignNotAllowedException;
@@ -138,17 +140,21 @@ public class DispatchTicketService {
     private TicketStateChange replay(RecordedTransition stored, DispatchCommand command, String fingerprint,
             String idempotencyKey) {
         String expectedAction = command.reassign() ? ACTION_REASSIGN : TicketAction.DISPATCH.name();
-        return replay(stored, command.ticketId(), expectedAction, fingerprint, idempotencyKey);
+        return replay(stored, command.ticketId(), command.operatorId(), expectedAction, fingerprint, idempotencyKey);
     }
 
-    public TicketStateChange replayAuto(long ticketId, boolean reassign, String key, String rawBody) {
+    public TicketStateChange replayAuto(long ticketId, long actor, boolean reassign, String key, String rawBody) {
         var stored = repository.findTransitionByIdempotencyKey(key).orElseThrow();
-        return replay(stored, ticketId, reassign ? ACTION_REASSIGN : TicketAction.DISPATCH.name(),
+        return replay(stored, ticketId, actor, reassign ? ACTION_REASSIGN : TicketAction.DISPATCH.name(),
                 fingerprints.of(rawBody), key);
     }
 
-    private TicketStateChange replay(RecordedTransition stored, long ticketId, String expectedAction,
+    private TicketStateChange replay(RecordedTransition stored, long ticketId, long actor, String expectedAction,
             String fingerprint, String idempotencyKey) {
+        if (!java.util.Objects.equals(stored.operatorId(), actor)) {
+            throw new ManagementException(ErrorCode.FORBIDDEN_MISSING_PERMISSION, 403,
+                    "只有原操作主体可以读取幂等回执");
+        }
         if (!fingerprint.equals(stored.requestFingerprint())
                 || stored.ticketId() != ticketId
                 || !expectedAction.equals(stored.action())) {

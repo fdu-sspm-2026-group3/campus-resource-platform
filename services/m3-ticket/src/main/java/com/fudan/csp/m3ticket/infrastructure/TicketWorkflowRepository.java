@@ -73,9 +73,10 @@ public class TicketWorkflowRepository {
                 rs.getString("action"),
                 rs.getString("to_status"),
                 rs.getObject("occurred_at", OffsetDateTime.class).toInstant(),
-                rs.getString("request_fingerprint"));
+                rs.getString("request_fingerprint"),
+                rs.getObject("operator_id", Long.class));
         List<RecordedTransition> rows = named.query(
-                "SELECT t.ticket_id, t.action, t.to_status, t.occurred_at, t.request_fingerprint,"
+                "SELECT t.ticket_id, t.action, t.to_status, t.occurred_at, t.request_fingerprint, t.operator_id,"
                         + " tk.ticket_no"
                         + " FROM ticket_transitions t JOIN tickets tk ON tk.id = t.ticket_id"
                         + " WHERE t.idempotency_key = :key",
@@ -227,7 +228,8 @@ public class TicketWorkflowRepository {
             String action,
             String toStatus,
             Instant occurredAt,
-            String requestFingerprint) {
+            String requestFingerprint,
+            Long operatorId) {
     }
 
     /** 待追加的流转日志。 */

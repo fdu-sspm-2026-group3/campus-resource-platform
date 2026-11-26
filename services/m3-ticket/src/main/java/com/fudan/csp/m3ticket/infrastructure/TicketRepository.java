@@ -49,9 +49,10 @@ public class TicketRepository {
                 rs.getObject("seat_id", Long.class),
                 rs.getString("category"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getString("request_fingerprint"));
+                rs.getString("request_fingerprint"),
+                rs.getLong("reporter_id"));
         List<StoredTicket> found = named.query(
-                "SELECT id, ticket_no, status, room_id, seat_id, category, created_at, request_fingerprint"
+                "SELECT id, ticket_no, status, room_id, seat_id, category, created_at, request_fingerprint, reporter_id"
                         + " FROM tickets WHERE idempotency_key = :key",
                 new MapSqlParameterSource("key", idempotencyKey), mapper);
         return found.stream().findFirst();
@@ -138,6 +139,7 @@ public class TicketRepository {
             Long seatId,
             String category,
             Instant createdAt,
-            String requestFingerprint) {
+            String requestFingerprint,
+            long reporterId) {
     }
 }

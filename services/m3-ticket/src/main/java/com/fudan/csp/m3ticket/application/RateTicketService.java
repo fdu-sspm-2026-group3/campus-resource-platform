@@ -61,16 +61,16 @@ public class RateTicketService {
         Optional<TicketRatingRepository.StoredRating> recorded =
                 ratings.findByIdempotencyKey(idempotencyKey);
         if (recorded.isPresent()) {
-            TicketRatingRepository.StoredRating stored = recorded.get();
-            if (!fingerprint.equals(stored.requestFingerprint()) || stored.ticketId() != ticketId) {
-                throw new IdempotencyConflictException(idempotencyKey, ticketNo(ticketId));
-            }
-            return new RatingOutcome(stored.ticketId(), stored.score(), stored.comment(),
-                    stored.createdAt(), true);
+            return replay(recorded.get(), ticketId, operatorId, fingerprint, idempotencyKey);
         }
 
         TicketRow ticket = tickets.lockById(ticketId)
                 .orElseThrow(() -> new TicketNotFoundException(ticketId));
+        // A same-key caller may have committed while this request waited for the ticket row.
+        recorded = ratings.findByIdempotencyKey(idempotencyKey);
+        if (recorded.isPresent()) {
+            return replay(recorded.get(), ticketId, operatorId, fingerprint, idempotencyKey);
+        }
         if (ticket.reporterId() != operatorId) {
             throw new NotReporterException(ticketId, operatorId);
         }
@@ -91,6 +91,15 @@ public class RateTicketService {
         TicketRatingRepository.StoredRating persisted = ratings.findByIdempotencyKey(idempotencyKey)
                 .orElseThrow(() -> new IllegalStateException("已写入评价但回读不到首次回执"));
         return new RatingOutcome(ticketId, score, comment, persisted.createdAt(), false);
+    }
+
+    private RatingOutcome replay(TicketRatingRepository.StoredRating stored, long ticketId,
+            long operatorId, String fingerprint, String key) {
+        if (stored.ratedBy() != operatorId) throw new NotReporterException(ticketId, operatorId);
+        if (!fingerprint.equals(stored.requestFingerprint()) || stored.ticketId() != ticketId) {
+            throw new IdempotencyConflictException(key, ticketNo(ticketId));
+        }
+        return new RatingOutcome(stored.ticketId(), stored.score(), stored.comment(), stored.createdAt(), true);
     }
 
     private String ticketNo(long ticketId) {
