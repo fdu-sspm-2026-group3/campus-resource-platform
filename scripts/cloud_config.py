@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+from urllib.parse import urlsplit
 from identity_secret_files import Failure
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +71,32 @@ def web_binding(value):
     return bind
 
 
+def m1_endpoint_checked(value):
+    if value == "":
+        return  # Compose preserves the existing m1-seat default for empty values.
+    try:
+        if not isinstance(value, str) or re.search(r"[\s\\?#\x00-\x1f]", value):
+            raise ValueError()
+        parsed = urlsplit(value)
+        host, port = parsed.hostname, parsed.port
+        if (parsed.scheme not in ("http", "https") or not host
+                or parsed.username is not None or parsed.password is not None
+                or parsed.netloc.endswith(":") or port is not None and not 1 <= port <= 65535
+                or parsed.path not in ("/api/m1/v1", "/api/m1/v1/")):
+            raise ValueError()
+        try:
+            address = ipaddress.ip_address(host)
+            internal = address.is_loopback or address.version == 4 and any(
+                address in ipaddress.ip_network(network) for network in (
+                    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+        except ValueError:
+            internal = host in ("localhost", "m1-seat")
+        if parsed.scheme == "http" and not internal:
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise Failure("INVALID_CLOUD_M1_ENDPOINT") from None
+
+
 def values_checked(values):
     allowed = {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_IMAGE", "MAVEN_IMAGE", "JRE_IMAGE",
                "NODE_IMAGE", "NGINX_IMAGE", "CLOUD_TRUSTED_REGISTRIES", "CLOUD_WEB_BIND",
@@ -79,9 +106,12 @@ def values_checked(values):
                "M1_CHECKIN_SCHEDULING_ENABLED", "M1_REMINDER_SCHEDULING_ENABLED",
                "M2_OUTBOX_SCHEDULING_ENABLED", "M2_OUTBOX_POLL_MS", "D_SPACE_AUDIT_POLL_MS",
                "M2_WORKFLOW_SCHEDULING_ENABLED", "M2_WORKFLOW_POLL_MS", "M2_LEGACY_TIMEOUT_MINUTES",
-               "SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_STARTTLS"}
+               "SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_STARTTLS",
+               "M1_BASE_URL"}
     if set(values) - allowed:
         raise Failure("INVALID_CLOUD_ENV_FILE")
+    if "M1_BASE_URL" in values:
+        m1_endpoint_checked(values["M1_BASE_URL"])
 
 
 def offline_values(environment, registries, context_output=None):

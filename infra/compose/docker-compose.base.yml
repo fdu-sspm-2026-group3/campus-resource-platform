@@ -244,6 +244,7 @@ services:
       DB_PORT: "5432"
       DB_NAME: db_m3_${POSTGRES_DB_SUFFIX:-dev}
       D_IDENTITY_BASE_URL: ${D_IDENTITY_BASE_URL:-http://d-identity:8080/api/d/identity/v1}
+      M1_BASE_URL: ${M1_BASE_URL:-http://m1-seat:8080/api/m1/v1}
       M3_SERVICE_TOKEN: ${M3_SERVICE_TOKEN:-}
       M3_IDENTITY_SERVICE_TOKEN: ${M3_IDENTITY_SERVICE_TOKEN:-}
       D_NOTIFY_M3_TOKEN: ${D_NOTIFY_M3_TOKEN:-}
