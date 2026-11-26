@@ -3,41 +3,44 @@
   "timezone": "Asia/Shanghai",
   "branch": "feature/REQ-X-011-project-closeout",
   "mainBaseline": "26191e5db9eb292c5b552065d3b9124d0caca1a3",
-  "statusEvidenceBaseline": "48ca941a1b6df21599df4d4fef9840e464130f46",
+  "statusEvidenceBaseline": "abcd881c52767efb276c6872fdfb2eeabcefd67e",
   "runtime": {
     "environment": "ecs-isolated-test",
-    "version": "v0.4.5-closeout-test",
-    "commit": "485365273f0616932458e5fd884798ebb21f56da",
+    "version": "v0.4.6-closeout-test",
+    "commit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
     "deployExit": 0,
     "eightHealthy": true,
     "sixServicesSameCommit": true,
     "fourWatchCommitsAndOwnTokensMatch": true,
     "deviceHashesMatch": true,
     "networkScope": "loopback",
-    "productionPublished": false
+    "productionPublished": false,
+    "sourceRoot": "/opt/csp-source/closeout-v046-e059844",
+    "deployReport": "/home/csp-runner/private/v046-e059844-1feiovnr/deploy-result.json",
+    "independentVerificationReport": "/home/csp-runner/private/v046-e059844-1feiovnr/verification-result.json",
+    "sourceBundleSha256": "94f5f608cbe913cdd1afdf7680e09f678b58912fc8122633c769f6648e05525d"
   },
   "javaValidation": {
     "singleFullVerifyPassed": false,
     "singleTestAndItPassed": true,
-    "singleTestAndItLog": "/private/tmp/csp-closeout-v045-fixed-full-verify.log",
+    "singleTestAndItLog": "/private/tmp/csp-v046-e059844-final-it.log",
     "currentPassed": {
       "identity": 241,
       "space": 153,
-      "notify": 135,
-      "m1Ordinary": 191,
+      "notify": 163,
+      "m1Ordinary": 198,
       "m1IT": 6,
       "m2": 89,
-      "m3IncludingMigration": 193
+      "m3IncludingMigration": 219
     },
-    "currentAggregateOrdinary": 1002,
+    "currentAggregateOrdinary": 1063,
     "currentAggregateIT": 6,
-    "currentAggregateTotal": 1008,
+    "currentAggregateTotal": 1069,
     "currentFailuresErrorsSkipped": [
       0,
       0,
       0
     ],
-    "fullVerifyFailure": "ct against local old stack: d-notify GET /inbox, GET /preferences and PUT /preferences returned 404",
     "firstAndResumedRunScope": "historical v044 validation; retained separately from the current single test+it",
     "firstRunPassed": {
       "identity": 241,
@@ -58,13 +61,19 @@
     "logs": [
       "/private/tmp/csp-closeout-v044-final-it.log",
       "/private/tmp/csp-closeout-v044-resume-it.log"
-    ]
+    ],
+    "wholeVerifyStagesCompletedSeparately": true,
+    "surefireExitCleanupWarningRetained": true,
+    "historicalFullVerifyFailure": "ct against local old stack: d-notify GET /inbox, GET /preferences and PUT /preferences returned 404"
   },
   "migrationValidation": {
-    "candidate": "a3668f3c9cb3b1851e0d086cd04d2adf523d126e",
+    "candidate": "8b3337ad83bdecba930cd70fe820c4b580260037",
     "sixEmptyAndUpgradeScenariosPassed": 12,
     "twoForcedSeedRounds": true,
-    "businessDataPreserved": true
+    "businessDataPreserved": true,
+    "elapsedSeconds": 78.12,
+    "report": "/private/tmp/csp-migration-v046-final-receipts/report.json",
+    "notifyV8AndM3V10Included": true
   },
   "mutationValidation": {
     "thresholdPercent": 80,
@@ -101,8 +110,8 @@
     "survivorsRetained": true
   },
   "cloudSchema": {
-    "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
-    "scope": "v045 independent real HTTP schema and Make ct",
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "scope": "v046 independent real HTTP schema and Make ct",
     "v045FullStackStatus": "passed independently; previous whole verify failure retained",
     "success200": 9,
     "authenticated400": 7,
@@ -111,11 +120,13 @@
     "unsupported": [],
     "m3NegativePageActual": 400,
     "makeCtExit": 0,
-    "anonymousSmokeUnverified": 54,
+    "anonymousSmokeUnverified": 55,
     "fullBusinessAcceptance": false,
-    "sourceRoot": "/opt/csp-source/closeout-v045-4853652",
-    "log": "/private/tmp/csp-schema-v045-ct.log",
-    "historicalV044RuntimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315"
+    "sourceRoot": "/opt/csp-source/closeout-v046-e059844",
+    "log": "/private/tmp/csp-schema-v046-handoff/v046-e059844-ct.log",
+    "historicalV044RuntimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
+    "v046FullStackStatus": "passed independently",
+    "routeProbeCount": 81
   },
   "spaceManagement": {
     "runtimeCommit": "2974bd26759aa78340a57bae6893d1ebed555d8c",
@@ -172,11 +183,10 @@
     "originalBusinessChainsAccepted": true
   },
   "remaining": [
-    "latest runtime M3 response loss, restart, human DEAD recovery and historical independent payload proof",
-    "latest candidate response loss and restart; v045 run-02 concurrency and four normal five-second measurements passed for the observed M1-winner case",
-    "v045 independent schema and ct passed; previous local old-stack whole verify failed",
-    "merged M3 M1 endpoint wiring fix awaiting deployment",
-    "M1 original natural run FAILED_RESTORED; independent expiry review passed; noon completion and device rotation/day rollover/revocation pending",
+    "latest v046 M3 response loss and restart; human DEAD and old independent payload proof pending",
+    "latest v046 resource schedule, original accept replay, concurrent rating and template real HTTP acceptance",
+    "latest v046 M2 approval, timeout and two business E2E pending serial execution",
+    "M1 original natural run FAILED_RESTORED preserved; expiry and noon completion independent reviews passed; device rotation, natural day rollover and revocation pending",
     "375px real browser acceptance",
     "GitHub management auth, runner registration, real owners, protections and Environments",
     "trusted production CI, human approval, release and rollback",
@@ -338,8 +348,8 @@
   },
   "m3EndpointWiring": {
     "mergedSourceCommit": "06d3842",
-    "deployed": false,
-    "runtimeCommitUnchanged": "485365273f0616932458e5fd884798ebb21f56da"
+    "deployed": true,
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0"
   },
   "browserAcceptance": {
     "available": false,
@@ -348,13 +358,13 @@
   "resourceReservationSchedule": {
     "sourceImplemented": true,
     "mergedSourceCommit": "4678e152aa658bde5c23ad6991211d881448cf0a",
-    "deployed": false,
-    "runtimeCommitUnchanged": "485365273f0616932458e5fd884798ebb21f56da",
-    "realHttpAcceptance": "pending fixed v046 SHA and authorized window",
+    "deployed": true,
+    "realHttpAcceptance": "pending serial independent acceptance after M3 response-loss recovery",
     "acceptanceScope": "read existing retired room10 reservation facts; six-field whitelist, filters, paging and current permissions",
     "businessCreationPlanned": false,
     "roleMutationPlanned": false,
-    "revokedOldJwtCloudExecuted": false
+    "revokedOldJwtCloudExecuted": false,
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0"
   },
   "latestIndependentModuleValidation": {
     "m1Ordinary": 198,
@@ -369,7 +379,8 @@
     ],
     "m3EffectMigration": "V10",
     "notifyTemplateReceiptMigration": "V8",
-    "sourceDeployed": false
+    "sourceDeployed": true,
+    "fullFixedCandidateSeparatelyValidated": true
   },
   "v045Natural1100": {
     "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
@@ -398,7 +409,111 @@
       "originalInputHashesUnchanged": true,
       "report": "/var/lib/csp/test/m1-seat-rfc3339-recheck-baea1bb/expiry-locked-readonly-report.json"
     },
-    "noonCompletion": "pending original observer",
+    "noonCompletion": {
+      "status": "COMPLETION_OBSERVED",
+      "originalObserverPassed": true,
+      "independentLockedReadonlyReviewPassed": true,
+      "reservationId": 11,
+      "checkedInAt": "2026-11-26T03:00:00.807449Z",
+      "occurredAt": "2026-11-26T04:00:24.136635876Z",
+      "timeTo": "2026-11-26T04:00:00Z",
+      "uniqueSystemNullActorAudit": true,
+      "completedBefore": 1,
+      "completedAfter": 2,
+      "seatDenominator": 4,
+      "turnoverRate": 0.5,
+      "originalProofSha256": "df9ed87e2aa77f7a256ec1171dc12d0127ea6cf624d10d0e91a4e959f9da495a",
+      "report": "/var/lib/csp/test/m1-seat-rfc3339-recheck-baea1bb/completion-locked-readonly-report.json"
+    },
     "rotationRolloverRevocation": "pending"
+  },
+  "v045HistoricalSnapshot": {
+    "runtime": {
+      "environment": "ecs-isolated-test",
+      "version": "v0.4.5-closeout-test",
+      "commit": "485365273f0616932458e5fd884798ebb21f56da",
+      "deployExit": 0,
+      "eightHealthy": true,
+      "sixServicesSameCommit": true,
+      "fourWatchCommitsAndOwnTokensMatch": true,
+      "deviceHashesMatch": true,
+      "networkScope": "loopback",
+      "productionPublished": false
+    },
+    "javaValidation": {
+      "singleFullVerifyPassed": false,
+      "singleTestAndItPassed": true,
+      "singleTestAndItLog": "/private/tmp/csp-closeout-v045-fixed-full-verify.log",
+      "currentPassed": {
+        "identity": 241,
+        "space": 153,
+        "notify": 135,
+        "m1Ordinary": 191,
+        "m1IT": 6,
+        "m2": 89,
+        "m3IncludingMigration": 193
+      },
+      "currentAggregateOrdinary": 1002,
+      "currentAggregateIT": 6,
+      "currentAggregateTotal": 1008,
+      "currentFailuresErrorsSkipped": [
+        0,
+        0,
+        0
+      ],
+      "fullVerifyFailure": "ct against local old stack: d-notify GET /inbox, GET /preferences and PUT /preferences returned 404",
+      "firstAndResumedRunScope": "historical v044 validation; retained separately from the current single test+it",
+      "firstRunPassed": {
+        "identity": 241,
+        "space": 153
+      },
+      "firstRunFailure": "notify PostgreSQL connection EOF; 7 context errors",
+      "resumedRunPassed": {
+        "notify": 129,
+        "m1Ordinary": 191,
+        "m1IT": 6,
+        "m2": 89,
+        "m3": 177
+      },
+      "aggregateOrdinary": 980,
+      "aggregateIT": 6,
+      "resumedBuildSuccess": true,
+      "forkExitCleanupWarningRetained": true,
+      "logs": [
+        "/private/tmp/csp-closeout-v044-final-it.log",
+        "/private/tmp/csp-closeout-v044-resume-it.log"
+      ]
+    },
+    "cloudSchema": {
+      "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+      "scope": "v045 independent real HTTP schema and Make ct",
+      "v045FullStackStatus": "passed independently; previous whole verify failure retained",
+      "success200": 9,
+      "authenticated400": 7,
+      "anonymous401": 7,
+      "schemaErrors": [],
+      "unsupported": [],
+      "m3NegativePageActual": 400,
+      "makeCtExit": 0,
+      "anonymousSmokeUnverified": 54,
+      "fullBusinessAcceptance": false,
+      "sourceRoot": "/opt/csp-source/closeout-v045-4853652",
+      "log": "/private/tmp/csp-schema-v045-ct.log",
+      "historicalV044RuntimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315"
+    },
+    "migrationValidation": {
+      "candidate": "a3668f3c9cb3b1851e0d086cd04d2adf523d126e",
+      "sixEmptyAndUpgradeScenariosPassed": 12,
+      "twoForcedSeedRounds": true,
+      "businessDataPreserved": true
+    }
+  },
+  "v046StaticValidation": {
+    "defaultMakeCheckCommitsWebPassed": true,
+    "log": "/private/tmp/csp-v046-e059844-final-check-default.log",
+    "firstEnvTestCheckFailedFixtureCases": 4,
+    "firstFailureLog": "/private/tmp/csp-v046-e059844-final-check.log",
+    "fixtureIsolationFixPending": true,
+    "productSecurityRejectionPreserved": true
   }
 }
