@@ -1,4 +1,6 @@
+ifeq (,$(filter web/src/admin/operations/reservations-tools.mk,$(MAKEFILE_LIST)))
 include web/src/admin/operations/reservations-tools.mk
+endif
 RESOURCE_SCHEDULE_MVN ?= ./mvnw
 .PHONY: test-resource-reservation-api check-resource-reservations
 test-resource-reservation-api:
