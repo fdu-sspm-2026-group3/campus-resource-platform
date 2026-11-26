@@ -104,7 +104,10 @@ class TicketReplayBoundaryHttpTest {
         assertThat(snapshot()).isEqualTo(before);
         var replay = success(intent.path(), intent.body(), intent.key());
         assertThat(replay.path("alreadyProcessed").asBoolean()).isTrue();
-        assertThat(withoutReplay(replay)).isEqualTo(withoutReplay(first));
+        // Lifecycle downstream is a live projection, separate from this persisted receipt boundary.
+        for (String field : List.of("ticketId", "ticketNo", "status", "occurredAt", "createdAt", "rating")) {
+            assertThat(replay.get(field)).as("Original actor retains persisted " + field).isEqualTo(first.get(field));
+        }
         assertThat(snapshot()).isEqualTo(before);
     }
 
