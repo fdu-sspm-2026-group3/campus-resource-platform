@@ -4,12 +4,18 @@ import { resolve } from 'node:path'
 import { createServer, json, profile, mount, nextTick } from './test-harness.mjs'
 let server, session
 const originalFetch = globalThis.fetch
+const storageBefore = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 before(async () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
   server = await createServer({ root: resolve('web'), server: { middlewareMode: true, hmr: false }, appType: 'custom' })
   session = (await server.ssrLoadModule('/src/shared/auth/session.ts')).identitySession
 })
 afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
-after(async () => { await server?.close() })
+after(async () => {
+  await server?.close()
+  if (storageBefore) Object.defineProperty(globalThis, 'localStorage', storageBefore)
+  else delete globalThis.localStorage
+})
 const response = (page = 0) => ({ page, size: 20, total: 21, items: [{ reservationId: 81 + page,
   roomId: 7, seatId: 101, timeFrom: '2026-11-26T00:00:00Z', timeTo: '2026-11-26T01:00:00Z', status: 'RESERVED' }] })
 async function view() {

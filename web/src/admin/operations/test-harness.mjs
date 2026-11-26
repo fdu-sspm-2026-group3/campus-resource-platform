@@ -23,6 +23,8 @@ export function mount(Page, filename) {
     `const {${names.replaceAll(' as ', ': ')}} = Vue`).replace('export function render', 'function render')
   Page.render = new Function('Vue', code + '\nreturn render')(require('vue'))
   const element = type => ({ type, children: [], props: {}, text: '', parent: null, value: '',
+    get options() { return this.children.filter(child => child.type === 'option') },
+    selectedIndex: -1,
     addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {},
     getRootNode: () => ({ activeElement: null }), tagName: type.toUpperCase() })
   const renderer = createRenderer({
