@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """REQ-X-011: real M2/M3 -> M1 chains; credentials enter through private files."""
 import datetime as dt
+from fractions import Fraction
 import json
 import ipaddress
 import os
 from pathlib import Path
+import re
 import sys
 import time
 import urllib.error
@@ -22,6 +24,31 @@ CAMPUS = dt.timezone(dt.timedelta(hours=8))
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
+
+
+def rfc3339_seconds(value):
+    matched = re.fullmatch(
+        r"(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?([Zz]|[+-]\d{2}:\d{2})",
+        value)
+    require(matched is not None, "Invalid RFC3339 timestamp")
+    year, month, day, hour, minute, second = map(int, matched.groups()[:6])
+    fraction, offset = matched[7], matched[8]
+    if offset.upper() == "Z":
+        zone = dt.timezone.utc
+    else:
+        hours, minutes = int(offset[1:3]), int(offset[4:6])
+        require(hours < 24 and minutes < 60, "Invalid RFC3339 offset")
+        zone = dt.timezone(dt.timedelta(minutes=(hours * 60 + minutes) * (1 if offset[0] == "+" else -1)))
+    whole = dt.datetime(year, month, day, hour, minute, second, tzinfo=zone)
+    elapsed = whole.astimezone(dt.timezone.utc) - dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
+    return Fraction(elapsed.days * 86400 + elapsed.seconds) + (
+        Fraction(int(fraction), 10 ** len(fraction)) if fraction else 0)
+
+
+def remaining_seconds(value, now=None):
+    now = now if now is not None else dt.datetime.now(CAMPUS)
+    require(now.tzinfo is not None, "Deadline clock must include timezone")
+    return rfc3339_seconds(value) - rfc3339_seconds(now.isoformat())
 
 
 class Workflow:
@@ -279,7 +306,7 @@ class Workflow:
             require(event["before"]["status"] == record["fromStatus"]
                     and event["after"]["status"] == record["toStatus"]
                     and event["after"]["details"] == record.get("details", {}), "Audit transition differs")
-            require(dt.datetime.fromisoformat(event["occurredAt"]) == dt.datetime.fromisoformat(record["occurredAt"]),
+            require(rfc3339_seconds(event["occurredAt"]) == rfc3339_seconds(record["occurredAt"]),
                     "Audit occurrence time differs")
             try:
                 valid_uuid = str(uuid.UUID(event["requestId"])) == event["requestId"]
@@ -319,7 +346,7 @@ class Workflow:
         return self.wait_for(lambda: self.detail(booking),
                              lambda d: d["status"] == terminal and any(n["status"] == "EXPIRED" for n in d[chain]),
                              "Real scheduler did not expire active node",
-                             seconds=max(1, seconds + self.settings.get("waitSeconds", 90)))
+                             seconds=float(max(1, seconds + self.settings.get("waitSeconds", 90))))
 
     def approval_timeout(self):
         self.load_approvers()
@@ -329,19 +356,19 @@ class Workflow:
         self.put_rules([self.rule("ANY", 1, subjects, (1, 1))])
         expired = self.submit(interval)
         detail = self.detail(expired)
-        deadline = dt.datetime.fromisoformat(detail["approvalChain"][0]["deadlineAt"])
-        seconds = max(0, (deadline - dt.datetime.now(CAMPUS)).total_seconds())
-        print(f"M2_TIMEOUT_WAIT bookingId={expired} deadline={deadline.isoformat()}", flush=True)
+        deadline = detail["approvalChain"][0]["deadlineAt"]
+        seconds = max(0, remaining_seconds(deadline))
+        print(f"M2_TIMEOUT_WAIT bookingId={expired} deadline={deadline}", flush=True)
         self.wait_expiry(expired, "EXPIRED", "approvalChain", seconds)
         require(not self.has_block(expired), "Expired pending booking occupied room")
         approved = self.submit(interval)
         self.approve_chain(approved, ("approver1", "approver2"))
         self.call("m2", f"/room-bookings/{approved}:cancel", role="student", method="POST", body={})
         detail = self.detail(approved)
-        deadline = dt.datetime.fromisoformat(detail["cancellationChain"][0]["deadlineAt"])
-        print(f"M2_CANCEL_TIMEOUT_WAIT bookingId={approved} deadline={deadline.isoformat()}", flush=True)
+        deadline = detail["cancellationChain"][0]["deadlineAt"]
+        print(f"M2_CANCEL_TIMEOUT_WAIT bookingId={approved} deadline={deadline}", flush=True)
         self.wait_expiry(approved, "APPROVED", "cancellationChain",
-                         max(0, (deadline - dt.datetime.now(CAMPUS)).total_seconds()))
+                         max(0, remaining_seconds(deadline)))
         require(self.block("M2_APPROVAL", approved)["status"] == "ACTIVE" and not self.seats(interval),
                 "Cancellation timeout released approved occupancy")
         self.cancel_approved(approved, ("approver1", "approver2"))
@@ -524,8 +551,8 @@ class Workflow:
         self.approve(approved)
         block = self.block("M2_APPROVAL", approved)
         require(block["status"] == "ACTIVE", "Approval block is not active")
-        require(dt.datetime.fromisoformat(block["timeFrom"]) == dt.datetime.fromisoformat(first[0])
-                and dt.datetime.fromisoformat(block["timeTo"]) == dt.datetime.fromisoformat(first[1]),
+        require(rfc3339_seconds(block["timeFrom"]) == rfc3339_seconds(first[0])
+                and rfc3339_seconds(block["timeTo"]) == rfc3339_seconds(first[1]),
                 "Approval block does not match only its requested interval")
         require(not self.availability(first)["bookable"] and not self.seats(first), "Approved interval still bookable")
         require(self.seats(second) == before, "Approval affected another interval")
