@@ -36,6 +36,7 @@ test('req_m1_011_operations_routes_require_their_own_current_permissions', () =>
     ['/admin/operations/statistics', 'STATISTICS_READ'],
     ['/admin/operations/violations', 'SEAT_VIOLATION_READ_ALL'],
     ['/admin/operations/history', 'SEAT_STATE_HISTORY_READ'],
+    ['/admin/operations/reservations', 'STATISTICS_READ'],
   ]
   for (const [path, permission] of operations) {
     assert.equal(policy.mayVisit(profile([permission]), path), true, path)
@@ -50,10 +51,13 @@ test('req_m1_008_self_violation_page_requires_current_booking_permission', () =>
 test('req_d_002_shell_hides_unavailable_admin_entries_and_exposes_permitted_operations', async () => {
   const html = await render('/student/seat', ['SEAT_BOOK', 'STATISTICS_READ'])
   assert.ok(html.includes('href="/admin/operations/statistics"'))
+  assert.ok(html.includes('href="/admin/operations/reservations"'))
   assert.ok(html.includes('href="/student/violations"'))
   assert.ok(!html.includes('href="/admin/identity"'))
   assert.ok(!html.includes('href="/admin/room"'))
   assert.ok(!html.includes('href="/admin/operations/violations"'))
+  const denied = await render('/student/seat', ['SPACE_ADMIN'])
+  assert.ok(!denied.includes('href="/admin/operations/reservations"'))
 })
 test('req_m1_005_device_shell_and_guard_do_not_refresh_or_display_user_identity', async () => {
   let loads = 0
@@ -68,7 +72,7 @@ test('req_m1_005_device_shell_and_guard_do_not_refresh_or_display_user_identity'
 test('req_m1_013_operations_and_device_components_are_registered_in_the_application_router', async () => {
   const source = await readFile(resolve('web/src/router/index.ts'), 'utf8')
   for (const path of ['/admin/operations/statistics', '/admin/operations/violations',
-    '/admin/operations/history', '/student/violations', '/device/checkin'])
+    '/admin/operations/history', '/admin/operations/reservations', '/student/violations', '/device/checkin'])
     assert.ok(source.includes(`path: '${path}'`), path + ' lacks a route')
 })
 test('req_d_016_self_notifications_are_registered_and_visible_without_admin_permission', async () => {
