@@ -106,7 +106,8 @@ class IdentityApplyTest(unittest.TestCase):
             self.assertEqual("test", os.environ["ENV"])
             self.assertEqual(files, os.environ["COMPOSE_FILES"])
             return
-        environment = dict(self.environment, IDENTITY_APPLY_PARENT_PROBE="1", COMPOSE_FILES=files)
+        environment = dict(self.environment, PATH=os.environ["PATH"],
+                           IDENTITY_APPLY_PARENT_PROBE="1", COMPOSE_FILES=files)
         for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"):
             environment.pop(name, None)
         command = ["make", "--no-print-directory", "test-identity-tools", "ENV=test",
