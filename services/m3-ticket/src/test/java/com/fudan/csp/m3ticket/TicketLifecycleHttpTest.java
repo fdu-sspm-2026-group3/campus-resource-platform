@@ -132,12 +132,19 @@ class TicketLifecycleHttpTest {
         long id = seedTicket("DISPATCHED", REPORTER, ASSIGNEE, false);
         Map<String, Object> body = Map.of("note", "已到现场");
 
-        transition(id, "start", "start-key-4", HTTP.token(String.valueOf(ASSIGNEE)), body)
-                .andExpect(status().isOk());
-        transition(id, "start", "start-key-4", HTTP.token(String.valueOf(ASSIGNEE)), body)
+        var first = transition(id, "start", "start-key-4", HTTP.token(String.valueOf(ASSIGNEE)), body)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var replay = transition(id, "start", "start-key-4", HTTP.token(String.valueOf(ASSIGNEE)), body)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.alreadyProcessed").value(true))
-                .andExpect(jsonPath("$.downstream").doesNotExist());
+                .andExpect(jsonPath("$.downstream.action").value("BLOCK_ROOM"))
+                .andExpect(jsonPath("$.downstream.applied").value(true))
+                .andExpect(jsonPath("$.downstream.affectedSeatCount").value(48))
+                .andReturn().getResponse().getContentAsString();
+        var firstBody = (com.fasterxml.jackson.databind.node.ObjectNode) TicketFixture.JSON.readTree(first);
+        var replayBody = (com.fasterxml.jackson.databind.node.ObjectNode) TicketFixture.JSON.readTree(replay);
+        firstBody.remove("alreadyProcessed"); replayBody.remove("alreadyProcessed");
+        assertThat(replayBody).isEqualTo(firstBody);
 
         assertThat(logs(id)).hasSize(1);
         assertThat(RoomBlockStub.CALLS).containsExactly("block:" + id);
