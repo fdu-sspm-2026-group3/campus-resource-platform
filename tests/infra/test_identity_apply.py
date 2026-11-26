@@ -31,6 +31,10 @@ class IdentityApplyTest(unittest.TestCase):
         self.environment = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
                                 CAPTURE_DOCKER=str(self.capture), D_IDENTITY_AUDIT_TOKEN="old.shell.token",
                                 M1_CHECKIN_CONFIG_TOKEN="old.config.token")
+        # Each fixture selects its own environment; overlays are supplied by individual tests.
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES",
+                     "COMPOSE_FILES", "ENV_FILE", "ENV"):
+            self.environment.pop(name, None)
 
     def tearDown(self):
         self.directory.cleanup()
