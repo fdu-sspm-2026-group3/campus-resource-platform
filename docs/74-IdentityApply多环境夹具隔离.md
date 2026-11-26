@@ -120,3 +120,25 @@ Identity通过；云Maven原6项出现2个子断言失败、0Error。父命令�
 `MAVEN_TEST_ONLY`拒绝、无settings写入。原Make/Compose渲染真实执行，没有网络
 下载或部署，也不mock被测校验。
 证据目录 `/private/tmp/csp-cloud-maven-fixture-evidence-20261126`，每阶段独立日志。
+
+### 云Maven增量实际交付
+
+新任务链：`d75208f` 任务docs → `64aabb6` 有效红test → `832aea4` 最小fix →
+本节最终docs。测试提交早于夹具修复，未混入产品或迁移；正常Husky、单scope。
+修复仅增加3行，清理 `CloudMavenTest` 环境副本的4个Make控制变量。
+原生产、安全及Make实现没有修改，原每项显式环境覆盖保持。
+
+| 阶段 | 实际结果 | 私有独立日志 |
+| --- | --- | --- |
+| 真实父Make `ENV=test` 红 | 外层7项3Failure；嵌套7项2Failure；均0Error/Skip，exit2，7.25秒 | `01-parent-test-red.log` |
+| 同父入口绿 | 原6项+新1项全绿，exit0，7.30秒 | `02-parent-test-green.log` |
+| 提交后默认入口绿 | 同7项全绿，exit0，7.15秒 | `03-default-green.log` |
+
+prod子用例仍必须非零并包含 `MAVEN_TEST_ONLY`，自身settings不存在；下一
+ROOT/settings路径用例继续独立拒绝且无文件残留。原镜像上下文、秘密文件权限、
+XML改动/软链接、可信URL/超时和CI映射断言未删除或弱化。
+父入口子套件标记只避免递归，再断言真实父ENV与MAKEFLAGS；原6项仍完整执行。
+只使用现有入口 `make test-cloud-maven ENV=test
+PYTHON=/private/tmp/csp-workflow-tools/bin/python` 及默认入口，无新Make框架。
+本轮未执行Java、云HTTP、下载、构建或部署，没有移动v046 tag。
+最终提交门禁及主最新HEAD的merge-tree原始输出另存同私有证据目录。
