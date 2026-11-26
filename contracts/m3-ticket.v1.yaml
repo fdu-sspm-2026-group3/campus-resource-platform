@@ -121,6 +121,14 @@ info:
     截断精度后比较。无用户的 SYSTEM 事件仍必须携带 identity 审计契约
     要求的 `actorId: null`，不得因通用非空序列化策略省略。
 
+    部署迁移可对尚未接收（PENDING/DEAD）的非法 SYSTEM 审计快照作受限修复：
+    仅当本地持久 ESCALATE 流转 source=SYSTEM、operator_id=null，
+    且快照 eventId/service/resourceType/resourceId/action/actorType 与该流转匹配，
+    before/after 状态匹配并具有字符串 requestId/occurredAt，完全缺失 actorId 时，
+    补入 actorId:null。保留原 eventId/requestId/occurredAt 及其余 JSON 语义，
+    增加 generation 隔离旧投递者并重排；已 SENT、USER、错配或已有 actorId 均不修改。
+    此例外不允许管理重试接口编辑快照，也不回填已接收历史事件。
+
     ## 5. 权限
 
     鉴权分两层，缺一不可：
