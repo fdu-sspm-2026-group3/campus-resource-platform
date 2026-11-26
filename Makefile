@@ -355,8 +355,9 @@ test-web-ticket: ## 验证工单相关方操作与当前权限页面行为
 	@node --test tests/web/ticket-workflow.test.mjs web/src/admin/ticket/closeout.test.mjs
 
 .PHONY: test-web-notifications
-test-web-notifications: ## 验证本人通知中心和渠道偏好
-	@node --test web/src/student/notifications/notifications.test.mjs
+test-web-notifications: ## 验证本人通知中心、渠道偏好和模板写入意图
+	@node --test web/src/student/notifications/notifications.test.mjs \
+	  web/src/admin/notify/template-idempotency.test.mjs
 
 check: test-web-room-booking test-web-ticket
 
