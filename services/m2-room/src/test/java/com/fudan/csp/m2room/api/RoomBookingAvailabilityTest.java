@@ -1,5 +1,6 @@
 package com.fudan.csp.m2room.api;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -15,9 +16,25 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.ResponseEntity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 /** G2-22-T1 / REQ-M2-006：M1 负责冲突判定，M2 必须在提交阶段消费其结果。 */
 class RoomBookingAvailabilityTest extends RoomBookingSubmissionFixture {
+    @Test
+    void req_m2_006_wholeHourQueryRetainsSecondsForM1InstantBinding() throws Exception {
+        var response = submit("m1-rfc3339-hour", 60, APPLICANT);
+        assertThat(response.getStatusCode().value()).isEqualTo(201);
+        var calls = CALLS.stream().filter(call -> call.path().equals(AVAILABILITY_PATH)).toList();
+        assertThat(calls).hasSize(1);
+        var query = calls.get(0).query();
+        // M1 按 Instant 绑定查询参数；OffsetDateTime.parse 会接受省略秒的值，掩盖真实 HTTP 400。
+        assertThatCode(() -> Instant.parse(query.get("from"))).doesNotThrowAnyException();
+        assertThatCode(() -> Instant.parse(query.get("to"))).doesNotThrowAnyException();
+        assertThat(Instant.parse(query.get("from"))).isEqualTo(FROM.toInstant());
+        assertThat(Instant.parse(query.get("to"))).isEqualTo(FROM.plusHours(1).toInstant());
+        assertThat(businessRows()).containsExactly(1L, 1L, 1L, 1L);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"SEAT_RESERVATION", "ROOM_BLOCK", "UNAVAILABLE_MASTER", "OUT_OF_OPEN_WINDOW"})
     void req_m2_006_m1ConflictRejectsSubmissionWithoutPersisting(String type) throws Exception {
