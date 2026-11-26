@@ -323,6 +323,11 @@ paths:
         - 指定时刻等于当前时间也立即发送；新消息保留请求的 `scheduledAt`，
           该字段记录请求排期而非实际投递时间，实际发送时间仍由 `sentAt` 表达。
         - 同一 `bizKey` 重复提交只发送一次（REQ-D-012）
+        - 新消息受理前检查 subject/body 中被识别的占位符均在模板 `variables` 中声明；
+          既存模板漏声明返回 `400 INVALID_ARGUMENT` / `details.undeclared`，不落库、不投递，
+          即使本次请求提供该占位值也不能绕过模板检查。合法模板缺值仍返回
+          `TEMPLATE_VARIABLE_MISSING` / `details.missing`。
+          同体幂等重放仍返回首次消息，不重新检查或渲染后来修改的模板。
         - `templateCode` 对应的模板已停用（`enabled=false`）→ `409 TEMPLATE_DISABLED`，
           **不落库、不发送**；停用只拦截新消息，已受理的 `SCHEDULED` 消息仍按原定时刻投递，
           已渲染的正文不因模板后续修改而改变
@@ -661,7 +666,11 @@ paths:
       tags:
         - Templates
       summary: 新建模板
-      description: 需 `NOTIFY_ADMIN` 权限。模板码全局唯一（REQ-D-014）。
+      description: |
+        需当前 `NOTIFY_ADMIN` 权限。模板码全局唯一（REQ-D-014）。
+        subject/body 中所有被识别的占位符必须在 variables 中声明；
+        漏声明返回 `400 INVALID_ARGUMENT` / `details.undeclared`，不保存模板。
+        语法和额外声明规则见 CreateTemplateRequest.variables。
       operationId: createTemplate
 
       requestBody:
@@ -761,7 +770,11 @@ paths:
       tags:
         - Templates
       summary: 修改模板
-      description: 需 `NOTIFY_ADMIN` 权限。修改 `variables` 会立即影响后续发送（REQ-D-014）。
+      description: |
+        需当前 `NOTIFY_ADMIN` 权限。修改 `variables` 会立即影响后续发送（REQ-D-014）。
+        与新建相同，subject/body 中被识别的占位符必须全部声明；
+        漏声明返回 `400 INVALID_ARGUMENT` / `details.undeclared`，原模板保持不变。
+        已受理消息使用原渲染结果，不回填或重渲染历史。
       operationId: updateTemplate
 
       requestBody:
@@ -1046,7 +1059,11 @@ components:
           minItems: 0
           items:
             type: string
-          description: 该模板要求调用方提供的变量名清单
+          description: |
+            该模板要求调用方提供的变量名清单。subject/body 中大小写敏感的
+            ${[A-Za-z0-9_]+} 占位符必须全部在此声明（含数字开头、下划线）；
+            不匹配该语法的文本原样保留。额外声明允许，但发送时同样必须提供非空白值。
+            重复声明和重复占位允许；声明项沿用 string 非 null 约束，不新增名称限制。
 
     UpdateTemplateRequest:
       type: object
@@ -1068,6 +1085,7 @@ components:
           type: array
           items:
             type: string
+          description: 与 CreateTemplateRequest.variables 相同的占位声明与额外必填规则
         enabled:
           type: boolean
           description: |
