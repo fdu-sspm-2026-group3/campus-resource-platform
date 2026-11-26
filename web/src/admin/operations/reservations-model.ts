@@ -32,8 +32,8 @@ export function useResourceReservations() {
     submitted = { ...filter }
     return query(submitted, 0)
   }
-  const next = (page: number) => {
-    if (submitted && !loading.value) return query(submitted, page)
+  const next = async (page: number): Promise<void> => {
+    if (submitted && !loading.value) await query(submitted, page)
   }
   return { filter, result, loading, error, allowed, search, next,
     dispose() { invalidate(); stop() } }
