@@ -44,3 +44,19 @@ deadline以精确剩余秒计算，仅在monotonic轮询预算处转为float，
 主整合后更新云工具文件，并按固定实际业务candidate重新执行验收。
 本次24绿/3绿是客户端工具验证，不声称v044云M2审批链通过。
 既有生产者date-time契约及schema未修改，不弱化字段或时间比较断言。
+
+## 首次审计前态与最新真实链路
+
+第二次工具执行发现KeyError：booking9、record42的首次SUBMITTED集中audit
+实际before={}，timeline fromStatus=null；当前序列化省略null属性，契约允许该对象。
+ec32ace真实socket回归初始25项一Error；ae21d54只将before.status改为get读取，
+仍严格要求与timeline fromStatus相等，非空前态缺失或值不同均拒绝。
+原25项全部绿，日志/private/tmp/csp-m2-before-red.log和csp-m2-before-green.log。
+另生成真实SpringHTTP/PG37响应并验证v1/v2，31成功、6错误body全部符合契约。
+
+云工具与业务来源分别固定：业务runtime仍ce9b6eb，工具源码ae21d54，复制摘要
+6f83a779a96ca15c59a7ff1fea8d5fa9e9d6819f20cb00228223c4a51b7f4d41。
+工具仓库外Make覆盖只用于验收，不修改业务容器或虚写actuator版本。
+最新approval exit0，booking10/conflict12/overlayTicket5；实际通过两级规则匹配、
+快照、撤销审批、稳定claim冲突、独立维护来源保留、通知及集中审计。
+真实timeout正在执行，原两条business尚未验；不以此提前关闭全部M2/E2E。
