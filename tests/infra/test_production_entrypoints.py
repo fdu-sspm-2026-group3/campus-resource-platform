@@ -23,6 +23,7 @@ class ProductionEntrypointTest(unittest.TestCase):
         # Preserve actual helpers; no test replaces the deployment implementation.
         for relative in ("services/d-space/space-tools.mk",
                          "web/src/admin/operations/behavior-tools.mk",
+                         "web/src/admin/operations/reservations-tools.mk",
                          "tests/web/navigation-tools.mk",
                          "tests/infra/closeout-tools.mk",
                          "tests/infra/integration-tools.mk",
