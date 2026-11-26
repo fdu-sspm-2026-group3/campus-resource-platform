@@ -185,7 +185,6 @@
   "remaining": [
     "latest v046 M3 response loss and restart; human DEAD and old independent payload proof pending",
     "latest v046 resource schedule, original accept replay, concurrent rating and template real HTTP acceptance",
-    "latest v046 M2 approval, timeout and two business E2E pending serial execution",
     "M1 original natural run FAILED_RESTORED preserved; expiry and noon completion independent reviews passed; device rotation, natural day rollover and revocation pending",
     "375px real browser acceptance",
     "GitHub management auth, runner registration, real owners, protections and Environments",
@@ -583,5 +582,60 @@
     "lockReleased": true,
     "ownedResourcesRetainedForSerialAcceptance": true,
     "report": "/var/lib/csp/test/v046-room-setup-e059844-run02/setup-report.json"
+  },
+  "m2V046BusinessAcceptance": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "roomId": 11,
+    "phases": [
+      {
+        "target": "e2e-approval",
+        "exit": 0,
+        "passed": true,
+        "marker": "M2_APPROVAL_PASSED bookingId=22 conflictId=24 overlayTicketId=10",
+        "boundedSeconds": 480
+      },
+      {
+        "target": "e2e-approval-timeout",
+        "exit": 0,
+        "passed": true,
+        "marker": "M2_REAL_TIMEOUT_PASSED expiredId=25 cancelTimeoutId=26",
+        "boundedSeconds": 600
+      },
+      {
+        "target": "e2e-m2-chain",
+        "exit": 0,
+        "passed": true,
+        "marker": "M2_CHAIN_PASSED bookingId=29 rejectedId=27 cancelledId=28",
+        "boundedSeconds": 240
+      },
+      {
+        "target": "e2e-m3-chain",
+        "exit": 0,
+        "passed": true,
+        "marker": "M3_CHAIN_PASSED ticketId=11 independentM2BookingId=30",
+        "boundedSeconds": 300
+      }
+    ],
+    "exit": 0,
+    "elapsedSeconds": 232.13,
+    "rulesRestored": true,
+    "originalRules": [],
+    "bookingsFinal": {
+      "CANCELLED": 6,
+      "REJECTED": 2,
+      "EXPIRED": 1
+    },
+    "ticketsFinal": {
+      "ACCEPTED": 2
+    },
+    "remainingResources": [],
+    "cleanupErrors": [],
+    "ownActiveBlocks": [],
+    "lockReleased": true,
+    "successfulHttpObservations": 741,
+    "roomAndAdminFlowRetained": true,
+    "flowReadRestoreApi": false,
+    "report": "/var/lib/csp/test/m2-v046-acceptance/output/report.json",
+    "localReport": "/private/tmp/csp-m2-v046-acceptance/output/report.json"
   }
 }
