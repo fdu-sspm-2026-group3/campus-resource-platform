@@ -212,7 +212,7 @@
   "remotePublication": {
     "published": true,
     "branch": "feature/REQ-X-011-project-closeout",
-    "verifiedSourceCommit": "9326f34fb94686285bb794814a1d237ecfe13d16",
+    "verifiedSourceCommit": "5bdd714f90fe4a77bb3c9b2e2034048c96c30f61",
     "mainChangedByThisWork": false,
     "testTagsPublished": false
   },
@@ -529,8 +529,10 @@
     "integratedTargetLog": "/private/tmp/csp-cloud-maven-fixture-integrated-green.log",
     "onlyFixturesAndDocsChanged": true,
     "productSecurityRejectionsPreserved": true,
-    "fullIntegratedCheckPending": true,
-    "firstEnvTestIntegratedCheckFailureRetained": "/private/tmp/csp-v046-fixture-integrated-check.log"
+    "fullIntegratedCheckPending": false,
+    "firstEnvTestIntegratedCheckFailureRetained": "/private/tmp/csp-v046-fixture-integrated-check.log",
+    "fullIntegratedCheckExit": 0,
+    "fullIntegratedCheckLog": "/private/tmp/csp-v046-all-fixtures-final-check.log"
   },
   "v046FaultAttempt01": {
     "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
@@ -552,7 +554,13 @@
     "deviceHashesEqual": true,
     "proxyStopped": true,
     "combinedHandoffCreated": false,
-    "failedTicketCleanupPending": true
+    "failedTicketCleanupPending": false,
+    "cleanupPassed": true,
+    "ticketFinalStatus": "ACCEPTED",
+    "sourceReleased": true,
+    "pendingOutboxCount": 0,
+    "ratingWritten": false,
+    "cleanupReport": "/home/csp-runner/private/v046-m3-fault-e059844-okpi6v1_/ticket9-cleanup-result.json"
   },
   "v046RoomSetup": {
     "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
