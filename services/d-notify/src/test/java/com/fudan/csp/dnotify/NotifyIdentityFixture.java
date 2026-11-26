@@ -21,6 +21,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 class NotifyIdentityFixture {
     private static final ObjectMapper JSON = new ObjectMapper();
     final AtomicBoolean admin = new AtomicBoolean(true);
+    final java.util.Set<Long> adminUsers = java.util.concurrent.ConcurrentHashMap.newKeySet();
     final AtomicBoolean serviceEnabled = new AtomicBoolean(true);
     final AtomicInteger identityStatus = new AtomicInteger(200);
     final AtomicBoolean malformedIdentity = new AtomicBoolean(false);
@@ -30,6 +31,7 @@ class NotifyIdentityFixture {
 
     NotifyIdentityFixture() {
         try {
+            adminUsers.add(90L);
             var generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048);
             key = generator.generateKeyPair();
@@ -49,7 +51,7 @@ class NotifyIdentityFixture {
                 int status = identityStatus.get();
                 long id = Long.parseLong(claims.path("sub").asText());
                 byte[] body = JSON.writeValueAsBytes(Map.of("id", malformedIdentity.get() ? -1 : id,
-                        "permissions", id == 90 && admin.get() ? List.of("NOTIFY_ADMIN") : List.of()));
+                        "permissions", adminUsers.contains(id) && admin.get() ? List.of("NOTIFY_ADMIN") : List.of()));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(status, body.length);
                 try (var out = exchange.getResponseBody()) { out.write(body); }
