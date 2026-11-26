@@ -303,7 +303,7 @@ class Workflow:
                     and event["resourceId"] == str(booking), "Audit resource identity differs")
             require(event["actorId"] == record["actorId"] and event["actorType"] == record["actorType"]
                     and event["action"] == "ROOM_BOOKING_" + record["action"], "Audit actor/action differs")
-            require(event["before"]["status"] == record["fromStatus"]
+            require(event["before"].get("status") == record["fromStatus"]
                     and event["after"]["status"] == record["toStatus"]
                     and event["after"]["details"] == record.get("details", {}), "Audit transition differs")
             require(rfc3339_seconds(event["occurredAt"]) == rfc3339_seconds(record["occurredAt"]),
