@@ -16,8 +16,7 @@
 
 # ---- D-identity：原 9 个 HTTP 操作已有实现；后续跨组验收见 GAP-036/042 -----
 
-# ---- M2：G2-12 已交付契约草案，HTTP 实现按后续块推进（GAP-030）--------------
-m2-room  POST   /room-bookings                    # GAP-030 申请提交未实现（G2-14/15）
+# ---- M2：申请提交已真实联调；其余接口按后续块推进（GAP-030 / docs/39）-----
 m2-room  GET    /room-bookings                    # GAP-030 申请列表未实现
 m2-room  GET    /room-bookings/{id}               # GAP-030 申请详情未实现
 m2-room  POST   /room-bookings/{id}:approve       # GAP-030 审批通过未实现（G2-16/17）
