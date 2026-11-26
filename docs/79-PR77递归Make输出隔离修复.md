@@ -33,3 +33,24 @@ GNU Make递归目录提示进入stdout，夹具把提示和工具JSON一起解�
 测试和修复独立提交，正常hooks，不使用force或--no-verify。
 适用验证为真实Make/socket/file工具回归和分支提交检查；
 既有业务Java/云验收不因夹具修改重复计数或更换ECS运行版本。
+
+## 已交修复与实际验证
+
+- 9bd35bc先新增真实父Make回归。父入口显式--print-directory和ENV=test，
+  子suite核验实际w标志及test环境，随后原JSON测试仍Error；外层九项有一项Failure。
+  日志/private/tmp/csp-pr77-ci-readiness-new-red.log，未把准备失败算红测。
+- 04852ac仅修infra/tests/test_cloud_repo_readiness.py：清除子进程的
+  MAKEFLAGS/MFLAGS/MAKELEVEL/MAKEOVERRIDES，显式--no-print-directory，
+  使用Makefile已经include的cloud目标。继续完整json.loads(stdout)，
+  无凭据非零及GITHUB_AUTH_REQUIRED、私有token权限断言保持。
+- 同时开启父MAKEFLAGS=w/MFLAGS=-w、重复-f的CI入口及ENV=test，
+  原八项和新增一项共九项全部通过，10.268秒；
+  日志/private/tmp/csp-pr77-ci-readiness-green.log。
+- CI原命令make -f Makefile -f scripts/cloud-tools.mk test-cloud退出0，
+  22组汇总102项工具测试通过；日志/private/tmp/csp-pr77-ci-cloud-green.log。
+- 静态作业后续既有Make工具、跨库/伪测试/追踪矩阵、部署版本和E2E入口
+  回归退出0，15组汇总118项通过；日志/private/tmp/csp-pr77-ci-static-rest-green.log。
+  这些是工具/静态验证，不计作新的业务Java或真实云业务测试。
+
+初始CI失败保留。提交与推送继续采用对应feature正常历史；新远程CI尚需
+读取实际结果，不以本机绿测代填GitHub质量门禁状态。业务源码和ECS版本未改。
