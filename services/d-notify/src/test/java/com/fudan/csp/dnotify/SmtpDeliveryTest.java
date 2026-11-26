@@ -1,15 +1,24 @@
 package com.fudan.csp.dnotify;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -21,9 +30,25 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "notify.scheduling.enabled=false")
 @Testcontainers
+@Import(SmtpDeliveryTest.Time.class)
 class SmtpDeliveryTest {
     static final NotifyIdentityFixture ID = new NotifyIdentityFixture();
     static final TestSmtpServer SMTP = new TestSmtpServer();
+    static final Instant FALLBACK_TIME = Instant.parse("2026-11-26T02:03:15.451004Z");
+    static final AtomicReference<Instant> FIXED_TIME = new AtomicReference<>();
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Time {
+        @Bean @Primary Clock smtpClock() {
+            return new Clock() {
+                public ZoneId getZone() { return ZoneOffset.UTC; }
+                public Clock withZone(ZoneId zone) { return this; }
+                public Instant instant() {
+                    Instant fixed = FIXED_TIME.get();
+                    return fixed == null ? Clock.systemUTC().instant() : fixed;
+                }
+            };
+        }
+    }
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
@@ -34,6 +59,7 @@ class SmtpDeliveryTest {
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
     @BeforeEach void prepare() {
+        FIXED_TIME.set(null);
         http.getRestTemplate().setRequestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory());
         SMTP.reject = false; SMTP.onData = () -> { }; SMTP.messages.clear(); SMTP.recipients.clear();
         jdbc.update("INSERT INTO notify_template(code,name,subject,body,variables) "
@@ -64,6 +90,7 @@ class SmtpDeliveryTest {
         assertThat(SMTP.messages).hasSize(1);
     }
     @Test void req_d_013_autoConsumesPreferenceAndFailureFallsBackWithTrace() {
+        FIXED_TIME.set(FALLBACK_TIME);
         var preference = new HttpHeaders(); preference.setBearerAuth(ID.token(32, null));
         preference.set("Idempotency-Key", "smtp-preference");
         assertThat(http.exchange("/api/d/notify/v1/preferences", HttpMethod.PUT,
@@ -71,13 +98,21 @@ class SmtpDeliveryTest {
                 .getStatusCode().value()).isEqualTo(200);
         SMTP.reject = true;
         var result = post("smtp-fallback", "AUTO", 32, true);
+        assertThat(result.getStatusCode().value()).isEqualTo(202);
         assertThat(result.getBody().get("status")).isEqualTo("SENT");
         assertThat(result.getBody().get("channel")).isEqualTo("LOG");
         List<Map> attempts = attempts((String) result.getBody().get("messageId"), 32);
         assertThat(attempts).hasSize(2);
         assertThat(attempts.get(0)).containsEntry("channel", "EMAIL").containsEntry("success", false);
         assertThat(attempts.get(1)).containsEntry("channel", "LOG").containsEntry("success", true);
-        assertThat(attempts.toString()).doesNotContain("recipient32", "example.invalid", "451");
+        assertThat(attempts.get(0)).containsEntry("error", "SMTP投递失败");
+        assertThat(attempts).allSatisfy(attempt ->
+                assertThat(attempt.get("attemptedAt")).isEqualTo(FALLBACK_TIME.toString()));
+        // SMTP diagnostics belong in error/text fields; timestamps may legitimately contain 451
+        assertThat(attempts).allSatisfy(attempt -> assertNoTransportLeak(attempt.get("error")));
+        for (String field : List.of("subject", "body", "lastError")) {
+            assertNoTransportLeak(result.getBody().get(field));
+        }
     }
     @Test void req_d_017_explicitEmailFailureIsDurableAndNeverSilentlyFallsBack() {
         SMTP.reject = true;
@@ -168,5 +203,8 @@ class SmtpDeliveryTest {
             return new com.fasterxml.jackson.databind.ObjectMapper().readValue(response.getBody(),
                     new com.fasterxml.jackson.core.type.TypeReference<List<Map>>() { });
         } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+    }
+    private void assertNoTransportLeak(Object text) {
+        assertThat(String.valueOf(text)).doesNotContain("recipient32", "example.invalid", "451");
     }
 }
