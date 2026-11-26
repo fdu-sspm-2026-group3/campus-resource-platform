@@ -3,7 +3,7 @@
   "timezone": "Asia/Shanghai",
   "branch": "feature/REQ-X-011-project-closeout",
   "mainBaseline": "26191e5db9eb292c5b552065d3b9124d0caca1a3",
-  "statusEvidenceBaseline": "20c22c0",
+  "statusEvidenceBaseline": "48ca941a1b6df21599df4d4fef9840e464130f46",
   "runtime": {
     "environment": "ecs-isolated-test",
     "version": "v0.4.5-closeout-test",
@@ -32,7 +32,11 @@
     "currentAggregateOrdinary": 1002,
     "currentAggregateIT": 6,
     "currentAggregateTotal": 1008,
-    "currentFailuresErrorsSkipped": [0, 0, 0],
+    "currentFailuresErrorsSkipped": [
+      0,
+      0,
+      0
+    ],
     "fullVerifyFailure": "ct against local old stack: d-notify GET /inbox, GET /preferences and PUT /preferences returned 404",
     "firstAndResumedRunScope": "historical v044 validation; retained separately from the current single test+it",
     "firstRunPassed": {
@@ -97,9 +101,9 @@
     "survivorsRetained": true
   },
   "cloudSchema": {
-    "runtimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
-    "scope": "historical v044 full-stack schema plan",
-    "v045FullStackStatus": "pending authorized window",
+    "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+    "scope": "v045 independent real HTTP schema and Make ct",
+    "v045FullStackStatus": "passed independently; previous whole verify failure retained",
     "success200": 9,
     "authenticated400": 7,
     "anonymous401": 7,
@@ -108,7 +112,10 @@
     "m3NegativePageActual": 400,
     "makeCtExit": 0,
     "anonymousSmokeUnverified": 54,
-    "fullBusinessAcceptance": false
+    "fullBusinessAcceptance": false,
+    "sourceRoot": "/opt/csp-source/closeout-v045-4853652",
+    "log": "/private/tmp/csp-schema-v045-ct.log",
+    "historicalV044RuntimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315"
   },
   "spaceManagement": {
     "runtimeCommit": "2974bd26759aa78340a57bae6893d1ebed555d8c",
@@ -167,9 +174,9 @@
   "remaining": [
     "latest runtime M3 response loss, restart, human DEAD recovery and historical independent payload proof",
     "latest candidate response loss and restart; v045 run-02 concurrency and four normal five-second measurements passed for the observed M1-winner case",
-    "v045 full-stack schema awaiting window; local old-stack ct failed, full verify not passed",
+    "v045 independent schema and ct passed; previous local old-stack whole verify failed",
     "merged M3 M1 endpoint wiring fix awaiting deployment",
-    "M1 natural reminders, violation, device and day rollover",
+    "M1 original natural run FAILED_RESTORED; independent expiry review passed; noon completion and device rotation/day rollover/revocation pending",
     "375px real browser acceptance",
     "GitHub management auth, runner registration, real owners, protections and Environments",
     "trusted production CI, human approval, release and rollback",
@@ -195,7 +202,7 @@
   "remotePublication": {
     "published": true,
     "branch": "feature/REQ-X-011-project-closeout",
-    "verifiedSourceCommit": "b037097dbc26474f92c17b461e5395fe8b06b321",
+    "verifiedSourceCommit": "9326f34fb94686285bb794814a1d237ecfe13d16",
     "mainChangedByThisWork": false,
     "testTagsPublished": false
   },
@@ -206,8 +213,16 @@
     "aggregateOrdinary": 1002,
     "aggregateIT": 6,
     "aggregateTotal": 1008,
-    "failuresErrorsSkipped": [0, 0, 0],
-    "ctFailedNotifyOperations": ["GET /inbox", "GET /preferences", "PUT /preferences"],
+    "failuresErrorsSkipped": [
+      0,
+      0,
+      0
+    ],
+    "ctFailedNotifyOperations": [
+      "GET /inbox",
+      "GET /preferences",
+      "PUT /preferences"
+    ],
     "ctNotifyHttpStatus": 404,
     "firstFailure": "Java child Python lacked PyYAML; two notify test failures",
     "resumeFailure": "15 PostgreSQL SSL context errors; SMTP privacy assertion matched timestamp digits 451",
@@ -285,7 +300,13 @@
     "elapsedSeconds": 6.751,
     "passed": true,
     "roomId": 10,
-    "seatIds": [25, 26, 27, 28, 29],
+    "seatIds": [
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
     "winner": "M1",
     "bookingId": 19,
     "negativeClaimProbeBookingId": 20,
@@ -334,5 +355,50 @@
     "businessCreationPlanned": false,
     "roleMutationPlanned": false,
     "revokedOldJwtCloudExecuted": false
+  },
+  "latestIndependentModuleValidation": {
+    "m1Ordinary": 198,
+    "m1IT": 6,
+    "m3": 219,
+    "notify": 163,
+    "notASingleWholeRepositoryRun": true,
+    "failuresErrorsSkipped": [
+      0,
+      0,
+      0
+    ],
+    "m3EffectMigration": "V10",
+    "notifyTemplateReceiptMigration": "V8",
+    "sourceDeployed": false
+  },
+  "v045Natural1100": {
+    "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+    "originalStatus": "FAILED_RESTORED",
+    "beforeReminderPassed": true,
+    "realDeviceCheckinPassed": true,
+    "graceReminderPassed": true,
+    "windowThreeToTwoObserved": true,
+    "expiryFailure": "Python3.10 rejected lawful nine-fraction RFC3339 audit timestamp",
+    "restoreVerified": true,
+    "restoredValues": [
+      15,
+      10,
+      15
+    ],
+    "restoredVersions": [
+      7,
+      5,
+      6
+    ],
+    "independentExpiryReview": {
+      "status": "RETROSPECTIVE_EXPIRY_VERIFIED",
+      "toolCommit": "baea1bbcea31cb74634bb90e8c29aff6ea8ff642",
+      "reservationId": 10,
+      "sharedLocksHeld": true,
+      "originalInputHashesUnchanged": true,
+      "report": "/var/lib/csp/test/m1-seat-rfc3339-recheck-baea1bb/expiry-locked-readonly-report.json"
+    },
+    "noonCompletion": "pending original observer",
+    "rotationRolloverRevocation": "pending"
   }
 }
