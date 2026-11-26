@@ -27,6 +27,7 @@ class ProductionEntrypointTest(unittest.TestCase):
                          "tests/infra/closeout-tools.mk",
                          "tests/infra/integration-tools.mk",
                          "tests/e2e/seat_closeout_tools.mk",
+                         "tests/e2e/seat_prepare_tools.mk",
                          "tests/e2e/approval-tools.mk",
                          "tests/e2e/migration-acceptance.mk",
                          "tests/e2e/checkin_device_http.mk",
