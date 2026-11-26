@@ -113,6 +113,7 @@ public class MessageService {
         }
 
         // ---- 模板变量校验：缺失即拒绝，绝不发送半成品（REQ-D-014）--------------
+        TemplateRenderer.validateDefinition(template.getSubject(), template.getBody(), template.getVariables());
         validateVariables(template, cmd.variables());
 
         String subject = renderer.render(template.getSubject(), cmd.variables());

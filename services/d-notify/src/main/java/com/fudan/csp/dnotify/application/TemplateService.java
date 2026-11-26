@@ -59,6 +59,7 @@ public class TemplateService {
         if (templates.existsByCode(cmd.code())) {
             throw NotifyException.templateCodeConflict(cmd.code());
         }
+        TemplateRenderer.validateDefinition(cmd.subject(), cmd.body(), cmd.variables());
 
         Instant now = clock.instant();
         NotifyTemplateEntity entity = new NotifyTemplateEntity();
@@ -88,6 +89,7 @@ public class TemplateService {
     public TemplateView update(String code, UpdateTemplateCommand cmd) {
         NotifyTemplateEntity entity = templates.findByCode(code)
                 .orElseThrow(() -> NotifyException.templateNotFound(code));
+        TemplateRenderer.validateDefinition(cmd.subject(), cmd.body(), cmd.variables());
 
         entity.setName(cmd.name());
         entity.setSubject(cmd.subject());
