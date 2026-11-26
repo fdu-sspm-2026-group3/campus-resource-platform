@@ -1,8 +1,9 @@
 # GitHub 管理落地：三项外部操作（REQ-P-013/014/015）
 
-本轮只交清单与 GET 核验入口。已知外部待办：gh 未登录、runner 未注册、
-test/production Environment 与 main/develop 分支保护未配置。
-云 v0.4.3 验收由主线程完成，不作为 GitHub CI 已执行的证据。
+本轮交付清单与 GET 核验入口，并已在 ECS 完成 runner 正式安装。
+gh 未登录、runner 未注册；test/production Environment 与 main/develop
+分支保护尚未通过管理员认证核验，保留待办，不能从未认证的结果推断实际配置。
+云 v0.4.5 测试部署由 Make 完成，不作为 GitHub CI 已执行的证据。
 docs63 留给 writer；本线仅使用 [docs64 契约](64-github-readiness-contract.md) 与本文。
 
 ## 1 管理员落实分支保护与真实 owner
@@ -35,9 +36,12 @@ reviewer 应与发起生产部署者不同，并具有仓库所需访问权限�
 
 ## 3 管理员注册 runner、填路径变量，再核验一次真实 CI
 
-官方 2.338.2 archive 已转运且 SHA/probe 通过；下载通过不等于已安装、注册或上线。
-若尚未解包，在 ECS 的 `csp-runner` 用户下使用已有入口；目标及直接父目录须为
-当前用户的 700 目录，目标必须空，归档 600/400；不要重跑覆盖已安装目录。
+官方 2.338.2 已通过 Make 在 `csp-runner` 用户下正式安装，
+9394 个归档文件与安装内容逐件相等，安装目录为
+`/home/csp-runner/private/runner-installed`。该实例没有 `.runner` 或
+`.credentials`，注册与上线仍未完成。
+下列 import 命令保留供全新服务器使用，不在当前已安装目录重跑。
+目标及直接父目录须为当前用户的 700 目录，目标必须空，归档 600/400。
 
 ```bash
 make -f Makefile -f scripts/cloud-tools.mk cloud-runner-import PYTHON=python3 \
