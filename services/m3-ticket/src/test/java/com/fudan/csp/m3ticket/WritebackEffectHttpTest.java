@@ -46,10 +46,16 @@ class WritebackEffectHttpTest {
     static volatile boolean unavailable;
     static volatile CountDownLatch entered, release;
     static final java.util.concurrent.ExecutorService SERVER_POOL = Executors.newCachedThreadPool();
-    static {
-        IDENTITY.server.setExecutor(SERVER_POOL);
-        IDENTITY.server.createContext("/room-blocks:block", exchange -> writeback(exchange, true));
-        IDENTITY.server.createContext("/room-blocks:release", exchange -> writeback(exchange, false));
+    static final com.sun.net.httpserver.HttpServer WRITEBACK_SERVER = m1Server();
+    static com.sun.net.httpserver.HttpServer m1Server() {
+        try {
+            var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("localhost", 0), 0);
+            server.setExecutor(SERVER_POOL);
+            server.createContext("/room-blocks:block", exchange -> writeback(exchange, true));
+            server.createContext("/room-blocks:release", exchange -> writeback(exchange, false));
+            server.start();
+            return server;
+        } catch (java.io.IOException error) { throw new IllegalStateException(error); }
     }
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -60,12 +66,12 @@ class WritebackEffectHttpTest {
         IDENTITY.properties(registry);
         registry.add("m3.downstream.m1.service-token", () -> "synthetic-service-token");
         registry.add("m3.downstream.m1.base-url",
-                () -> "http://localhost:" + IDENTITY.server.getAddress().getPort());
+                () -> "http://localhost:" + WRITEBACK_SERVER.getAddress().getPort());
         registry.add("m3.outbox.initial-delay-ms", () -> "3600000");
         registry.add("m3.audit.initial-delay-ms", () -> "3600000");
         registry.add("m3.escalation.initial-delay-ms", () -> "3600000");
     }
-    @AfterAll static void stop() { IDENTITY.close(); SERVER_POOL.shutdownNow(); }
+    @AfterAll static void stop() { WRITEBACK_SERVER.stop(0); IDENTITY.close(); SERVER_POOL.shutdownNow(); }
     @BeforeEach void clear() {
         entered = null; release = null; unavailable = false; affected = 2; stillBlocked = List.of(91L);
         CALLS.set(0); KEYS.clear(); PAYLOADS.clear();
