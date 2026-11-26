@@ -183,7 +183,7 @@
     "originalBusinessChainsAccepted": true
   },
   "remaining": [
-    "latest v046 M3 response loss and restart; human DEAD and old independent payload proof pending",
+    "human DEAD and old independent payload proof pending; v046 response-loss/restarts have original execution plus independent readonly recovery evidence",
     "latest v046 resource schedule, original accept replay, concurrent rating and template real HTTP acceptance",
     "M1 original natural run FAILED_RESTORED preserved; expiry and noon completion independent reviews passed; device rotation, natural day rollover and revocation pending",
     "375px real browser acceptance",
@@ -211,7 +211,7 @@
   "remotePublication": {
     "published": true,
     "branch": "feature/REQ-X-011-project-closeout",
-    "verifiedSourceCommit": "5bdd714f90fe4a77bb3c9b2e2034048c96c30f61",
+    "verifiedSourceCommit": "2365b7104f61874d8f2d52849591c8a541069cd3",
     "mainChangedByThisWork": false,
     "testTagsPublished": false
   },
@@ -637,5 +637,51 @@
     "flowReadRestoreApi": false,
     "report": "/var/lib/csp/test/m2-v046-acceptance/output/report.json",
     "localReport": "/private/tmp/csp-m2-v046-acceptance/output/report.json"
+  },
+  "m3V046FaultAndReadonlyRecovery": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "roomId": 11,
+    "ticketId": 12,
+    "originalFaultGatePassed": false,
+    "originalFailure": "ACCEPTED_HANDOFF_NOT_PROVEN",
+    "failureCause": "operator checker read 202 ticketId/status from top-level instead of details",
+    "originalFailedResultUnchanged": true,
+    "block": {
+      "actualInitialHttp": 202,
+      "successRepliesDropped": 3,
+      "realSameContainerRestart": true,
+      "pendingSurvived": true,
+      "pendingReceiptEqual": true,
+      "confirmedReplayHttp": 200,
+      "historyPerSeat": 1,
+      "payloadStable": true
+    },
+    "release": {
+      "actualInitialHttp": 202,
+      "successRepliesDropped": 3,
+      "realSameContainerRestart": true,
+      "pendingSurvived": true,
+      "pendingReceiptEqual": true,
+      "confirmedReplayHttp": 200,
+      "historyPerSeat": 2,
+      "payloadStable": true
+    },
+    "restoredEnvBytes": true,
+    "normalEndpointRestored": true,
+    "eightHealthy": true,
+    "sixServicesSameCommit": true,
+    "fourWatchTokensEqual": true,
+    "deviceHashesEqual": true,
+    "proxyStopped": true,
+    "independentReadonlyRecoveryPassed": true,
+    "currentOriginalReporterId": 12,
+    "currentStatus": "ACCEPTED",
+    "currentRatingCount": 0,
+    "currentOwnPendingCount": 0,
+    "currentOwnActiveSourceCount": 0,
+    "originalAcceptedActionSHA256": "81ed84ac655ce41eccc77378e383bceb968a4157461fb7a75c091dc76beb79ea",
+    "faultResult": "/home/csp-runner/private/v046-race-fault-e059844-p11qh9it/result.json",
+    "recoveryReport": "/home/csp-runner/private/v046-race-fault-e059844-p11qh9it/handoff-independent-47uaa21h/recovery-report.json",
+    "historicalProofLimit": "same-container/PENDING verified during original execution; independent review links frozen checker/result/restart logs and immutable action/proxy evidence"
   }
 }
