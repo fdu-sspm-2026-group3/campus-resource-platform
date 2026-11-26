@@ -29,6 +29,9 @@ class CloudMavenTest(unittest.TestCase):
         self.settings = self.private / "settings.xml"
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith(("CLOUD_MAVEN_", "TEST_CLOUD_MAVEN_"))}
+        # Parent Make assignments must not override this fixture's explicit environment cases.
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"):
+            self.env.pop(name, None)
         self.env.update(CLOUD="1", ENV="test", CLOUD_MAVEN_MIRROR_URL=URL,
                         CLOUD_MAVEN_TRUSTED_URLS=URL, CLOUD_MAVEN_SETTINGS_FILE=str(self.settings))
 
