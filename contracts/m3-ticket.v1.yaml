@@ -116,6 +116,11 @@ info:
     的歧义（与 `contracts/m2-room.v1.yaml` 的 `contactPhone` / `contactPhoneMasked` 一致）。
     `images` 只返回可访问的 URL，不返回存储路径。日志中禁止打印完整联系方式。
 
+    集中审计的 `occurredAt` 必须分别等于持久流转行的 `occurred_at`
+    或评价行的 `created_at`；不得用写入前时钟值替代，也不得要求消费方
+    截断精度后比较。无用户的 SYSTEM 事件仍必须携带 identity 审计契约
+    要求的 `actorId: null`，不得因通用非空序列化策略省略。
+
     ## 5. 权限
 
     鉴权分两层，缺一不可：
