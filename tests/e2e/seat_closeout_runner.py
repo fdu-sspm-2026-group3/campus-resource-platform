@@ -3,7 +3,7 @@ import datetime as dt
 from urllib.parse import urlencode
 
 from seat_closeout_support import (CAMPUS, Pending, audit_proof, cancelled, change_config, delivery,
-    gate, instant, operation, poll, read_json, require, restore_configs)
+    exact, gate, operation, poll, read_json, require, restore_configs)
 
 
 class Runner:
@@ -79,9 +79,9 @@ class Runner:
                            key=op["key"], trace=op["trace"])
         require(result == replay and result["status"] == "RESERVED"
                 and result["roomId"] == self.settings["roomId"] and result["seatId"] == body["seatId"]
-                and instant(result["timeFrom"]) == instant(body["timeFrom"])
-                and instant(result["timeTo"]) == instant(body["timeTo"])
-                and instant(result["checkinDeadline"]) == instant(self.state["plan"]["oldExpiry"]), "CREATION_RECEIPT_CHANGED")
+                and exact(result["timeFrom"]) == exact(body["timeFrom"])
+                and exact(result["timeTo"]) == exact(body["timeTo"])
+                and exact(result["checkinDeadline"]) == exact(self.state["plan"]["oldExpiry"]), "CREATION_RECEIPT_CHANGED")
         if name in self.state:
             require(result == self.state[name], "CREATION_RECEIPT_CHANGED")
         self.state[name] = result
@@ -117,7 +117,7 @@ class Runner:
         if not row:
             return None
         require(row["status"] == "SCHEDULED" and not row.get("sentAt")
-                and instant(row["scheduledAt"]) == instant(due), "EXPECTED_FUTURE_SCHEDULE")
+                and exact(row["scheduledAt"]) == exact(due), "EXPECTED_FUTURE_SCHEDULE")
         return row
 
     def negative_checks(self, reservation, message_id):
@@ -148,7 +148,7 @@ class Runner:
     def prepare(self):
         if self.state["phase"] != "prepare":
             return
-        require(instant(self.state["plan"]["cancelBefore"]) > self.now() + dt.timedelta(seconds=30),
+        require(exact(self.state["plan"]["cancelBefore"]) > exact(self.now() + dt.timedelta(seconds=30)),
                 "PREPARATION_WINDOW_MISSED")
         self.authenticate()
         room = self.call("space", f"/rooms/{self.settings['roomId']}")
@@ -243,7 +243,7 @@ class Runner:
         proof = self.sent_proof("VIOLATED")
         if not proof:
             return None
-        require(instant(proof["sentAt"]) < instant(self.state["plan"]["oldExpiry"]), "CURRENT_CONFIG_NOT_PROVEN")
+        require(exact(proof["sentAt"]) < exact(self.state["plan"]["oldExpiry"]), "CURRENT_CONFIG_NOT_PROVEN")
         self.state["evidence"]["violated"] = proof
         self.save()
         return proof

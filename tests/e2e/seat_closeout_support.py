@@ -1,5 +1,6 @@
 """Bounded transport and evidence checks; never synthesizes business events."""
 import datetime as dt
+from fractions import Fraction
 import http.client
 import ipaddress
 import json
@@ -8,6 +9,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 import uuid
+from workflow_http import rfc3339_seconds
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from identity_secret_files import Failure, locked, read_json, write_json
@@ -23,10 +25,33 @@ def require(ok, code):
         raise Failure(code)
 
 
+def exact(value):
+    """Service timestamps remain exact, including submicrosecond precision."""
+    if isinstance(value, Fraction):
+        return value
+    if isinstance(value, dt.datetime):
+        require(value.tzinfo is not None, "TIME_ZONE_REQUIRED")
+        value = value.isoformat()
+    try:
+        return rfc3339_seconds(value)
+    except (AssertionError, TypeError, ValueError, OverflowError):
+        raise Failure("INVALID_RFC3339_TIME") from None
+
+
 def instant(value):
-    result = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    require(result.tzinfo is not None, "TIME_ZONE_REQUIRED")
-    return result
+    """Calendar-only conversion; never silently discards a fractional instant."""
+    micros = exact(value) * 1_000_000
+    require(micros.denominator == 1, "CALENDAR_PRECISION_REQUIRED")
+    result = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc) + dt.timedelta(microseconds=int(micros))
+    if isinstance(value, dt.datetime):
+        zone = value.tzinfo
+    elif value[-1:].upper() == "Z":
+        zone = dt.timezone.utc
+    else:
+        offset = value[-6:]
+        minutes = int(offset[1:3]) * 60 + int(offset[4:6])
+        zone = dt.timezone(dt.timedelta(minutes=minutes * (1 if offset[0] == "+" else -1)))
+    return result.astimezone(zone)
 
 
 class Pending(Exception):
@@ -50,9 +75,9 @@ def plan_times(now, requested=None):
 def gate(plan, phase, now):
     lower, upper = {"before": ("before", "timeFrom"), "grace": ("grace", "newExpiry"),
                     "expire": ("newExpiry", "oldExpiry")}[phase]
-    if now < instant(plan[lower]):
+    if exact(now) < exact(plan[lower]):
         raise Pending(plan[lower])
-    require(now < instant(plan[upper]), "OBSERVATION_WINDOW_MISSED")
+    require(exact(now) < exact(plan[upper]), "OBSERVATION_WINDOW_MISSED")
 
 
 def poll(check, seconds=20, monotonic=time.monotonic, sleep=time.sleep):
@@ -127,13 +152,13 @@ class Http:
 
 def delivery(row, inbox, user, room, seat, scheduled=None):
     require(row["status"] == "SENT" and row.get("sentAt"), "REMOTE_DELIVERY_NOT_SENT")
-    instant(row["sentAt"])
+    exact(row["sentAt"])
     require(row["recipients"] == [{"userId": user}], "WRONG_RECIPIENT")
     require(row.get("subject") and row.get("body") and room in row["subject"] + row["body"]
             and seat in row["body"] and "${" not in row["subject"] + row["body"], "UNRENDERED_MESSAGE")
     if scheduled:
-        require(row.get("scheduledAt") and instant(row["scheduledAt"]) == instant(scheduled), "SCHEDULE_CHANGED")
-        require(instant(row["sentAt"]) >= instant(scheduled), "EARLY_DELIVERY")
+        require(row.get("scheduledAt") and exact(row["scheduledAt"]) == exact(scheduled), "SCHEDULE_CHANGED")
+        require(exact(row["sentAt"]) >= exact(scheduled), "EARLY_DELIVERY")
     matches = [item for item in inbox if item["messageId"] == row["messageId"]]
     require(len(matches) == 1 and all(matches[0].get(key) == row[key]
             for key in ("status", "subject", "body")), "INBOX_DELIVERY_MISSING")
@@ -162,7 +187,7 @@ def audit_proof(rows, reservation, resource_type, action):
             and event["after"].get("source") == "M1_SELF"
             and event["after"].get("reason") == "CHECKIN_TIMEOUT", "VIOLATION_AUDIT_INVALID")
     require(_uuid(event["requestId"]), "AUDIT_TRACE_INVALID")
-    instant(event["occurredAt"])
+    exact(event["occurredAt"])
     allowed = {"status", "reason", "source", "roomId", "seatId", "reservationId"}
     require(all(set(event.get(key, {})) <= allowed for key in ("before", "after")), "AUDIT_PERSONAL_DATA")
     return event
