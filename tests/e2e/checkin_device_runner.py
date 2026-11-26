@@ -4,7 +4,7 @@ import re
 from urllib.parse import urlencode
 
 from identity_secret_files import path_checked
-from seat_closeout_support import CAMPUS, Http, Pending, instant, operation, require
+from seat_closeout_support import CAMPUS, Http, Pending, exact, operation, require
 
 
 class Runner:
@@ -54,8 +54,8 @@ class Runner:
         today = self.now().astimezone(CAMPUS).date()
         require(result["roomId"] == room and result["date"] == str(today)
                 and re.fullmatch(r"[0-9a-f]{12}", result["code"])
-                and instant(result["expiresAt"]) == dt.datetime.combine(
-                    today + dt.timedelta(days=1), dt.time(), CAMPUS), "DAILY_CODE_INVALID")
+                and exact(result["expiresAt"]) == exact(dt.datetime.combine(
+                    today + dt.timedelta(days=1), dt.time(), CAMPUS)), "DAILY_CODE_INVALID")
         return result
 
     def proof(self, phase, value):
@@ -83,8 +83,8 @@ class Runner:
                            **operation(self.state, self.save, "create:" + name))
         require(result["status"] == "RESERVED" and result["roomId"] == self.settings["roomId"]
                 and result["seatId"] == body["seatId"] and type(result["reservationId"]) is int
-                and result["reservationId"] > 0 and instant(result["timeFrom"]) == instant(start)
-                and instant(result["timeTo"]) == instant(end), "CREATION_RECEIPT_INVALID")
+                and result["reservationId"] > 0 and exact(result["timeFrom"]) == exact(start)
+                and exact(result["timeTo"]) == exact(end), "CREATION_RECEIPT_INVALID")
         if name in self.state["bookings"]:
             require(result == self.state["bookings"][name], "CREATION_RECEIPT_CHANGED")
         self.state["bookings"][name] = result
@@ -99,18 +99,18 @@ class Runner:
         require(result.get("code") == code, "EXPECTED_DENIAL_CODE_REQUIRED")
 
     def gates(self, name):
-        start = instant(self.times(name)[0])
-        if self.now() < start:
-            raise Pending(start.isoformat())
-        require(self.now() < instant(self.times(name)[1]), "CHECKIN_OBSERVATION_WINDOW_MISSED")
+        start = self.times(name)[0]
+        if exact(self.now()) < exact(start):
+            raise Pending(start)
+        require(exact(self.now()) < exact(self.times(name)[1]), "CHECKIN_OBSERVATION_WINDOW_MISSED")
         if name in self.state["bookings"]:
-            deadline = min(instant(self.state["bookings"][name]["checkinDeadline"]), instant(self.times(name)[1]))
-            require(self.now() < deadline, "CHECKIN_OBSERVATION_WINDOW_MISSED")
+            deadline = min(exact(self.state["bookings"][name]["checkinDeadline"]), exact(self.times(name)[1]))
+            require(exact(self.now()) < deadline, "CHECKIN_OBSERVATION_WINDOW_MISSED")
 
     def prepare(self):
         if "prepared" in self.state["evidence"]:
             return
-        require(self.now() + dt.timedelta(seconds=30) < instant(self.times("initial")[0]), "PREPARATION_WINDOW_MISSED")
+        require(exact(self.now() + dt.timedelta(seconds=30)) < exact(self.times("initial")[0]), "PREPARATION_WINDOW_MISSED")
         token = self.device()
         self.auth()
         start, end = self.times("initial")
@@ -142,10 +142,10 @@ class Runner:
         require(repeat["reservationId"] == rid and repeat["status"] == "CHECKED_IN"
                 and repeat["alreadyApplied"] is True and repeat["checkedInAt"] == first["checkedInAt"],
                 "CHECKIN_REPEATED_TIMESTAMP")
-        checked = instant(first["checkedInAt"])
+        checked = exact(first["checkedInAt"])
         booking = self.state["bookings"][name]
-        require(instant(booking["timeFrom"]) <= checked < min(instant(booking["checkinDeadline"]),
-                instant(booking["timeTo"])), "CHECKIN_TIMESTAMP_OUTSIDE_WINDOW")
+        require(exact(booking["timeFrom"]) <= checked < min(exact(booking["checkinDeadline"]),
+                exact(booking["timeTo"])), "CHECKIN_TIMESTAMP_OUTSIDE_WINDOW")
         current = self.call(f"/reservations/{rid}")
         require(current["status"] == "CHECKED_IN", "CHECKIN_NOT_PERSISTED")
         self.denied(self.call(f"/reservations/{rid}", role="other", expected=(404,)), "RESOURCE_NOT_FOUND")
@@ -164,7 +164,7 @@ class Runner:
 
     def rotate(self):
         require("checkin" in self.state["evidence"], "PREVIOUS_PHASE_REQUIRED")
-        require(self.now() < instant(self.state["oldCode"]["expiresAt"]), "ROTATION_MUST_BE_SAME_DAY")
+        require(exact(self.now()) < exact(self.state["oldCode"]["expiresAt"]), "ROTATION_MUST_BE_SAME_DAY")
         token = self.device()
         require(token != self.state["oldDevice"], "NEW_DEVICE_TOKEN_REQUIRED")
         self.denied(self.code(self.state["oldDevice"], expected=(401,)), "UNAUTHENTICATED")
@@ -188,7 +188,7 @@ class Runner:
         # An active device after an early revoke invalidates that old observation.
         self.state["evidence"].pop("revoke", None)
         self.save()
-        require(instant(self.state["oldCode"]["expiresAt"]) <= self.now()
+        require(exact(self.state["oldCode"]["expiresAt"]) <= exact(self.now())
                 and current["date"] != self.state["oldCode"]["date"]
                 and current["code"] != self.state["oldCode"]["code"], "REAL_DAILY_ROTATION_REQUIRED")
         booking = self.create("daily")
