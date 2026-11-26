@@ -5,8 +5,8 @@
   "mainBaseline": "26191e5db9eb292c5b552065d3b9124d0caca1a3",
   "runtime": {
     "environment": "ecs-isolated-test",
-    "version": "v0.4.4-closeout-test",
-    "commit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
+    "version": "v0.4.5-closeout-test",
+    "commit": "485365273f0616932458e5fd884798ebb21f56da",
     "deployExit": 0,
     "eightHealthy": true,
     "sixServicesSameCommit": true,
@@ -107,7 +107,22 @@
     "preferencesRestored": true,
     "httpEvidenceRows": 68,
     "sshTransportFailureRetained": true,
-    "externalEmailAccepted": false
+    "externalEmailAccepted": false,
+    "v045Schedule": {
+      "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+      "passed": true,
+      "runExit": 0,
+      "restoreExit": 0,
+      "pastAndClientSubmitTimeSent": true,
+      "futureScheduledThenCancelled": true,
+      "requestTimePreserved": true,
+      "firstReceiptReplayStable": true,
+      "ownDetailVerified": true,
+      "preferencesUnchanged": true,
+      "futureDeliveryAttempts": 0,
+      "lockReleased": true,
+      "externalEmailAccepted": false
+    }
   },
   "m2BusinessAcceptance": {
     "runtimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
@@ -152,5 +167,51 @@
     "failure": "SCHEDULE_CHANGED: past requested schedule returned null",
     "crossDayAccepted": false,
     "rotationAndRevocationAccepted": false
+  },
+  "remotePublication": {
+    "published": true,
+    "branch": "feature/REQ-X-011-project-closeout",
+    "verifiedSourceCommit": "f214ddb5d2a44bd315defe1575372fb2f36f95fa",
+    "mainChangedByThisWork": false,
+    "testTagsPublished": false
+  },
+  "v045Validation": {
+    "singleFullVerifyPassed": false,
+    "singleFullVerifyStatus": "running",
+    "firstFailure": "Java child Python lacked PyYAML; two notify test failures",
+    "resumeFailure": "15 PostgreSQL SSL context errors; SMTP privacy assertion matched timestamp digits 451",
+    "notifyFinalPassed": 135,
+    "m1OrdinaryPassed": 191,
+    "m1ITPassed": 6,
+    "m2Passed": 89,
+    "m3Passed": 190,
+    "newMigrationPassed": 3,
+    "logs": [
+      "/private/tmp/csp-closeout-v045-full-verify.log",
+      "/private/tmp/csp-closeout-v045-resume-it.log",
+      "/private/tmp/csp-closeout-v045-business-it.log",
+      "/private/tmp/csp-closeout-v045-notify-module-final.log",
+      "/private/tmp/csp-closeout-v045-actor-migration-integrated.log",
+      "/private/tmp/csp-closeout-v045-fixed-full-verify.log"
+    ],
+    "failuresRetained": true
+  },
+  "m3AuditRepair": {
+    "newSystemActorAndPersistedTimeImplemented": true,
+    "initialReceiptPersistedTimeImplemented": true,
+    "historicalUnreceivedSystemRepairMigration": "V9",
+    "receivedHistoryModified": false,
+    "migrationRealPostgresTestsPassed": 3,
+    "cloudNewAcceptance": "running",
+    "historicalEventsAccepted": false
+  },
+  "githubRunner": {
+    "installed": true,
+    "version": "2.338.2",
+    "archiveFilesCompared": 9394,
+    "user": "csp-runner",
+    "registered": false,
+    "online": false,
+    "managementAuthenticated": false
   }
 }
