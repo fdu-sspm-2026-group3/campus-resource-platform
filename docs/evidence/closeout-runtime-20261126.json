@@ -18,7 +18,8 @@
     "sourceRoot": "/opt/csp-source/closeout-v046-e059844",
     "deployReport": "/home/csp-runner/private/v046-e059844-1feiovnr/deploy-result.json",
     "independentVerificationReport": "/home/csp-runner/private/v046-e059844-1feiovnr/verification-result.json",
-    "sourceBundleSha256": "94f5f608cbe913cdd1afdf7680e09f678b58912fc8122633c769f6648e05525d"
+    "sourceBundleSha256": "94f5f608cbe913cdd1afdf7680e09f678b58912fc8122633c769f6648e05525d",
+    "deviceState": "same-day rotated room4 device active; natural midnight observer pending, original v045 artifact unchanged"
   },
   "javaValidation": {
     "singleFullVerifyPassed": false,
@@ -205,12 +206,13 @@
     "fullToolPassed": false,
     "failure": "SCHEDULE_CHANGED: past requested schedule returned null",
     "crossDayAccepted": false,
-    "rotationAndRevocationAccepted": false
+    "rotationAndRevocationAccepted": false,
+    "sameDayRotationAccepted": true
   },
   "remotePublication": {
     "published": true,
     "branch": "feature/REQ-X-011-project-closeout",
-    "verifiedSourceCommit": "9668413c48cc7ee563b5b7959afd7fa2c7c0e91e",
+    "verifiedSourceCommit": "ab33a1864b112be22b75f11d8025f17b7d6c6925",
     "mainChangedByThisWork": false,
     "testTagsPublished": false
   },
@@ -644,7 +646,16 @@
     "roomAndAdminFlowRetained": true,
     "flowReadRestoreApi": false,
     "report": "/var/lib/csp/test/m2-v046-acceptance/output/report.json",
-    "localReport": "/private/tmp/csp-m2-v046-acceptance/output/report.json"
+    "localReport": "/private/tmp/csp-m2-v046-acceptance/output/report.json",
+    "httpObservationScope": "741 successful expected-status observations, includes expected 403/409; not 741 HTTP200 or independent tests",
+    "httpObservationsByService": {
+      "identity": 97,
+      "space": 10,
+      "m2": 320,
+      "m1": 58,
+      "m3": 20,
+      "notify": 236
+    }
   },
   "m3V046FaultAndReadonlyRecovery": {
     "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
@@ -799,5 +810,56 @@
     "cleanupErrors": [],
     "lockReleased": true,
     "report": "/var/lib/csp/test/v046-owned-cleanup-e059844-run01/cleanup-report.json"
+  },
+  "v046DeviceAttempt01": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "forkAndOfflineRotatePerformed": true,
+    "deployRotateExit": 2,
+    "rotateDeployFailure": "CLOUD_WATCH_UNIT_OPERATION_FAILED",
+    "backgroundStarted": false,
+    "originalRunNotReusableAfterRestore": true,
+    "originalEnvRestoreStaged": true,
+    "normalRestoreDeployExit": 0,
+    "restoreRuntimeVerificationPending": false,
+    "run": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run01",
+    "finalStatusPending": false,
+    "originalFailurePreserved": true,
+    "independentRestoreVerified": true,
+    "independentRestoreStatus": "RESTORE_FACTS_INDEPENDENTLY_VERIFIED",
+    "independentRestoreReport": "/var/lib/csp/test/m1-device-restore-recheck-r2-183bd06b-run01/restore-proof.json"
+  },
+  "v046DeviceRotateAndMidnightPlan": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "run": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02",
+    "offlineRotatePerformed": true,
+    "normalSourceDeployExit": 0,
+    "sourceBuild": true,
+    "attempt": "apply-rotate/deployment-1795676815741061653",
+    "eightHealthy": true,
+    "sixInfoSameCommit": true,
+    "fourWatchOwnTokensEqual": true,
+    "deviceHashesEqual": true,
+    "runtimeVerificationPassed": true,
+    "httpRotatePassed": true,
+    "oldDeviceHttp": 401,
+    "newDeviceHttp": 200,
+    "wrongRoomHttp": 403,
+    "sameDayCodeDateAndExpiryUnchanged": true,
+    "originalV045CheckinReusedOnlyAsHistory": true,
+    "backgroundStarted": true,
+    "backgroundPid": 1608268,
+    "backgroundAliveAtIndependentCheck": true,
+    "backgroundStatus": "RUNNING",
+    "naturalObservationStarts": "2026-11-27T00:00:00+08:00",
+    "observationDeadlineExclusive": "2026-11-27T00:15:00+08:00",
+    "earlierActualCheckinDeadlineWins": true,
+    "waitingHoldsDeploymentLock": false,
+    "crossDayAccepted": false,
+    "finalRevocationAccepted": false,
+    "finalizer": "issuer revoke, stage, normal Make same candidate deploy, verify actual attempt receipt and runtime, old and new device HTTP401",
+    "onFailure": "restore original hash and same candidate normal Make deployment; report failed/restored status separately",
+    "sameDayProof": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/same-day-rotate-proof.json",
+    "runtimeVerification": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/apply-rotate/verification.json",
+    "backgroundControl": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/midnight.control.json"
   }
 }
