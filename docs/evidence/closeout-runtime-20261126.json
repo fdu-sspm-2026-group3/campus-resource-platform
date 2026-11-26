@@ -323,5 +323,16 @@
   "browserAcceptance": {
     "available": false,
     "real375pxPassed": false
+  },
+  "resourceReservationSchedule": {
+    "sourceImplemented": true,
+    "mergedSourceCommit": "4678e152aa658bde5c23ad6991211d881448cf0a",
+    "deployed": false,
+    "runtimeCommitUnchanged": "485365273f0616932458e5fd884798ebb21f56da",
+    "realHttpAcceptance": "pending fixed v046 SHA and authorized window",
+    "acceptanceScope": "read existing retired room10 reservation facts; six-field whitelist, filters, paging and current permissions",
+    "businessCreationPlanned": false,
+    "roleMutationPlanned": false,
+    "revokedOldJwtCloudExecuted": false
   }
 }
