@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fudan.csp.m3ticket.application.OutboxDispatchService;
+import com.fudan.csp.m3ticket.infrastructure.M3OutboxRepository;
 import com.sun.net.httpserver.HttpExchange;
 import java.util.List;
 import java.util.Map;
@@ -62,6 +63,7 @@ class WritebackEffectHttpTest {
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
     @Autowired OutboxDispatchService dispatcher;
+    @Autowired M3OutboxRepository outbox;
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry) {
         IDENTITY.properties(registry);
         registry.add("m3.downstream.m1.service-token", () -> "synthetic-service-token");
@@ -180,6 +182,47 @@ class WritebackEffectHttpTest {
         } finally {
             release.countDown(); pool.shutdownNow(); entered = null; release = null;
         }
+    }
+
+    @Test void req_m3_009_expiredHttpWorkerCannotStoreEffectOrSentOrMarker() throws Exception {
+        long id = dispatched();
+        entered = new CountDownLatch(1); release = new CountDownLatch(1);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var first = pool.submit(() -> request(id, "start", Map.of()));
+            assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+            var newer = outbox.claimDue(TicketFixture.NOW.plusSeconds(121), 20);
+            assertThat(newer.stream().filter(row -> row.ticketId() == id
+                    && row.action().name().equals("BLOCK_ROOM"))).hasSize(1);
+            release.countDown();
+            assertThat(first.get(4, TimeUnit.SECONDS).getStatusCode().value()).isEqualTo(202);
+            assertThat(effect(id, "BLOCK_ROOM")).isNull();
+            assertThat(jdbc.queryForObject("SELECT status FROM m3_outbox WHERE ticket_id=? AND action='BLOCK_ROOM'",
+                    String.class, id)).isEqualTo("PENDING");
+            assertThat(jdbc.queryForObject("SELECT room_block_active FROM tickets WHERE id=?", Boolean.class, id)).isFalse();
+            affected = 7;
+            dispatcher.dispatchDue(TicketFixture.NOW.plusSeconds(242));
+            assertThat(effect(id, "BLOCK_ROOM")).isNotNull();
+            assertThat(ok(id, "start", Map.of()).path("downstream").path("affectedSeatCount").asInt()).isEqualTo(7);
+            assertThat(CALLS.get()).isEqualTo(2);
+        } finally {
+            release.countDown(); pool.shutdownNow(); entered = null; release = null;
+        }
+    }
+
+    @Test void req_m3_009_missingStoredCountCannotBecomeFabricatedSuccessfulEffect() throws Exception {
+        long id = dispatched();
+        unavailable = true;
+        request(id, "start", Map.of());
+        jdbc.update("UPDATE m3_outbox SET status='SENT',sent_at=created_at,"
+                + "effect_result='{\"action\":\"BLOCK_ROOM\",\"applied\":true}'::jsonb"
+                + " WHERE ticket_id=? AND action='BLOCK_ROOM'", id);
+        int beforeCalls = CALLS.get();
+        var replay = request(id, "start", Map.of());
+        assertThat(replay.getStatusCode().value()).isEqualTo(500);
+        assertThat(replay.getBody().path("code").asText()).isEqualTo("INTERNAL_ERROR");
+        assertThat(replay.getBody().has("downstream")).isFalse();
+        assertThat(CALLS.get()).isEqualTo(beforeCalls);
     }
 
     private long dispatched() throws Exception {
