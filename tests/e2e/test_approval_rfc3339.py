@@ -47,5 +47,25 @@ class Rfc3339WorkflowTests(unittest.TestCase):
             "2026-11-26T05:35:36.123455999+08:00", now))
 
 
+    def test_req_m2_009_empty_before_is_only_valid_for_no_prior_state(self):
+        record = {"id": 42, "actorId": 8, "actorType": "USER", "action": "SUBMITTED",
+                  "fromStatus": None, "toStatus": "PENDING_L1", "details": {},
+                  "occurredAt": "2026-11-25T21:35:36.535529Z"}
+        event = {"eventId": "m2-room:record:42", "service": "m2-room",
+                 "resourceType": "ROOM_BOOKING", "resourceId": "9", "actorId": 8,
+                 "actorType": "USER", "action": "ROOM_BOOKING_SUBMITTED", "before": {},
+                 "after": {"status": "PENDING_L1", "details": {}},
+                 "occurredAt": record["occurredAt"], "requestId": str(uuid.uuid4())}
+        with http_fixture(lambda _: (200, {"items": [event], "total": 1})) as (origin, _):
+            workflow = configured(origin)
+            workflow.audit_projection(9, [record])
+            record["fromStatus"] = "PENDING_L1"
+            with self.assertRaisesRegex(AssertionError, "Audit transition differs"):
+                workflow.audit_projection(9, [record])
+            event["before"] = {"status": "APPROVED"}
+            with self.assertRaisesRegex(AssertionError, "Audit transition differs"):
+                workflow.audit_projection(9, [record])
+
+
 if __name__ == "__main__":
     unittest.main()
