@@ -139,11 +139,12 @@ public class MessageService {
         entity.setRequestFingerprint(fingerprint);
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);
+        // Preserve the requested schedule even when it is already due; never infer it for an existing row.
+        entity.setScheduledAt(cmd.scheduledAt());
 
         if (scheduled) {
             // 定时：只落库，由 ScheduledDispatcher 到期投递（REQ-D-015）
             entity.setStatus(MessageStatus.SCHEDULED);
-            entity.setScheduledAt(cmd.scheduledAt());
             entity.setAttemptCount(0);
             return persistedResult(entity);
         }
