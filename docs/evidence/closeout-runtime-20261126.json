@@ -185,7 +185,7 @@
   },
   "remaining": [
     "human DEAD and old independent payload proof pending; v046 response-loss/restarts have original execution plus independent readonly recovery evidence",
-    "M1 original natural run FAILED_RESTORED preserved; expiry and noon completion independent reviews passed; device rotation, natural day rollover and revocation pending",
+    "M1 original natural run FAILED_RESTORED preserved; expiry and noon completion independent reviews passed; same-day device rotation passed; natural day rollover and final revocation pending",
     "375px real browser acceptance",
     "GitHub management auth, runner registration, real owners, protections and Environments",
     "trusted production CI, human approval, release and rollback",
@@ -860,6 +860,8 @@
     "onFailure": "restore original hash and same candidate normal Make deployment; report failed/restored status separately",
     "sameDayProof": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/same-day-rotate-proof.json",
     "runtimeVerification": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/apply-rotate/verification.json",
-    "backgroundControl": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/midnight.control.json"
+    "backgroundControl": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/midnight.control.json",
+    "backgroundConfig": "/home/csp-runner/private/m1-device-followup-v046-r2-run02/run.config.json",
+    "backgroundRunnerUserBusEnvironmentVerified": true
   }
 }
