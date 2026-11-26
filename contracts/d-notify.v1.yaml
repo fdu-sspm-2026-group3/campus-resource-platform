@@ -62,6 +62,8 @@ info:
       重放返回首次创建的消息记录，后台重试或定时投递后的状态可通过查询观察。
     - 升级前的无版本指纹保留兼容：校验旧指纹及已保存的排期；
       历史立即发送记录未保存的过去排期无法重建，新记录采用包含排期的版本化指纹。
+    - 新消息保留请求指定的 `scheduledAt`，即使该时刻已到或已过去而立即投递；
+      省略仍为空。返回数据库实际时间精度，重放不回填历史记录缺失的排期。
 
     ## 降级不阻断（REQ-D-017）
 
@@ -318,6 +320,8 @@ paths:
 
         - `scheduledAt` 省略或早于当前时间 → 立即发送（`status=SENT` 或 `FAILED`）
         - `scheduledAt` 在未来 → 落库为 `SCHEDULED`，由调度器到期投递
+        - 指定时刻等于当前时间也立即发送；新消息保留请求的 `scheduledAt`，
+          该字段记录请求排期而非实际投递时间，实际发送时间仍由 `sentAt` 表达。
         - 同一 `bizKey` 重复提交只发送一次（REQ-D-012）
         - `templateCode` 对应的模板已停用（`enabled=false`）→ `409 TEMPLATE_DISABLED`，
           **不落库、不发送**；停用只拦截新消息，已受理的 `SCHEDULED` 消息仍按原定时刻投递，
@@ -1014,7 +1018,7 @@ components:
         scheduledAt:
           type: string
           format: date-time
-          description: 定时发送时间；省略或早于当前时间表示立即发送（REQ-D-015）
+          description: 请求排期；省略或不晚于当前时间表示立即发送，新消息仍保留指定时刻（REQ-D-015）
 
     CreateTemplateRequest:
       type: object
@@ -1103,6 +1107,7 @@ components:
         scheduledAt:
           type: string
           format: date-time
+          description: 新消息保存请求排期，过去或当前排期立即投递时仍返回；省略及历史缺失值不回填，时间按数据库精度返回
         sentAt:
           type: string
           format: date-time
