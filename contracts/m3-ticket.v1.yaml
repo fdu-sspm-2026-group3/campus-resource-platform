@@ -118,6 +118,15 @@ info:
     同主体同键同体并发评价，在工单锁后重查回执，均返回201及同一首次评价
     （alreadyProcessed分别false/true）；不同键再次评价仍409 TICKET_ALREADY_RATED。
 
+    **写回同步进度特例**：尚未确认M1写回时仍返回202 DOWNSTREAM_SYNC_PENDING，
+    保留原业务状态、pendingAction与outboxId；后台确认后允许同键返回200。
+    已确认200的downstream取本地持久的真实M1成功效果，首次直接200或202后
+    得到的200，后续重放除alreadyProcessed外完整相同，不按当前座位/来源重算。
+    业务重放不重新调用M1，原worker补偿及公开因果恢复保持。
+    历史已SENT但没有成功效果记录的重放200显式downstream:null，
+    表示效果未记录，不能还原历史首次包，不表示未发生写回；不猜测、不回填、
+    不再次发送历史写回。无M1动作的200保持原字段省略语义。
+
     ## 4. 个人数据（R-07）
 
     写入用 `contactPhone`（明文、`writeOnly`），出参一律用 `contactPhoneMasked`
