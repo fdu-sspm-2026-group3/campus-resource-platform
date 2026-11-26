@@ -1,0 +1,88 @@
+{
+  "date": "2026-11-26",
+  "timezone": "Asia/Shanghai",
+  "branch": "feature/REQ-X-011-project-closeout",
+  "mainBaseline": "26191e5db9eb292c5b552065d3b9124d0caca1a3",
+  "runtime": {
+    "environment": "ecs-isolated-test",
+    "version": "v0.4.4-closeout-test",
+    "commit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
+    "deployExit": 0,
+    "eightHealthy": true,
+    "sixServicesSameCommit": true,
+    "fourWatchCommitsAndOwnTokensMatch": true,
+    "deviceHashesMatch": true,
+    "networkScope": "loopback",
+    "productionPublished": false
+  },
+  "javaValidation": {
+    "singleFullVerifyPassed": false,
+    "firstRunPassed": {"identity": 241, "space": 153},
+    "firstRunFailure": "notify PostgreSQL connection EOF; 7 context errors",
+    "resumedRunPassed": {"notify": 129, "m1Ordinary": 191, "m1IT": 6, "m2": 89, "m3": 177},
+    "aggregateOrdinary": 980,
+    "aggregateIT": 6,
+    "resumedBuildSuccess": true,
+    "forkExitCleanupWarningRetained": true,
+    "logs": [
+      "/private/tmp/csp-closeout-v044-final-it.log",
+      "/private/tmp/csp-closeout-v044-resume-it.log"
+    ]
+  },
+  "migrationValidation": {
+    "candidate": "a3668f3c9cb3b1851e0d086cd04d2adf523d126e",
+    "sixEmptyAndUpgradeScenariosPassed": 12,
+    "twoForcedSeedRounds": true,
+    "businessDataPreserved": true
+  },
+  "mutationValidation": {
+    "thresholdPercent": 80,
+    "killedAndTotal": {
+      "identity": [13, 13], "m1": [29, 29], "m3": [10, 11],
+      "m2Rules": [21, 21], "m2Nodes": [38, 38], "m2Writer": [70, 71], "notify": [56, 59]
+    },
+    "survivorsRetained": true
+  },
+  "cloudSchema": {
+    "success200": 9,
+    "authenticated400": 7,
+    "anonymous401": 7,
+    "schemaErrors": [],
+    "unsupported": [],
+    "m3NegativePageActual": 400,
+    "makeCtExit": 0,
+    "anonymousSmokeUnverified": 54,
+    "fullBusinessAcceptance": false
+  },
+  "spaceManagement": {
+    "runtimeCommit": "2974bd26759aa78340a57bae6893d1ebed555d8c",
+    "httpStepsPassed": 76,
+    "uniqueAuditEventsMatched": 11,
+    "testResourcesFinalized": true,
+    "originalRoomAndNineSeatsUnchanged": true,
+    "browserAccepted": false
+  },
+  "notifications": {
+    "runExit": 0, "restoreExit": 0, "passed": true, "channel": "LOG",
+    "ownInboxAndIsolation": true, "stableReadReplay": true, "preferencesRestored": true,
+    "httpEvidenceRows": 68, "sshTransportFailureRetained": true, "externalEmailAccepted": false
+  },
+  "m2BusinessAcceptance": {
+    "approvalExit": 2, "failureType": "ValueError", "rulesRestored": true,
+    "timeoutAccepted": false, "originalBusinessChainsAccepted": false
+  },
+  "remaining": [
+    "M2 complete cloud approval, cancellation, timeout and original two chains",
+    "M3 complete cloud lifecycle, escalation, source isolation and DEAD recovery",
+    "latest candidate response loss, restart, concurrency and five-second measurements",
+    "M1 natural reminders, violation, device and day rollover",
+    "375px real browser acceptance",
+    "GitHub management auth, runner registration, real owners, protections and Environments",
+    "trusted production CI, human approval, release and rollback",
+    "human process materials and business policy decisions"
+  ],
+  "ucg": {
+    "findings": [], "verification": "not_applicable", "rules": "unconfirmed",
+    "manifestAvailable": false, "passedClaimed": false
+  }
+}
