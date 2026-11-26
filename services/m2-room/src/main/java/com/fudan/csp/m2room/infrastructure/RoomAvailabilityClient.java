@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,7 +55,10 @@ public final class RoomAvailabilityClient {
         try {
             uri = UriComponentsBuilder.fromUriString(base).path("/availability-check")
                     .queryParam("roomId", "{roomId}").queryParam("from", "{from}").queryParam("to", "{to}")
-                    .encode().buildAndExpand(Map.of("roomId", roomId, "from", from.toString(), "to", to.toString())).toUri();
+                    // 整点也保留秒，满足契约 date-time 及 M1 的 Instant 参数绑定。
+                    .encode().buildAndExpand(Map.of("roomId", roomId,
+                            "from", DateTimeFormatter.ISO_INSTANT.format(from),
+                            "to", DateTimeFormatter.ISO_INSTANT.format(to))).toUri();
         } catch (IllegalArgumentException failure) {
             throw SubmissionReadException.unavailable();
         }
