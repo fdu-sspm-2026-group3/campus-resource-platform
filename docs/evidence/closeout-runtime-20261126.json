@@ -17,9 +17,18 @@
   },
   "javaValidation": {
     "singleFullVerifyPassed": false,
-    "firstRunPassed": {"identity": 241, "space": 153},
+    "firstRunPassed": {
+      "identity": 241,
+      "space": 153
+    },
     "firstRunFailure": "notify PostgreSQL connection EOF; 7 context errors",
-    "resumedRunPassed": {"notify": 129, "m1Ordinary": 191, "m1IT": 6, "m2": 89, "m3": 177},
+    "resumedRunPassed": {
+      "notify": 129,
+      "m1Ordinary": 191,
+      "m1IT": 6,
+      "m2": 89,
+      "m3": 177
+    },
     "aggregateOrdinary": 980,
     "aggregateIT": 6,
     "resumedBuildSuccess": true,
@@ -38,8 +47,34 @@
   "mutationValidation": {
     "thresholdPercent": 80,
     "killedAndTotal": {
-      "identity": [13, 13], "m1": [29, 29], "m3": [10, 11],
-      "m2Rules": [21, 21], "m2Nodes": [38, 38], "m2Writer": [70, 71], "notify": [56, 59]
+      "identity": [
+        13,
+        13
+      ],
+      "m1": [
+        29,
+        29
+      ],
+      "m3": [
+        10,
+        11
+      ],
+      "m2Rules": [
+        21,
+        21
+      ],
+      "m2Nodes": [
+        38,
+        38
+      ],
+      "m2Writer": [
+        70,
+        71
+      ],
+      "notify": [
+        56,
+        59
+      ]
     },
     "survivorsRetained": true
   },
@@ -63,16 +98,36 @@
     "browserAccepted": false
   },
   "notifications": {
-    "runExit": 0, "restoreExit": 0, "passed": true, "channel": "LOG",
-    "ownInboxAndIsolation": true, "stableReadReplay": true, "preferencesRestored": true,
-    "httpEvidenceRows": 68, "sshTransportFailureRetained": true, "externalEmailAccepted": false
+    "runExit": 0,
+    "restoreExit": 0,
+    "passed": true,
+    "channel": "LOG",
+    "ownInboxAndIsolation": true,
+    "stableReadReplay": true,
+    "preferencesRestored": true,
+    "httpEvidenceRows": 68,
+    "sshTransportFailureRetained": true,
+    "externalEmailAccepted": false
   },
   "m2BusinessAcceptance": {
-    "approvalExit": 2, "failureType": "ValueError", "rulesRestored": true,
-    "timeoutAccepted": false, "originalBusinessChainsAccepted": false
+    "runtimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
+    "toolSourceCommit": "ae21d54",
+    "approvalExit": 0,
+    "approvalBookingId": 10,
+    "conflictBookingId": 12,
+    "overlayTicketId": 5,
+    "timeoutExit": 0,
+    "expiredBookingId": 13,
+    "cancellationTimeoutBookingId": 14,
+    "businessExit": 0,
+    "m2BookingId": 17,
+    "m3TicketId": 6,
+    "independentM2BookingId": 18,
+    "rulesRestored": true,
+    "lockReleased": true,
+    "originalBusinessChainsAccepted": true
   },
   "remaining": [
-    "M2 complete cloud approval, cancellation, timeout and original two chains",
     "M3 complete cloud lifecycle, escalation, source isolation and DEAD recovery",
     "latest candidate response loss, restart, concurrency and five-second measurements",
     "M1 natural reminders, violation, device and day rollover",
@@ -82,7 +137,20 @@
     "human process materials and business policy decisions"
   ],
   "ucg": {
-    "findings": [], "verification": "not_applicable", "rules": "unconfirmed",
-    "manifestAvailable": false, "passedClaimed": false
+    "findings": [],
+    "verification": "not_applicable",
+    "rules": "unconfirmed",
+    "manifestAvailable": false,
+    "passedClaimed": false
+  },
+  "m1NaturalAcceptance": {
+    "beforeReminderDelivered": true,
+    "deviceCheckinAccepted": true,
+    "violationAuditAndReleaseObserved": true,
+    "globalConfigurationsRestored": true,
+    "fullToolPassed": false,
+    "failure": "SCHEDULE_CHANGED: past requested schedule returned null",
+    "crossDayAccepted": false,
+    "rotationAndRevocationAccepted": false
   }
 }
