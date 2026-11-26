@@ -200,7 +200,6 @@ class TicketReplayBoundaryHttpTest {
         return copy;
     }
     static void respond(HttpExchange exchange, Object body) throws java.io.IOException {
-        exchange.getRequestBody().readAllBytes();
         byte[] bytes = TicketFixture.JSON.writeValueAsBytes(body);
         exchange.getResponseHeaders().set("Content-Type", "application/json");
         exchange.sendResponseHeaders(200, bytes.length);
