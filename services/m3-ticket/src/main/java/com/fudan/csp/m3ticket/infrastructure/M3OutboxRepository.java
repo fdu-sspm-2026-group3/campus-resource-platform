@@ -3,6 +3,7 @@ package com.fudan.csp.m3ticket.infrastructure;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fudan.csp.m3ticket.domain.ticket.OutboxAction;
+import com.fudan.csp.m3ticket.domain.ticket.TransitionOutcome.DownstreamEffect;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -131,10 +132,16 @@ public class M3OutboxRepository {
 
     /** attempts is the fencing generation; an expired worker cannot change a newer claim. */
     public boolean markSent(OutboxRow row, Instant now) {
+        return markSent(row, now, null);
+    }
+
+    public boolean markSent(OutboxRow row, Instant now, DownstreamEffect effect) {
+        String result = effect == null ? null : effectJson(effect, row.action());
         return named.update("UPDATE m3_outbox SET status = 'SENT', sent_at = :now, updated_at = :now,"
-                        + " last_error = NULL WHERE id = :id AND status = 'PENDING' AND attempts = :attempts",
+                        + " last_error = NULL, effect_result = CAST(:effect AS jsonb)"
+                        + " WHERE id = :id AND status = 'PENDING' AND attempts = :attempts",
                 new MapSqlParameterSource("id", row.id()).addValue("attempts", row.attempts())
-                        .addValue("now", at(now))) == 1;
+                        .addValue("effect", result).addValue("now", at(now))) == 1;
     }
 
     /** 按 docs/02 §9.3 的退避表安排下一次重试。 */
@@ -156,13 +163,55 @@ public class M3OutboxRepository {
     }
 
     public Optional<WritebackState> findWriteback(long ticketId, OutboxAction action) {
-        return named.query("SELECT id, status FROM m3_outbox WHERE ticket_id = :ticketId AND action = :action",
+        return named.query("SELECT id, status, effect_result::text FROM m3_outbox"
+                        + " WHERE ticket_id = :ticketId AND action = :action",
                 new MapSqlParameterSource("ticketId", ticketId).addValue("action", action.name()),
-                (rs, index) -> new WritebackState(rs.getLong("id"), rs.getString("status")))
+                (rs, index) -> new WritebackState(rs.getLong("id"), rs.getString("status"),
+                        readEffect(rs.getString("effect_result"), action)))
                 .stream().findFirst();
     }
 
-    public record WritebackState(long id, String status) {}
+    public record WritebackState(long id, String status, DownstreamEffect effect) {}
+
+    private String effectJson(DownstreamEffect effect, OutboxAction action) {
+        try {
+            String value = json.writeValueAsString(effect);
+            readEffect(value, action);
+            return value;
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalStateException("无法保存写回成功效果", invalid);
+        }
+    }
+
+    /** Missing legacy snapshots remain unknown; malformed snapshots must never fabricate success. */
+    private DownstreamEffect readEffect(String value, OutboxAction action) {
+        if (value == null) return null;
+        try {
+            var body = json.readTree(value);
+            if (!body.isObject() || !action.isRoomAction()
+                    || !body.path("action").asText().equals(action.name())
+                    || !body.path("applied").isBoolean() || !body.path("applied").booleanValue()) {
+                throw new IllegalArgumentException("非法写回成功效果");
+            }
+            boolean blocking = action == OutboxAction.BLOCK_ROOM;
+            var count = body.path(blocking ? "affectedSeatCount" : "restoredSeatCount");
+            var seats = body.path("stillBlockedSeats");
+            if (!count.isIntegralNumber() || !count.canConvertToInt() || count.intValue() < 0
+                    || !seats.isArray()) throw new IllegalArgumentException("非法写回数量");
+            List<Long> remaining = new java.util.ArrayList<>();
+            for (var seat : seats) {
+                if (!seat.isIntegralNumber() || !seat.canConvertToLong() || seat.longValue() < 1) {
+                    throw new IllegalArgumentException("非法阻断座位");
+                }
+                remaining.add(seat.longValue());
+            }
+            if (blocking && !remaining.isEmpty()) throw new IllegalArgumentException("下架效果不能包含恢复座位");
+            return new DownstreamEffect(action.asDownstream(), true, blocking ? count.intValue() : null,
+                    blocking ? null : count.intValue(), List.copyOf(remaining));
+        } catch (JsonProcessingException | IllegalArgumentException invalid) {
+            throw new IllegalStateException("持久写回效果无效", invalid);
+        }
+    }
 
     /**
      * 已知永远发不出去时直接置 DEAD（例如通知收件人算不出来）。

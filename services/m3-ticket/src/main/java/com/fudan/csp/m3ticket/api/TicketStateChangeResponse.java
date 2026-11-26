@@ -1,5 +1,6 @@
 package com.fudan.csp.m3ticket.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fudan.csp.m3ticket.domain.ticket.DownstreamAction;
 import com.fudan.csp.m3ticket.domain.ticket.TicketNoPolicy;
 import com.fudan.csp.m3ticket.domain.ticket.TicketStateChange;
@@ -11,8 +12,8 @@ import java.util.List;
 /**
  * 状态变更响应（契约 {@code TicketStateChangeResponse}）。
  *
- * <p>{@code downstream} 只在真的调用了 M1 时出现：派单、完工、退回都没有副作用，
- * 省略该字段而不是下发 {@code null} —— 前端不必区分"没有副作用"和"有但没生效"。</p>
+ * <p>{@code downstream} 来自已确认的持久效果；历史未记录和无写回动作显式为null。
+ * 仅此nullable属性改变省略规则，其他属性保持原配置。</p>
  *
  * <p>{@code occurredAt} 按业务时区输出带偏移量的时间，与契约示例
  * {@code 2026-10-20T09:10:00+08:00} 一致。</p>
@@ -22,7 +23,7 @@ public record TicketStateChangeResponse(
         String ticketNo,
         TicketStatus status,
         OffsetDateTime occurredAt,
-        DownstreamEffect downstream,
+        @JsonInclude(JsonInclude.Include.ALWAYS) DownstreamEffect downstream,
         boolean alreadyProcessed) {
 
     static TicketStateChangeResponse from(TicketStateChange change) {

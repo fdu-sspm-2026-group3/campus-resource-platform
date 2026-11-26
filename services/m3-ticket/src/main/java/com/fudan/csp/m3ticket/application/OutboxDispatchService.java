@@ -139,7 +139,7 @@ public class OutboxDispatchService {
             boolean acknowledged = Boolean.TRUE.equals(transactions.execute(status -> {
                 // Use the same lock order as state transitions; HTTP has already ended.
                 if (row.action().isRoomAction()) workflow.lockById(row.ticketId()).orElseThrow();
-                if (!outbox.markSent(row, now)) return false;
+                if (!outbox.markSent(row, now, effect)) return false;
                 if (row.action().isRoomAction()) {
                     workflow.setRoomBlockActive(row.ticketId(), row.action() == OutboxAction.BLOCK_ROOM, now);
                 }
