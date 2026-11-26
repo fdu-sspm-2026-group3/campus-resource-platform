@@ -78,7 +78,8 @@ public class ReportTicketService {
         if (!fingerprint.equals(row.requestFingerprint())) {
             throw new IdempotencyConflictException(idempotencyKey, row.ticketNo());
         }
-        return new ReportedTicket(row.id(), row.ticketNo(), TicketStatus.valueOf(row.status()),
+        // Creation always persisted REPORTED; later workflow state must not change the first receipt.
+        return new ReportedTicket(row.id(), row.ticketNo(), TicketStatus.REPORTED,
                 row.roomId(), row.seatId(), FaultCategory.valueOf(row.category()),
                 row.createdAt(), true);
     }
