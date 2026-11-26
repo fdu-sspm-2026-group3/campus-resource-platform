@@ -40,6 +40,21 @@ class CloudMavenTest(unittest.TestCase):
     def module(self):
         return importlib.import_module("cloud_maven")
 
+    def test_req_p_014_parent_test_make_preserves_explicit_fixture_environment(self):
+        if os.getenv("CLOUD_MAVEN_PARENT_PROBE") == "1":
+            self.assertEqual("test", os.environ["ENV"])
+            self.assertIn("ENV=test", os.environ["MAKEFLAGS"])
+            return
+        child = dict(os.environ, CLOUD_MAVEN_PARENT_PROBE="1")
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"):
+            child.pop(name, None)
+        result = subprocess.run(["make", "--no-print-directory", "test-cloud-maven",
+                                 "ENV=test", "PYTHON=" + sys.executable],
+                                cwd=ROOT, env=child, capture_output=True, text=True, timeout=60)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Ran 7 tests", result.stderr)
+        self.assertIn("\nOK\n", result.stderr)
+
     def test_req_p_014_make_creates_private_exact_settings_idempotently_without_output(self):
         result = self.invoke()
         self.assertEqual(0, result.returncode, result.stderr)
@@ -71,6 +86,8 @@ class CloudMavenTest(unittest.TestCase):
             with self.subTest(fields=changes):
                 result = self.invoke(**changes)
                 self.assertNotEqual(0, result.returncode)
+                if changes.get("ENV") == "prod":
+                    self.assertIn("MAVEN_TEST_ONLY", result.stderr)
                 self.assertFalse(self.settings.exists())
                 self.assertNotIn("password=fixture", result.stdout + result.stderr)
 
