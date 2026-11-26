@@ -193,9 +193,12 @@ class RepoReadinessTest(unittest.TestCase):
 
     def test_req_p_013_make_without_auth_and_private_token_file_never_echo_secret(self):
         child = {key: value for key, value in os.environ.items() if key not in ("GH_TOKEN", "GITHUB_TOKEN")}
+        # This fixture models a fresh CLI call; recursive Make logging must not enter its JSON.
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"):
+            child.pop(name, None)
         child["CLOUD_REPO_TOKEN_FILE"] = ""
-        result = subprocess.run(["make", "-f", "Makefile", "-f", "scripts/cloud-tools.mk",
-                                 "cloud-repo-readiness", "PYTHON=" + sys.executable],
+        result = subprocess.run(["make", "--no-print-directory", "cloud-repo-readiness",
+                                 "PYTHON=" + sys.executable],
                                 cwd=ROOT, env=child, capture_output=True, text=True, timeout=5)
         self.assertNotEqual(0, result.returncode)
         data = json.loads(result.stdout)
