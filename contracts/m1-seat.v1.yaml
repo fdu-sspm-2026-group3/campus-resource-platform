@@ -981,7 +981,6 @@ paths:
         已注销资源的原roomId/seatId仍可查；无匹配返回空页，不依赖D-space展示信息。
         此入口不含M2整教室占用、维修阻断或开放窗口，不表示实时可用性。
       parameters:
-        - {$ref: '#/components/parameters/RequestId'}
         - {name: from, in: query, required: true, schema: {type: string, format: date}}
         - {name: to, in: query, required: true, schema: {type: string, format: date}}
         - {name: roomId, in: query, schema: {$ref: '#/components/schemas/Id'}}
