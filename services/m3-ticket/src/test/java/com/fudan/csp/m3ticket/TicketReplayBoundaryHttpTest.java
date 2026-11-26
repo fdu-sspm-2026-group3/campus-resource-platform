@@ -135,6 +135,26 @@ class TicketReplayBoundaryHttpTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM tickets", Integer.class)).isEqualTo(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"dispatch", "cancel", "rating"})
+    void req_m3_001_reportReplayAfterLaterActionsKeepsFirstReceipt(String laterAction) throws Exception {
+        var first = success("/tickets", reportBody(), "setup-report");
+        long ticket = first.path("ticketId").asLong();
+        Intent later = intent(laterAction);
+        // intent reuses the already-created report key, then performs the requested lifecycle setup.
+        assertThat(later.path()).startsWith("/tickets/" + ticket);
+        success(later.path(), later.body(), later.key());
+        var before = snapshot();
+        List<Map<String, Object>> persistedBefore = jdbc.queryForList("SELECT * FROM tickets WHERE id=?", ticket);
+        var replay = request("POST", "/tickets", reportBody(), "setup-report", "12");
+        assertThat(replay.getStatusCode().value()).isEqualTo(201);
+        assertThat(replay.getBody().path("alreadyProcessed").asBoolean()).isTrue();
+        assertThat(withoutReplay(replay.getBody())).isEqualTo(withoutReplay(first));
+        assertThat(replay.getBody().path("status").asText()).isEqualTo("REPORTED");
+        assertThat(jdbc.queryForList("SELECT * FROM tickets WHERE id=?", ticket)).isEqualTo(persistedBefore);
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
     Intent intent(String action) throws Exception {
         if ("report".equals(action)) return new Intent("/tickets", reportBody(), "target");
         long ticket = report();
