@@ -22,6 +22,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import com.fudan.csp.dnotify.application.TemplateRenderer;
+import com.fudan.csp.dnotify.domain.ErrorCode;
+import com.fudan.csp.dnotify.domain.NotifyException;
 
 /** Real authenticated HTTP and PostgreSQL; fixtures represent previously stored admin errors. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -32,6 +35,23 @@ class TemplateVariableConsistencyTest extends NotifyHttpTest {
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired TestRestTemplate rest;
     @Autowired JdbcTemplate jdbc;
+    @Autowired TemplateRenderer renderer;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"absent", "empty", "blank"})
+    void req_d_014_rendererNeverSilentlyDropsRecognizedMissingVariable(String kind) {
+        Map<String, String> values = switch (kind) {
+            case "empty" -> Map.of("required", "");
+            case "blank" -> Map.of("required", " ");
+            default -> Map.of();
+        };
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> renderer.render("${required}", values))
+                .isInstanceOfSatisfying(NotifyException.class, error -> {
+                    assertThat(error.code()).isEqualTo(ErrorCode.TEMPLATE_VARIABLE_MISSING);
+                    assertThat(error.httpStatus()).isEqualTo(400);
+                    assertThat(error.details().get("missing")).isEqualTo(List.of("required"));
+                });
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"subject", "body"})
