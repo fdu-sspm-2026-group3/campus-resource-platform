@@ -963,6 +963,48 @@ paths:
         '404': [RESOURCE_NOT_FOUND]
         '503': [UPSTREAM_UNAVAILABLE]
         '500': [INTERNAL_ERROR]
+  /operations/reservations:
+    get:
+      tags: [Statistics]
+      operationId: listResourceReservations
+      summary: 运营查询资源预约日程
+      description: |
+        REQ-M1-011、D-01。全校 M1 座位预约事实，仅返回六项资源时段字段，不返回人员资料。
+        每次用本地验签JWT的本人sub调用identity authorize核验当前STATISTICS_READ；
+        不用JWT旧权限声明或缓存放行。签名service身份保留自身服务绑定，不信任Caller-Service标头。
+        无当前权限403、身份失效401、身份不可用或协议无效503；本人预约历史入口不变。
+        from/to为Asia/Shanghai日期，区间[from,to)，to>from，最多31天。
+        按预约timeFrom<区间结束且timeTo>区间开始重叠筛选，返回完整原时段，不裁剪。
+        roomId/seatId/status可选且取交集，默认含全部五种当前预约状态。
+        仅接受列出的查询参数，不接受userId/studentId或任何其他参数。
+        按timeFrom、reservationId升序；count和items在同一本库只读快照内，跨页请求不保证冻结。
+        已注销资源的原roomId/seatId仍可查；无匹配返回空页，不依赖D-space展示信息。
+        此入口不含M2整教室占用、维修阻断或开放窗口，不表示实时可用性。
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+        - {name: roomId, in: query, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: seatId, in: query, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: status, in: query, schema: {type: string, enum: [RESERVED, CHECKED_IN, COMPLETED, VIOLATED, CANCELLED]}}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+      responses:
+        '200':
+          description: 当前授权的资源预约分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResourceReservationPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '503': [UPSTREAM_UNAVAILABLE]
+        '500': [INTERNAL_ERROR]
   /statistics/rooms:
     get:
       tags: [Statistics]
@@ -1469,6 +1511,26 @@ components:
             properties:
               hour: {type: integer, minimum: 0, maximum: 23}
               reservedSeatHours: {type: number, minimum: 0}
+    ResourceReservation:
+      type: object
+      additionalProperties: false
+      required: [reservationId, roomId, seatId, timeFrom, timeTo, status]
+      properties:
+        reservationId: {$ref: '#/components/schemas/Id'}
+        roomId: {$ref: '#/components/schemas/Id'}
+        seatId: {$ref: '#/components/schemas/Id'}
+        timeFrom: {type: string, format: date-time}
+        timeTo: {type: string, format: date-time}
+        status: {type: string, enum: [RESERVED, CHECKED_IN, COMPLETED, VIOLATED, CANCELLED]}
+    ResourceReservationPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, size, total]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ResourceReservation'}}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        total: {type: integer, format: int64, minimum: 0}
     StatisticsResult:
       type: object
       required: [version, timezone, from, to, rooms]

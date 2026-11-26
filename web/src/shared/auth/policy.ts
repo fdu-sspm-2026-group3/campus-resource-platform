@@ -4,6 +4,7 @@ const policies: Record<string, string[]> = {
   '/admin/room': ['ROOM_BOOKING_APPROVE'],
   '/admin/seat': ['SPACE_ADMIN', 'STATISTICS_READ', 'SEAT_STATE_HISTORY_READ'],
   '/admin/operations/statistics': ['STATISTICS_READ'],
+  '/admin/operations/reservations': ['STATISTICS_READ'],
   '/admin/operations/violations': ['SEAT_VIOLATION_READ_ALL'],
   '/admin/operations/history': ['SEAT_STATE_HISTORY_READ'],
   '/admin/ticket': ['TICKET_DISPATCH', 'TICKET_MANAGE'],

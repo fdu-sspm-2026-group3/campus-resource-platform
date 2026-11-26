@@ -60,6 +60,11 @@ const routes: RouteRecordRaw[] = [
 
   // ---- 管理端 /admin/* -------------------------------------------------------
   {
+    path: '/admin/operations/reservations',
+    name: 'admin-operations-reservations',
+    component: () => import('@/admin/operations/Reservations.vue'),
+  },
+  {
     path: '/admin/operations/statistics',
     name: 'admin-operations-statistics',
     component: () => import('@/admin/operations/Statistics.vue'),
