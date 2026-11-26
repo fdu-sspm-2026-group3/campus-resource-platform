@@ -176,6 +176,21 @@ class RepoReadinessTest(unittest.TestCase):
         self.assertEqual("unknown", value["checks"]["testVariables"]["state"])
         self.assertEqual("GITHUB_PAGE_LIMIT", value["checks"]["testVariables"]["code"])
 
+    def test_req_p_013_parent_make_directory_output_does_not_pollute_readiness_json(self):
+        if os.getenv("CLOUD_REPO_PARENT_PROBE") == "1":
+            self.assertEqual("test", os.environ["ENV"])
+            self.assertIn("w", os.environ["MAKEFLAGS"].split()[0])
+            return
+        child = dict(os.environ, CLOUD_REPO_PARENT_PROBE="1")
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"):
+            child.pop(name, None)
+        result = subprocess.run(["make", "--print-directory", "test-cloud-repo-readiness",
+                                 "ENV=test", "PYTHON=" + sys.executable],
+                                cwd=ROOT, env=child, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("Ran 9 tests", result.stderr)
+        self.assertIn("\nOK\n", result.stderr)
+
     def test_req_p_013_make_without_auth_and_private_token_file_never_echo_secret(self):
         child = {key: value for key, value in os.environ.items() if key not in ("GH_TOKEN", "GITHUB_TOKEN")}
         child["CLOUD_REPO_TOKEN_FILE"] = ""
