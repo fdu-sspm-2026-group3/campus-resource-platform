@@ -66,6 +66,11 @@ public class RateTicketService {
 
         TicketRow ticket = tickets.lockById(ticketId)
                 .orElseThrow(() -> new TicketNotFoundException(ticketId));
+        // A same-key caller may have committed while this request waited for the ticket row.
+        recorded = ratings.findByIdempotencyKey(idempotencyKey);
+        if (recorded.isPresent()) {
+            return replay(recorded.get(), ticketId, operatorId, fingerprint, idempotencyKey);
+        }
         if (ticket.reporterId() != operatorId) {
             throw new NotReporterException(ticketId, operatorId);
         }
