@@ -143,7 +143,7 @@
     "originalBusinessChainsAccepted": true
   },
   "remaining": [
-    "M3 complete cloud lifecycle, escalation, source isolation and DEAD recovery",
+    "latest runtime M3 response loss, restart, human DEAD recovery and historical independent payload proof",
     "latest candidate response loss, restart, concurrency and five-second measurements",
     "M1 natural reminders, violation, device and day rollover",
     "375px real browser acceptance",
@@ -171,7 +171,7 @@
   "remotePublication": {
     "published": true,
     "branch": "feature/REQ-X-011-project-closeout",
-    "verifiedSourceCommit": "f214ddb5d2a44bd315defe1575372fb2f36f95fa",
+    "verifiedSourceCommit": "b037097dbc26474f92c17b461e5395fe8b06b321",
     "mainChangedByThisWork": false,
     "testTagsPublished": false
   },
@@ -202,8 +202,9 @@
     "historicalUnreceivedSystemRepairMigration": "V9",
     "receivedHistoryModified": false,
     "migrationRealPostgresTestsPassed": 3,
-    "cloudNewAcceptance": "running",
-    "historicalEventsAccepted": false
+    "cloudNewAcceptance": "passed",
+    "historicalEventsAccepted": true,
+    "historicalOriginalPayloadProof": "pending: pre-migration artifact unavailable"
   },
   "githubRunner": {
     "installed": true,
@@ -213,5 +214,25 @@
     "registered": false,
     "online": false,
     "managementAuthenticated": false
+  },
+  "m3V045Acceptance": {
+    "candidate": "485365273f0616932458e5fd884798ebb21f56da",
+    "exit": 0,
+    "status": "PASSED_WITH_PENDING_HISTORICAL_PROOF",
+    "roomId": 8,
+    "ticketId": 7,
+    "exactAuditEvents": 7,
+    "exactReceiptReplays": 6,
+    "sentLogNotifications": 5,
+    "systemActorExplicitNull": true,
+    "sourceReleased": true,
+    "oldSystemEventsAccepted": [
+      "m3-ticket:transition:19",
+      "m3-ticket:transition:21"
+    ],
+    "oldReceivedEventsUnchanged": 9,
+    "originalHistoricalPayloadIndependentlyProved": false,
+    "restored": true,
+    "lockReleased": true
   }
 }
