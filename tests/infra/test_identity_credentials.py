@@ -52,7 +52,7 @@ class TransportStub(BaseHTTPRequestHandler):
                 self.reply(401, {"code": "BAD_CREDENTIALS"})
             else:
                 subject = 999 if state["bad_subject"] else 101
-                issued = token(subject, "m1-seat", state["ttl"])
+                issued = token(subject, state.get("token_service", state.get("service", "m1-seat")), state["ttl"])
                 state["service_tokens"].append(issued)
                 self.reply(200, {"accessToken": issued, "expiresIn": state["ttl"], "user": {"id": subject}})
         elif path == "service-accounts":

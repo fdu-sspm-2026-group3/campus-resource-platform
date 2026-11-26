@@ -24,7 +24,7 @@ class IdentityApplyTest(unittest.TestCase):
         stub = binary / "docker"
         stub.write_text("#!/usr/bin/env python3\nimport json,os,sys\nfrom pathlib import Path\n"
                         "Path(os.environ['CAPTURE_DOCKER']).write_text(json.dumps({'args':sys.argv[1:],"
-                        "'leaked':any(k in os.environ for k in ['D_SPACE_AUDIT_TOKEN','D_IDENTITY_AUDIT_TOKEN','M1_CHECKIN_CONFIG_TOKEN'])}))\n")
+                        "'leaked':any(k in os.environ for k in ['D_SPACE_AUDIT_TOKEN','D_IDENTITY_AUDIT_TOKEN','M1_CHECKIN_CONFIG_TOKEN','M1_M2_SERVICE_TOKEN'])}))\n")
         stub.chmod(0o700)
         self.environment = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
                                 CAPTURE_DOCKER=str(self.capture), D_IDENTITY_AUDIT_TOKEN="old.shell.token",
@@ -55,7 +55,7 @@ class IdentityApplyTest(unittest.TestCase):
         self.assertFalse(data["leaked"])
 
     def test_req_d_004_apply_rejects_unwired_service_without_docker_call(self):
-        result = self.run_apply(service="m2-room")
+        result = self.run_apply(service="m3-ticket")
         self.assertNotEqual(0, result.returncode)
         self.assertIn("UNWIRED_CONSUMER", result.stderr)
         self.assertFalse(self.capture.exists())
