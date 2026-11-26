@@ -90,7 +90,10 @@ public class DispatchTicketService {
         notifications.dispatched(ticket);
         notifications.assigned(ticket, command.assigneeId(), appended.orElseThrow());
         audit.transition(ticket.id(), planned.action(), now);
-        return new TicketStateChange(ticket.id(), ticket.ticketNo(), planned.targetStatus(), now, false);
+        RecordedTransition persisted = repository.findTransitionByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> new IllegalStateException("已写入派单但回读不到首次回执"));
+        return new TicketStateChange(ticket.id(), ticket.ticketNo(), planned.targetStatus(),
+                persisted.occurredAt(), false);
     }
 
     /**

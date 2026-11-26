@@ -112,7 +112,9 @@ public class TicketTransitionWriter {
             notifications.acceptance(ticket, command.action() == TicketAction.ACCEPT, command.note(), appended.orElseThrow());
         }
         audit.transition(ticket.id(), command.action().name(), now);
-        return new Applied(ticket.id(), ticket.ticketNo(), target, now, false);
+        RecordedTransition persisted = repository.findTransitionByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> new IllegalStateException("已写入流转但回读不到首次回执"));
+        return new Applied(ticket.id(), ticket.ticketNo(), target, persisted.occurredAt(), false);
     }
 
     /**
