@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import { onMounted } from 'vue'
+import { identitySession } from '@/shared/auth/session'
+import { useNotifications } from './model'
+import './notifications.css'
+const { items, total, unreadCount, page, unreadOnly, loading, saving, reading, channels, available,
+  error, notice, load, read, savePreferences, choosePage, filterUnread } = useNotifications()
+const time = (value: string) => new Date(value).toLocaleString('zh-CN')
+onMounted(() => { void load() })
+</script>
+
+<template>
+  <main class="notification-center">
+    <header>
+      <h1>我的通知</h1>
+      <p>查看发给你的通知。未读 {{ unreadCount }} 条。</p>
+    </header>
+    <p v-if="!identitySession.profile.value" role="status">请登录后查看通知。</p>
+    <div class="notification-toolbar">
+      <label><input v-model="unreadOnly" type="checkbox" @change="filterUnread">只看未读</label>
+      <button type="button" :disabled="loading" @click="load">刷新通知</button>
+    </div>
+    <p v-if="error" role="alert" class="notification-error">{{ error }}</p>
+    <p v-if="notice" role="status">{{ notice }}</p>
+    <p v-if="loading" role="status">正在加载通知…</p>
+    <p v-else-if="!items.length">暂无通知。</p>
+    <ol class="notification-list">
+      <li v-for="item in items" :key="item.messageId">
+        <article :aria-label="item.subject">
+          <h2>{{ item.subject }}</h2>
+          <p class="notification-body">{{ item.body }}</p>
+          <p class="notification-meta">
+            {{ time(item.createdAt) }} · {{ item.readAt ? '已读' : '未读' }} ·
+            {{ item.channel === 'EMAIL' ? '邮件' : '站内通知' }}
+          </p>
+          <p v-if="item.status === 'FAILED'">外部渠道投递未成功，你仍可在此查看通知。</p>
+          <button v-if="!item.readAt" type="button" :disabled="reading.includes(item.messageId)"
+            @click="read(item)">{{ reading.includes(item.messageId) ? '正在标记…' : '标记已读' }}</button>
+        </article>
+      </li>
+    </ol>
+    <nav aria-label="通知分页" class="notification-toolbar">
+      <button type="button" :disabled="loading || page === 0" @click="choosePage(page - 1)">上一页</button>
+      <span>第 {{ page + 1 }} 页 · 共 {{ total }} 条</span>
+      <button type="button" :disabled="loading || (page + 1) * 20 >= total" @click="choosePage(page + 1)">下一页</button>
+    </nav>
+    <section class="notification-preferences" aria-labelledby="notify-preference-title">
+      <h2 id="notify-preference-title">渠道偏好</h2>
+      <p>设置自动通知的优先顺序。不可用渠道会跳过，投递失败时使用后备渠道。</p>
+      <label for="notify-preference">优先渠道</label>
+      <select id="notify-preference" :disabled="saving"
+        :value="channels[0] ?? 'DEFAULT'"
+        @change="channels = ($event.target as HTMLSelectElement).value === 'DEFAULT' ? []
+          : ($event.target as HTMLSelectElement).value === 'EMAIL' ? ['EMAIL', 'LOG'] : ['LOG', 'EMAIL']">
+        <option value="DEFAULT">使用默认顺序</option>
+        <option value="LOG">站内通知优先</option>
+        <option value="EMAIL">邮件优先</option>
+      </select>
+      <p v-if="available.length">邮件渠道：{{ available.some(c => c.channel === 'EMAIL' && c.enabled) ? '已配置' : '未配置或停用' }}。</p>
+      <p>邮件地址由业务服务提供；此处不收集或修改个人邮箱。</p>
+      <button type="button" :disabled="saving || !identitySession.profile.value" @click="savePreferences">
+        {{ saving ? '正在保存…' : '保存偏好' }}
+      </button>
+    </section>
+  </main>
+</template>

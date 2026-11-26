@@ -1,6 +1,8 @@
 package com.fudan.csp.m3ticket.application;
 
 import com.fudan.csp.m3ticket.domain.ticket.DispatchCommand;
+import com.fudan.csp.m3ticket.domain.ErrorCode;
+import com.fudan.csp.m3ticket.domain.ManagementException;
 import com.fudan.csp.m3ticket.domain.ticket.IdempotencyConflictException;
 import com.fudan.csp.m3ticket.domain.ticket.IllegalStateTransitionException;
 import com.fudan.csp.m3ticket.domain.ticket.ReassignNotAllowedException;
@@ -44,13 +46,15 @@ public class DispatchTicketService {
     private final RequestFingerprint fingerprints;
     private final TicketNotificationService notifications;
     private final Clock clock;
+    private final TicketAuditService audit;
 
     public DispatchTicketService(TicketWorkflowRepository repository, RequestFingerprint fingerprints,
-            TicketNotificationService notifications, Clock clock) {
+            TicketNotificationService notifications, Clock clock, TicketAuditService audit) {
         this.repository = repository;
         this.fingerprints = fingerprints;
         this.notifications = notifications;
         this.clock = clock;
+        this.audit = audit;
     }
 
     @Transactional
@@ -87,7 +91,11 @@ public class DispatchTicketService {
         // 通知只入队（同一事务），由后台在事务外发出：通知失败不能让派单失败（R-33）
         notifications.dispatched(ticket);
         notifications.assigned(ticket, command.assigneeId(), appended.orElseThrow());
-        return new TicketStateChange(ticket.id(), ticket.ticketNo(), planned.targetStatus(), now, false);
+        audit.transition(ticket.id(), planned.action(), now);
+        RecordedTransition persisted = repository.findTransitionByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> new IllegalStateException("已写入派单但回读不到首次回执"));
+        return new TicketStateChange(ticket.id(), ticket.ticketNo(), planned.targetStatus(),
+                persisted.occurredAt(), false);
     }
 
     /**
@@ -132,8 +140,23 @@ public class DispatchTicketService {
     private TicketStateChange replay(RecordedTransition stored, DispatchCommand command, String fingerprint,
             String idempotencyKey) {
         String expectedAction = command.reassign() ? ACTION_REASSIGN : TicketAction.DISPATCH.name();
+        return replay(stored, command.ticketId(), command.operatorId(), expectedAction, fingerprint, idempotencyKey);
+    }
+
+    public TicketStateChange replayAuto(long ticketId, long actor, boolean reassign, String key, String rawBody) {
+        var stored = repository.findTransitionByIdempotencyKey(key).orElseThrow();
+        return replay(stored, ticketId, actor, reassign ? ACTION_REASSIGN : TicketAction.DISPATCH.name(),
+                fingerprints.of(rawBody), key);
+    }
+
+    private TicketStateChange replay(RecordedTransition stored, long ticketId, long actor, String expectedAction,
+            String fingerprint, String idempotencyKey) {
+        if (!java.util.Objects.equals(stored.operatorId(), actor)) {
+            throw new ManagementException(ErrorCode.FORBIDDEN_MISSING_PERMISSION, 403,
+                    "只有原操作主体可以读取幂等回执");
+        }
         if (!fingerprint.equals(stored.requestFingerprint())
-                || stored.ticketId() != command.ticketId()
+                || stored.ticketId() != ticketId
                 || !expectedAction.equals(stored.action())) {
             throw new IdempotencyConflictException(idempotencyKey, stored.ticketNo());
         }

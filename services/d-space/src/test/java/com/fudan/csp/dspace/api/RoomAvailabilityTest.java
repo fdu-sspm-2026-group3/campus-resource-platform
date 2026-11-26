@@ -65,6 +65,7 @@ class RoomAvailabilityTest {
     static void identity(DynamicPropertyRegistry registry) {
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri",
                 () -> "http://localhost:" + JWKS.getAddress().getPort() + "/jwks");
+        registry.add("dspace.d-identity.base-url", () -> "http://localhost:" + JWKS.getAddress().getPort());
     }
     @AfterAll static void closeJwks() { JWKS.stop(0); }
 
@@ -396,6 +397,12 @@ class RoomAvailabilityTest {
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
                 try (var output = exchange.getResponseBody()) { output.write(body); }
+            });
+            server.createContext("/authorize", exchange -> {
+                byte[] reply = "{\"allowed\":true,\"reason\":\"TEST\",\"matchedRoles\":[]}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, reply.length);
+                try (var output = exchange.getResponseBody()) { output.write(reply); }
             });
             server.start();
             return server;

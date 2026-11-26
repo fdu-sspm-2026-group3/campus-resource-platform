@@ -1,22 +1,46 @@
 package com.fudan.csp.dnotify.application;
 
 import java.util.Map;
+import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
+import com.fudan.csp.dnotify.domain.ErrorCode;
+import com.fudan.csp.dnotify.domain.NotifyException;
 
 /**
  * 模板渲染：把 {@code ${var}} 占位替换为变量值。
  *
- * <p><b>变量校验不在这里</b>：由 {@code MessageService.validateVariables} 在渲染前完成
- * （缺失即抛 {@code TEMPLATE_VARIABLE_MISSING}，REQ-D-014）。本类的空串兜底只用于
- * 防御性编程，正常路径不会走到。</p>
+ * <p>管理保存和新消息受理共用占位声明校验；渲染时仍拒绝缺值，
+ * 防止任何调用路径产生静默缺字的通知（REQ-D-014）。</p>
  */
 @Component
 public class TemplateRenderer {
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([A-Za-z0-9_]+)}");
+
+    public static void validateDefinition(String subject, String body, List<String> declared) {
+        if (declared == null || declared.stream().anyMatch(name -> name == null)) {
+            throw new NotifyException(ErrorCode.INVALID_ARGUMENT, 400,
+                    "模板 variables 必须是非 null 字符串清单", Map.of("field", "variables"));
+        }
+        var undeclared = new LinkedHashSet<String>();
+        for (String text : new String[] {subject, body}) {
+            if (text == null) continue;
+            Matcher matcher = PLACEHOLDER.matcher(text);
+            while (matcher.find()) {
+                String name = matcher.group(1);
+                if (!declared.contains(name)) undeclared.add(name);
+            }
+        }
+        if (!undeclared.isEmpty()) {
+            throw new NotifyException(ErrorCode.INVALID_ARGUMENT, 400,
+                    "模板占位符必须在 variables 中声明",
+                    Map.of("undeclared", List.copyOf(undeclared)));
+        }
+    }
 
     public String render(String template, Map<String, String> variables) {
         if (template == null) {
@@ -27,8 +51,11 @@ public class TemplateRenderer {
         while (m.find()) {
             String key = m.group(1);
             String value = variables == null ? null : variables.get(key);
-            // 兜底：正常路径已被 validateVariables 拦截，这里只是防止 NPE
-            m.appendReplacement(sb, Matcher.quoteReplacement(value == null ? "" : value));
+            if (value == null || value.isBlank()) {
+                throw new NotifyException(ErrorCode.TEMPLATE_VARIABLE_MISSING, 400,
+                        "模板变量缺失", Map.of("missing", List.of(key)));
+            }
+            m.appendReplacement(sb, Matcher.quoteReplacement(value));
         }
         m.appendTail(sb);
         return sb.toString();

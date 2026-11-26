@@ -16,9 +16,11 @@ public class BookingSubmissionService {
     private final BookingSubmissionWriter writer;
     private final SubmissionChecksClient checks;
     private final ObjectMapper json;
+    private final ApprovalRuleSelector selector;
 
-    public BookingSubmissionService(BookingSubmissionWriter writer, SubmissionChecksClient checks, ObjectMapper json) {
-        this.writer = writer; this.checks = checks; this.json = json;
+    public BookingSubmissionService(BookingSubmissionWriter writer, SubmissionChecksClient checks, ObjectMapper json,
+            ApprovalRuleSelector selector) {
+        this.writer = writer; this.checks = checks; this.json = json; this.selector = selector;
     }
 
     /** Authorization filter executes before this service, including successful receipt replay. */
@@ -28,12 +30,12 @@ public class BookingSubmissionService {
         String hash = hash(body);
         var prior = writer.replay(applicant, key, hash);
         if (prior.isPresent()) return prior.get();
-        checks.room(request.roomId(), userToken, trace);
+        var room = checks.room(request.roomId(), userToken, trace);
         var config = checks.duration(request.roomId(), userToken, trace);
         request.requireDuration(config.minutes());
-        writer.requireFlow(request.roomId());
+        selector.select(request, room);
         checks.availability(request, trace);
-        return writer.create(applicant, key, hash, request, config, trace);
+        return writer.create(applicant, key, hash, request, config, room, trace);
     }
 
     private String hash(JsonNode body) {

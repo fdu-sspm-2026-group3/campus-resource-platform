@@ -4,6 +4,7 @@ import com.fudan.csp.m3ticket.domain.ticket.FaultCategory;
 import com.fudan.csp.m3ticket.domain.ticket.IdempotencyConflictException;
 import com.fudan.csp.m3ticket.domain.ticket.ReportTicketCommand;
 import com.fudan.csp.m3ticket.domain.ticket.ReportedTicket;
+import com.fudan.csp.m3ticket.domain.ticket.NotReporterException;
 import com.fudan.csp.m3ticket.domain.ticket.TicketNoPolicy;
 import com.fudan.csp.m3ticket.domain.ticket.TicketStatus;
 import com.fudan.csp.m3ticket.infrastructure.TicketRepository;
@@ -30,11 +31,13 @@ public class ReportTicketService {
     private final TicketRepository repository;
     private final RequestFingerprint fingerprints;
     private final Clock clock;
+    private final TicketAuditService audit;
 
-    public ReportTicketService(TicketRepository repository, RequestFingerprint fingerprints, Clock clock) {
+    public ReportTicketService(TicketRepository repository, RequestFingerprint fingerprints, Clock clock, TicketAuditService audit) {
         this.repository = repository;
         this.fingerprints = fingerprints;
         this.clock = clock;
+        this.audit = audit;
     }
 
     @Transactional
@@ -43,7 +46,7 @@ public class ReportTicketService {
 
         Optional<StoredTicket> existing = repository.findByIdempotencyKey(idempotencyKey);
         if (existing.isPresent()) {
-            return replay(existing.get(), fingerprint, idempotencyKey);
+            return replay(existing.get(), command.reporterId(), fingerprint, idempotencyKey);
         }
 
         Instant now = clock.instant();
@@ -56,20 +59,27 @@ public class ReportTicketService {
             // 并发下另一个同键请求先落地：唯一索引让本次插入变成空操作，按其指纹判定重放或冲突
             StoredTicket row = repository.findByIdempotencyKey(idempotencyKey)
                     .orElseThrow(() -> new IllegalStateException("幂等键冲突但回读不到工单"));
-            return replay(row, fingerprint, idempotencyKey);
+            return replay(row, command.reporterId(), fingerprint, idempotencyKey);
         }
 
         long ticketId = insertedId.get();
         repository.insertReportTransition(ticketId, command.reporterId(), now);
+        audit.transition(ticketId, "REPORT", now);
+        StoredTicket persisted = repository.findByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> new IllegalStateException("已写入工单但回读不到首次回执"));
         return new ReportedTicket(ticketId, ticketNo, TicketStatus.REPORTED, command.roomId(),
-                command.seatId(), command.category(), now, false);
+                command.seatId(), command.category(), persisted.createdAt(), false);
     }
 
-    private ReportedTicket replay(StoredTicket row, String fingerprint, String idempotencyKey) {
+    private ReportedTicket replay(StoredTicket row, long reporterId, String fingerprint, String idempotencyKey) {
+        if (row.reporterId() != reporterId) {
+            throw new NotReporterException(row.id(), reporterId);
+        }
         if (!fingerprint.equals(row.requestFingerprint())) {
             throw new IdempotencyConflictException(idempotencyKey, row.ticketNo());
         }
-        return new ReportedTicket(row.id(), row.ticketNo(), TicketStatus.valueOf(row.status()),
+        // Creation always persisted REPORTED; later workflow state must not change the first receipt.
+        return new ReportedTicket(row.id(), row.ticketNo(), TicketStatus.REPORTED,
                 row.roomId(), row.seatId(), FaultCategory.valueOf(row.category()),
                 row.createdAt(), true);
     }

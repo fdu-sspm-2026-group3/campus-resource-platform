@@ -33,9 +33,10 @@ public class TicketRatingRepository {
                 rs.getInt("score"),
                 rs.getString("comment"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                rs.getString("request_fingerprint"));
+                rs.getString("request_fingerprint"),
+                rs.getLong("rated_by"));
         List<StoredRating> rows = named.query(
-                "SELECT ticket_id, score, comment, created_at, request_fingerprint"
+                "SELECT ticket_id, score, comment, created_at, request_fingerprint, rated_by"
                         + " FROM ticket_ratings WHERE idempotency_key = :key",
                 new MapSqlParameterSource("key", idempotencyKey), mapper);
         return rows.stream().findFirst();
@@ -67,6 +68,6 @@ public class TicketRatingRepository {
 
     /** 已落库的评价。 */
     public record StoredRating(long ticketId, int score, String comment, Instant createdAt,
-            String requestFingerprint) {
+            String requestFingerprint, long ratedBy) {
     }
 }

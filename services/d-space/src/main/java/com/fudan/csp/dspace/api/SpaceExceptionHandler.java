@@ -13,6 +13,10 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 public class SpaceExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(SpaceExceptionHandler.class);
+    @ExceptionHandler(com.fudan.csp.dspace.domain.ManagementFailure.class)
+    public ResponseEntity<ApiError> management(com.fudan.csp.dspace.domain.ManagementFailure e, HttpServletRequest request) {
+        return ResponseEntity.status(e.status()).body(ApiError.of(e.code(), "空间管理操作未完成：" + e.code(), request));
+    }
     @ExceptionHandler({Missing.class, NoResourceFoundException.class})
     public ResponseEntity<ApiError> missing(Exception e, HttpServletRequest request) {
         return ResponseEntity.status(404).body(ApiError.of("RESOURCE_NOT_FOUND", "资源不存在或已注销", request));

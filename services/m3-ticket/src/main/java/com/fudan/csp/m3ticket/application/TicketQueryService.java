@@ -1,5 +1,6 @@
 package com.fudan.csp.m3ticket.application;
 
+import com.fudan.csp.m3ticket.domain.InvalidArgumentException;
 import com.fudan.csp.m3ticket.domain.ticket.TicketAccessDeniedException;
 import com.fudan.csp.m3ticket.domain.ticket.TicketNotFoundException;
 import com.fudan.csp.m3ticket.infrastructure.TicketQueryRepository;
@@ -9,6 +10,7 @@ import com.fudan.csp.m3ticket.infrastructure.TicketQueryRepository.SummaryRow;
 import com.fudan.csp.m3ticket.infrastructure.TicketQueryRepository.TimelineRow;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,11 +45,15 @@ public class TicketQueryService {
     @Transactional(readOnly = true)
     public PageView list(long viewerId, boolean admin, List<String> statuses, String category,
             Long assigneeId, Long reporterId, Instant from, Instant to, int page, int size) {
-        int safeSize = Math.min(Math.max(size, 1), 100);
-        int safePage = Math.max(page, 0);
+        if (page < 0) {
+            throw new InvalidArgumentException("page 必须大于等于 0", Map.of("field", "page"));
+        }
+        if (size < 1 || size > 100) {
+            throw new InvalidArgumentException("size 必须在 1～100 之间", Map.of("field", "size"));
+        }
         Page result = repository.list(viewerId, admin, statuses, category, assigneeId, reporterId,
-                from, to, safePage * safeSize, safeSize);
-        return new PageView(result.items(), safePage, safeSize, result.total());
+                from, to, (long) page * size, size);
+        return new PageView(result.items(), page, size, result.total());
     }
 
     @Transactional(readOnly = true)

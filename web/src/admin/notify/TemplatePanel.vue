@@ -41,6 +41,15 @@ const saving = ref(false)
  */
 const createKey = ref(crypto.randomUUID())
 const editKey = ref(crypto.randomUUID())
+let submittedIntent: string | undefined
+
+function intentKey(mode: 'create' | 'edit', body: unknown): string {
+  const intent = JSON.stringify([mode, form.value.code, body])
+  const key = mode === 'create' ? createKey : editKey
+  if (submittedIntent !== undefined && submittedIntent !== intent) key.value = crypto.randomUUID()
+  submittedIntent = intent
+  return key.value
+}
 
 function blankForm(): TemplateForm {
   return { code: '', name: '', subject: '', body: '', variables: '', enabled: true }
@@ -63,6 +72,7 @@ function resetCreate() {
   editing.value = null
   form.value = blankForm()
   createKey.value = crypto.randomUUID()
+  submittedIntent = undefined
 }
 
 function startCreate() {
@@ -77,6 +87,7 @@ function startEdit(template: Template) {
   formMode.value = 'edit'
   editing.value = template
   editKey.value = crypto.randomUUID()
+  submittedIntent = undefined
   form.value = {
     code: template.code,
     name: template.name,
@@ -97,35 +108,38 @@ async function submit() {
   try {
     const variables = parseVariables(form.value.variables)
     if (formMode.value === 'create') {
+      const body = {
+        code: form.value.code.trim(),
+        name: form.value.name.trim(),
+        subject: form.value.subject,
+        body: form.value.body,
+        variables,
+      }
       const created = await http.post<Template>(
         '/api/d/notify/v1/templates',
-        {
-          code: form.value.code.trim(),
-          name: form.value.name.trim(),
-          subject: form.value.subject,
-          body: form.value.body,
-          variables,
-        },
-        { idempotencyKey: createKey.value },
+        body,
+        { idempotencyKey: intentKey('create', body) },
       )
       resetCreate()
       notice.value = `模板 ${created.code} 已创建`
     } else {
       // code 是身份，不放进请求体：服务端以路径参数为准
+      const body = {
+        name: form.value.name.trim(),
+        subject: form.value.subject,
+        body: form.value.body,
+        variables,
+        enabled: form.value.enabled,
+      }
       const updated = await http.put<Template>(
         `/api/d/notify/v1/templates/${encodeURIComponent(form.value.code)}`,
-        {
-          name: form.value.name.trim(),
-          subject: form.value.subject,
-          body: form.value.body,
-          variables,
-          enabled: form.value.enabled,
-        },
-        { idempotencyKey: editKey.value },
+        body,
+        { idempotencyKey: intentKey('edit', body) },
       )
       editing.value = updated
       form.value.enabled = updated.enabled
       editKey.value = crypto.randomUUID()
+      submittedIntent = undefined
       notice.value = `模板 ${updated.code} 已更新（${updated.enabled ? '启用' : '停用'}），后续新消息立即生效；已受理的定时消息不受影响`
     }
     await load()

@@ -38,7 +38,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 })
 @Import(ImmediateFailureRecoveryTest.Infrastructure.class)
 @Testcontainers
-class ImmediateFailureRecoveryTest {
+class ImmediateFailureRecoveryTest extends NotifyHttpTest {
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired TestRestTemplate rest;

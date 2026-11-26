@@ -15,6 +15,30 @@ info:
     D-space提供主数据和开放时间；D-identity提供身份、权限及配置；D-notify提供通知。
     依赖调用连接1s/读取3s超时，幂等请求最多重试2次；无法可靠判断时503。
     通知和异步审计失败不回滚成功业务，进入待发重试；后台任务须注入Clock。
+    预约创建、取消、签到与自动违约的有效状态迁移在原业务事务内可靠保存审计事件；
+    重放不重复入队，本地入队失败回滚业务、回执、日志及通知任务，不存在已提交但无待发审计。
+    事件按D-identity AuditEvent精确字段异步上报，service=m1-seat、resourceType=SEAT_RESERVATION，
+    resourceId为预约ID字符串；eventId为m1-seat:reservation:<id>:created|cancelled|checked-in|violated。
+    action分别为SEAT_RESERVATION_CREATED、SEAT_RESERVATION_CANCELLED、SEAT_RESERVATION_CHECKED_IN、
+    SEAT_RESERVATION_VIOLATED。用户动作actorType=USER、actorId为认证主体；自动违约SYSTEM、actorId显式null。
+    before仅原预约status（创建为空对象）；after仅新预约status及source=M1_SELF，违约另含reason=CHECKIN_TIMEOUT。
+    不新增AuditEvent顶层source，不传密码、凭据、签到码或个人联系方式；原eventId、occurredAt、requestId和payload持久不变。
+    原业务trace为UUID则原样保存，否则稳定映射UUID；后台首次有效迁移生成UUID并保存，重试不得重生成。
+    使用当前注册m1-seat服务凭据及X-Caller-Service=m1-seat，Idempotency-Key=eventId；
+    仅202受理（含幂等重放）标记已提交，401/403/409、网络及5xx保留待发，不按SYSTEM或角色名绕过接收方当前鉴权。
+    复用已有审计队列与D_IDENTITY_AUDIT_TOKEN、M1_AUDIT_POLL_MS/M1_AUDIT_SCHEDULING_ENABLED；不改变ROOM_BLOCK原审计语义。
+    正常完成：已签到CHECKED_IN且checkedInAt已保存的预约，在timeTo<=注入Clock当前时刻时由后台置COMPLETED。
+    单轮最多100条，按timeTo、预约ID扫描；逐笔同房间锁和预约行锁下重新检查，不依赖身份或空间HTTP。
+    COMPLETED为预约终态，保留checkedInAt、创建/签到/取消原幂等回执及元数据快照；
+    未到期、未签到RESERVED、CANCELLED、VIOLATED、已有COMPLETED不被完成任务转换。
+    完成状态、CHECKED_IN到AVAILABLE的M1_SELF座位日志与最小审计原子提交；日志sourceRef为预约ID，
+    reason=RESERVATION_COMPLETED、operator=system，仅解除原预约来源，不改变M2/M3阻断或主数据可用性。
+    完成审计action=SEAT_RESERVATION_COMPLETED、eventId=m1-seat:reservation:<id>:completed，
+    actorType=SYSTEM、actorId显式null，before仅status=CHECKED_IN，after仅status=COMPLETED及source=M1_SELF。
+    occurredAt为首次成功处理的Clock时刻；本地日志/审计入队失败回滚，恢复后或重启再次扫描，
+    并发/重扫不重复完成或新增副作用；外部审计故障保留原事件，不回滚成功完成。
+    完成调度复用M1_CHECKIN_SCHEDULING_ENABLED和M1_CHECKIN_POLL_MS（默认true/30000ms）；
+    独立于未签到违约处理，无新增公开完成写接口或个人数据字段；见ADR-0022。
     签到遵循ADR-0004随机日码与独立设备凭证；违约封禁遵循ADR-0005，GAP-006改约补偿另行确定。
     全局500表示INTERNAL_ERROR；错误码与docs/02 §1.5保持一致。
 servers:
@@ -153,6 +177,7 @@ paths:
         G1-22：创建时读取在线提醒参数并原子保存两条稳定bizKey的通知任务，参数变更对新预约生效，幂等重放不重排。
         开始前提醒可提前向D-notify提交scheduledAt；宽限提醒到期后在预约行锁下确认仍为RESERVED且未超过当前签到截止或预约结束才提交。
         故障恢复后已失去时效的提醒不补发；发送方最多重试2次，远端200幂等重放与202新受理均有效。
+        成功创建与SEAT_RESERVATION_CREATED最小审计事件原子入队；历史复用创建新预约适用同一规则，首次回执重放不新增审计。
         签到、取消或违约时撤销未发送任务；已受理的定时任务通过D-notify DELETE撤销。发送结果不确定则按bizKey查询恢复messageId，未查到仍保留待对账，不能重新创建已取消业务的通知。
         任务及载荷持久化；D_NOTIFY_M1_TOKEN用于通知，M1_CHECKIN_CONFIG_TOKEN用于宽限时当前签到窗口读取；缺凭证保持待处理。
         M1_REMINDER_SCHEDULING_ENABLED默认true，M1_REMINDER_POLL_MS默认30000。已送达消息不可撤回，真实渠道最终投递和跨服务发送/撤销竞态见D-notify契约。
@@ -321,7 +346,7 @@ paths:
       tags: [Reservations]
       operationId: cancelSeatReservation
       summary: 取消自己的预约
-      description: REQ-M1-009/REQ-X-008；仅本人且需SEAT_BOOK。RESERVED或CHECKED_IN可取消，COMPLETED/VIOLATED等终态409 CONFLICT。成功置 CANCELLED、释放座位、记日志、原子撤销本地待发提醒并排队撤销已受理的定时提醒。通知故障不回滚取消。相同请求键返回首次响应，异预约复用请求键409；新键重复取消不重复副作用。返回创建时元数据快照；遗留预约缺少快照时通过D-space及配置HTTP补足，失败503且不修改预约。
+      description: REQ-M1-009/REQ-X-008；仅本人且需SEAT_BOOK。RESERVED或CHECKED_IN可取消，COMPLETED/VIOLATED等终态409 CONFLICT。成功置 CANCELLED、释放座位、记日志、原子撤销本地待发提醒并排队撤销已受理的定时提醒。有效取消与SEAT_RESERVATION_CANCELLED最小审计事件原子入队；before.status保留RESERVED或CHECKED_IN，after.status为CANCELLED。通知及外部审计故障不回滚取消。相同请求键返回首次响应，异预约复用请求键409；新键重复取消不重复副作用或审计。返回创建时元数据快照；遗留预约缺少快照时通过D-space及配置HTTP补足，失败503且不修改预约。
       parameters:
         - {$ref: '#/components/parameters/ReservationId'}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -429,6 +454,9 @@ paths:
       description: REQ-M1-005/006；仅本人预约。码每日轮换且与教室绑定；错教室返回 CHECKIN_CODE_ROOM_MISMATCH，错误或过期码 CHECKIN_CODE_INVALID，超时
         CHECKIN_WINDOW_EXPIRED。未开始的预约不可签到（409 CONFLICT）。签到区间为开始时刻至开始后配置宽限（不含截止时刻）。同预约重复有效签到返回首次 checkedInAt，不重复计数。超时未签到由后台自动置
         VIOLATED、释放座位、记一次违约并通知，无需用户触发。后台使用M1_CHECKIN_CONFIG_TOKEN读取在线窗口配置，配置不可用时保留预约等待恢复；截止时刻取开始加当前宽限与结束时间的较早值。M1_CHECKIN_POLL_MS默认为30000，单轮最多100条，服务重启后补处理。违约及稳定bizKey通知outbox同事务提交，D_NOTIFY_M1_TOKEN缺失或通知失败保留待重试；不回滚释放。使用SEAT_VIOLATED模板及AUTO渠道。M1_CHECKIN_SCHEDULING_ENABLED可禁用后台调度，不影响签到接口。
+        首次签到与SEAT_RESERVATION_CHECKED_IN事件同事务提交；同键或新键有效重复签到不新增审计。
+        自动违约与SEAT_RESERVATION_VIOLATED事件同事务提交，actorType=SYSTEM、actorId=null，
+        before.status=RESERVED、after.status=VIOLATED、source=M1_SELF、reason=CHECKIN_TIMEOUT；后台重复扫描不重复入队。
       parameters:
         - {$ref: '#/components/parameters/IdempotencyKey'}
       responses:
@@ -633,6 +661,57 @@ paths:
         '404': [RESOURCE_NOT_FOUND]
         '500': [INTERNAL_ERROR]
         '503': [UPSTREAM_UNAVAILABLE]
+  /room-blocks:claim:
+    post:
+      tags: [Integration]
+      operationId: claimRoomForApproval
+      summary: 原子检查并占用 M2 申请教室
+      description: |
+        REQ-M2-006、REQ-X-003/006/007；ADR-0018。
+        仅当前已授权的 m2-room 服务身份及 M2_APPROVAL 来源，有限成对时段。
+        Idempotency-Key 为 M2_APPROVAL:{sourceRef}:block，载荷沿用 BlockRoom。
+        与个人预约共用房间事务锁，同事务检查主数据、开放窗口和已有占用，
+        再写入阻断、来源日志、审计待发及首次结果；竞争只允许一个资源赢家。
+        冲突返回409 ROOM_TIME_CONFLICT，负回执也持久保存，无阻断或状态日志。
+        同键同体保持首次成功或冲突结果，不随之后资源变化反转。
+        同键异体409。成功重放仅alreadyApplied变true，其余保持首次计数。
+        上游故障503不伪造资源冲突；已有block来源不能重新绑定或绕过claim。
+      parameters:
+        - {$ref: '#/components/parameters/CallerService'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/BlockRoom'}
+                - type: object
+                  properties:
+                    source: {type: string, const: M2_APPROVAL}
+                    timeFrom: {type: string, format: date-time}
+                    timeTo: {type: string, format: date-time}
+      responses:
+        '200':
+          description: 占用已确认或成功重放
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BlockResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '404': [RESOURCE_NOT_FOUND]
+        '409': [ROOM_TIME_CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY, ROOM_BLOCK_SOURCE_CONFLICT]
+        '503': [UPSTREAM_UNAVAILABLE]
+        '500': [INTERNAL_ERROR]
   /room-blocks:block:
     post:
       tags: [Integration]
@@ -884,6 +963,48 @@ paths:
         '404': [RESOURCE_NOT_FOUND]
         '503': [UPSTREAM_UNAVAILABLE]
         '500': [INTERNAL_ERROR]
+  /operations/reservations:
+    get:
+      tags: [Statistics]
+      operationId: listResourceReservations
+      summary: 运营查询资源预约日程
+      description: |
+        REQ-M1-011、D-01。全校 M1 座位预约事实，仅返回六项资源时段字段，不返回人员资料。
+        每次用本地验签JWT的本人sub调用identity authorize核验当前STATISTICS_READ；
+        不用JWT旧权限声明或缓存放行。签名service身份保留自身服务绑定，不信任Caller-Service标头。
+        无当前权限403、身份失效401、身份不可用或协议无效503；本人预约历史入口不变。
+        from/to为Asia/Shanghai日期，区间[from,to)，to>from，最多31天。
+        按预约timeFrom<区间结束且timeTo>区间开始重叠筛选，返回完整原时段，不裁剪。
+        roomId/seatId/status可选且取交集，默认含全部五种当前预约状态。
+        仅接受列出的查询参数，不接受userId/studentId或任何其他参数。
+        按timeFrom、reservationId升序；count和items在同一本库只读快照内，跨页请求不保证冻结。
+        已注销资源的原roomId/seatId仍可查；无匹配返回空页，不依赖D-space展示信息。
+        此入口不含M2整教室占用、维修阻断或开放窗口，不表示实时可用性。
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+        - {name: roomId, in: query, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: seatId, in: query, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: status, in: query, schema: {type: string, enum: [RESERVED, CHECKED_IN, COMPLETED, VIOLATED, CANCELLED]}}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+      responses:
+        '200':
+          description: 当前授权的资源预约分页
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResourceReservationPage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '500': {$ref: '#/components/responses/InternalError'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '503': [UPSTREAM_UNAVAILABLE]
+        '500': [INTERNAL_ERROR]
   /statistics/rooms:
     get:
       tags: [Statistics]
@@ -1120,6 +1241,7 @@ components:
     ReservationStatus:
       type: string
       enum: [RESERVED, CHECKED_IN, COMPLETED, VIOLATED, CANCELLED]
+      description: CHECKED_IN且有checkedInAt的预约于timeTo到期后由后台变COMPLETED；查询可能在一次轮询内仍为CHECKED_IN。COMPLETED不可新键取消/签到，原成功回执同键重放仍返回首次结果。
     SeatStatus:
       type: string
       enum: [AVAILABLE, RESERVED, CHECKED_IN, BLOCKED_BY_APPROVAL, BLOCKED_BY_MAINTENANCE, UNAVAILABLE_MASTER, SUSPENDED]
@@ -1389,6 +1511,26 @@ components:
             properties:
               hour: {type: integer, minimum: 0, maximum: 23}
               reservedSeatHours: {type: number, minimum: 0}
+    ResourceReservation:
+      type: object
+      additionalProperties: false
+      required: [reservationId, roomId, seatId, timeFrom, timeTo, status]
+      properties:
+        reservationId: {$ref: '#/components/schemas/Id'}
+        roomId: {$ref: '#/components/schemas/Id'}
+        seatId: {$ref: '#/components/schemas/Id'}
+        timeFrom: {type: string, format: date-time}
+        timeTo: {type: string, format: date-time}
+        status: {type: string, enum: [RESERVED, CHECKED_IN, COMPLETED, VIOLATED, CANCELLED]}
+    ResourceReservationPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, size, total]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/ResourceReservation'}}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        total: {type: integer, format: int64, minimum: 0}
     StatisticsResult:
       type: object
       required: [version, timezone, from, to, rooms]

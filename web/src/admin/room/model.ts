@@ -2,21 +2,27 @@ import { computed, ref } from 'vue'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { createIntent } from '@/admin/identity/intent'
-import { describe, PAGE_SIZE, pending, root, type Booking, type BookingPage, type SyncPending, type TimelineRecord } from '@/student/room-booking/types'
+import { describe, PAGE_SIZE, pending, currentChain, root, type Booking, type BookingPage, type SyncPending, type TimelineRecord } from '@/student/room-booking/types'
+
+export interface Compensation { id: number; kind: 'RESOURCE' | 'EVENT'; bookingId: number; status: string; action?: string; attempts?: number; lastError?: string }
 
 export function useRoomApproval() {
-  const items = ref<Booking[]>([]), total = ref(0), page = ref(1), filter = ref('PENDING_L1')
+  const items = ref<Booking[]>([]), total = ref(0), page = ref(1), filter = ref('')
   const detail = ref<Booking | null>(null), records = ref<TimelineRecord[]>([])
   const reason = ref(''), opinion = ref(''), error = ref(''), notice = ref('')
   const busy = ref(false), loading = ref(false)
   const allowed = computed(() => identitySession.profile.value?.permissions.includes('ROOM_BOOKING_APPROVE') ?? false)
-  const intent = createIntent()
+  const manager = computed(() => identitySession.profile.value?.permissions.includes('IDENTITY_MANAGE') ?? false)
+  const targetApprover = ref(0), transferReason = ref('')
+  const ruleDraft = ref('{"rules":[]}'), ruleVersion = ref<number | null>(null)
+  const compensations = ref<Compensation[]>([]), managementBusy = ref(false)
+  const intent = createIntent(), transferIntent = createIntent(), rulesIntent = createIntent(), retryIntent = createIntent()
   let alive = true, listVersion = 0, detailVersion = 0
   const actor = () => identitySession.profile.value?.id
   const current = (id: number | undefined) => alive && id !== undefined && id === actor()
   function canOperate(booking: Booking): boolean {
-    return allowed.value && pending(booking) && booking.approvalChain.some(node =>
-      node.level === booking.currentLevel && node.status === 'PENDING' && node.approverId === actor())
+    return allowed.value && pending(booking) && currentChain(booking).some(node =>
+      node.level === booking.currentLevel && node.status === 'PENDING' && (node.assignedApproverId ?? node.approverId) === actor())
   }
   async function load() {
     const id = actor(), version = ++listVersion
@@ -57,13 +63,79 @@ export function useRoomApproval() {
       if (!current(id)) return
       intent.reset()
       notice.value = 'code' in result && result.code === 'DOWNSTREAM_SYNC_PENDING'
-        ? '审批已保存，座位占用待同步；请刷新详情查看进展。'
-        : action === 'approve' ? '审批通过。' : '申请已驳回。'
+        ? '操作已保存，资源待同步；请刷新详情查看实际结果。'
+        : action === 'approve' ? '当前节点审批通过。' : '当前节点已驳回。'
       reason.value = ''; opinion.value = ''
       await load(); await open(booking.bookingId)
     } catch (failure) { if (current(id)) error.value = describe(failure) }
     finally { if (current(id)) busy.value = false }
   }
+  async function transfer(booking: Booking, takeover: boolean) {
+    if (busy.value) return
+    if (takeover ? !manager.value || !pending(booking) : !canOperate(booking)) {
+      error.value = '没有当前节点转交或接管权限。'; return
+    }
+    const body = { approverId: targetApprover.value, reason: transferReason.value.trim() }
+    if (!Number.isSafeInteger(body.approverId) || body.approverId < 1 || Array.from(body.reason).length < 5) {
+      error.value = '请输入真实目标用户 ID 和至少五字的理由。'; return
+    }
+    const id = actor(), action = takeover ? 'takeover' : 'transfer'
+    busy.value = true; error.value = ''; notice.value = ''
+    try {
+      await transferIntent.run({ bookingId: booking.bookingId, action, body }, key =>
+        http.post<Booking>(`${root}/room-bookings/${booking.bookingId}:${action}`, body, { idempotencyKey: key }))
+      if (!current(id)) return
+      transferIntent.reset(); notice.value = '当前节点已转交，原审批快照与截止时间保持。'
+      targetApprover.value = 0; transferReason.value = ''
+      await load(); await open(booking.bookingId)
+    } catch (failure) { if (current(id)) error.value = describe(failure) }
+    finally { if (current(id)) busy.value = false }
+  }
+  async function loadManagement() {
+    if (!manager.value) { compensations.value = []; return }
+    const id = actor()
+    managementBusy.value = true; error.value = ''
+    try {
+      const [rules, queue] = await Promise.all([
+        http.get<{ version?: number; rules: unknown[] }>(root + '/approval-rules'),
+        http.get<{ items: Compensation[] }>(root + '/compensations'),
+      ])
+      if (!current(id) || !manager.value) return
+      ruleVersion.value = rules.version ?? null
+      ruleDraft.value = JSON.stringify({ rules: rules.rules }, null, 2)
+      compensations.value = queue.items
+    } catch (failure) { if (current(id)) error.value = describe(failure) }
+    finally { if (current(id)) managementBusy.value = false }
+  }
+  async function saveRules() {
+    if (!manager.value || managementBusy.value) return
+    let body: unknown
+    try { body = JSON.parse(ruleDraft.value) } catch { error.value = '规则不是有效 JSON。'; return }
+    const id = actor()
+    managementBusy.value = true; error.value = ''
+    try {
+      const result = await rulesIntent.run(body, key =>
+        http.put<{ version: number; rules: unknown[] }>(root + '/approval-rules', body, { idempotencyKey: key }))
+      if (!current(id) || !manager.value) return
+      rulesIntent.reset(); ruleVersion.value = result.version
+      notice.value = '审批规则已保存，仅影响新申请。'
+    } catch (failure) { if (current(id)) error.value = describe(failure) }
+    finally { if (current(id)) managementBusy.value = false }
+  }
+  async function retryCompensation(item: Compensation) {
+    if (!manager.value || managementBusy.value || item.status !== 'DEAD') return
+    const id = actor(); managementBusy.value = true; error.value = ''
+    try {
+      await retryIntent.run({ id: item.id, kind: item.kind }, key =>
+        http.post(`${root}/compensations/${item.id}:retry`, { kind: item.kind }, { idempotencyKey: key }))
+      if (!current(id) || !manager.value) return
+      retryIntent.reset(); item.status = 'PENDING'
+      notice.value = '因果校验通过，已重新入队；请刷新查看同步进展。'
+    } catch (failure) { if (current(id)) error.value = describe(failure) }
+    finally { if (current(id)) managementBusy.value = false }
+  }
   return { items, total, page, filter, detail, records, reason, opinion, error, notice, busy, loading, allowed,
-    canOperate, load, open, operate, dispose() { alive = false; listVersion++; detailVersion++ } }
+    manager, targetApprover, transferReason, ruleDraft, ruleVersion, compensations, managementBusy,
+    canOperate, load, open, operate, transfer, loadManagement, saveRules, retryCompensation,
+    dispose() { alive = false; listVersion++; detailVersion++ } }
 }

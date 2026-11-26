@@ -1,0 +1,867 @@
+{
+  "date": "2026-11-26",
+  "timezone": "Asia/Shanghai",
+  "branch": "feature/REQ-X-011-project-closeout",
+  "mainBaseline": "26191e5db9eb292c5b552065d3b9124d0caca1a3",
+  "statusEvidenceBaseline": "abcd881c52767efb276c6872fdfb2eeabcefd67e",
+  "runtime": {
+    "environment": "ecs-isolated-test",
+    "version": "v0.4.6-closeout-test",
+    "commit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "deployExit": 0,
+    "eightHealthy": true,
+    "sixServicesSameCommit": true,
+    "fourWatchCommitsAndOwnTokensMatch": true,
+    "deviceHashesMatch": true,
+    "networkScope": "loopback",
+    "productionPublished": false,
+    "sourceRoot": "/opt/csp-source/closeout-v046-e059844",
+    "deployReport": "/home/csp-runner/private/v046-e059844-1feiovnr/deploy-result.json",
+    "independentVerificationReport": "/home/csp-runner/private/v046-e059844-1feiovnr/verification-result.json",
+    "sourceBundleSha256": "94f5f608cbe913cdd1afdf7680e09f678b58912fc8122633c769f6648e05525d",
+    "deviceState": "same-day rotated room4 device active; natural midnight observer pending, original v045 artifact unchanged"
+  },
+  "javaValidation": {
+    "singleFullVerifyPassed": false,
+    "singleTestAndItPassed": true,
+    "singleTestAndItLog": "/private/tmp/csp-v046-e059844-final-it.log",
+    "currentPassed": {
+      "identity": 241,
+      "space": 153,
+      "notify": 163,
+      "m1Ordinary": 198,
+      "m1IT": 6,
+      "m2": 89,
+      "m3IncludingMigration": 219
+    },
+    "currentAggregateOrdinary": 1063,
+    "currentAggregateIT": 6,
+    "currentAggregateTotal": 1069,
+    "currentFailuresErrorsSkipped": [
+      0,
+      0,
+      0
+    ],
+    "firstAndResumedRunScope": "historical v044 validation; retained separately from the current single test+it",
+    "firstRunPassed": {
+      "identity": 241,
+      "space": 153
+    },
+    "firstRunFailure": "notify PostgreSQL connection EOF; 7 context errors",
+    "resumedRunPassed": {
+      "notify": 129,
+      "m1Ordinary": 191,
+      "m1IT": 6,
+      "m2": 89,
+      "m3": 177
+    },
+    "aggregateOrdinary": 980,
+    "aggregateIT": 6,
+    "resumedBuildSuccess": true,
+    "forkExitCleanupWarningRetained": true,
+    "logs": [
+      "/private/tmp/csp-closeout-v044-final-it.log",
+      "/private/tmp/csp-closeout-v044-resume-it.log"
+    ],
+    "wholeVerifyStagesCompletedSeparately": true,
+    "surefireExitCleanupWarningRetained": true,
+    "historicalFullVerifyFailure": "ct against local old stack: d-notify GET /inbox, GET /preferences and PUT /preferences returned 404"
+  },
+  "migrationValidation": {
+    "candidate": "8b3337ad83bdecba930cd70fe820c4b580260037",
+    "sixEmptyAndUpgradeScenariosPassed": 12,
+    "twoForcedSeedRounds": true,
+    "businessDataPreserved": true,
+    "elapsedSeconds": 78.12,
+    "report": "/private/tmp/csp-migration-v046-final-receipts/report.json",
+    "notifyV8AndM3V10Included": true
+  },
+  "mutationValidation": {
+    "thresholdPercent": 80,
+    "killedAndTotal": {
+      "identity": [
+        13,
+        13
+      ],
+      "m1": [
+        29,
+        29
+      ],
+      "m3": [
+        10,
+        11
+      ],
+      "m2Rules": [
+        21,
+        21
+      ],
+      "m2Nodes": [
+        38,
+        38
+      ],
+      "m2Writer": [
+        70,
+        71
+      ],
+      "notify": [
+        56,
+        59
+      ]
+    },
+    "survivorsRetained": true
+  },
+  "cloudSchema": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "scope": "v046 independent real HTTP schema and Make ct",
+    "v045FullStackStatus": "passed independently; previous whole verify failure retained",
+    "success200": 9,
+    "authenticated400": 7,
+    "anonymous401": 7,
+    "schemaErrors": [],
+    "unsupported": [],
+    "m3NegativePageActual": 400,
+    "makeCtExit": 0,
+    "anonymousSmokeUnverified": 55,
+    "fullBusinessAcceptance": false,
+    "sourceRoot": "/opt/csp-source/closeout-v046-e059844",
+    "log": "/private/tmp/csp-schema-v046-handoff/v046-e059844-ct.log",
+    "historicalV044RuntimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
+    "v046FullStackStatus": "passed independently",
+    "routeProbeCount": 81
+  },
+  "spaceManagement": {
+    "runtimeCommit": "2974bd26759aa78340a57bae6893d1ebed555d8c",
+    "httpStepsPassed": 76,
+    "uniqueAuditEventsMatched": 11,
+    "testResourcesFinalized": true,
+    "originalRoomAndNineSeatsUnchanged": true,
+    "browserAccepted": false
+  },
+  "notifications": {
+    "runExit": 0,
+    "restoreExit": 0,
+    "passed": true,
+    "channel": "LOG",
+    "ownInboxAndIsolation": true,
+    "stableReadReplay": true,
+    "preferencesRestored": true,
+    "httpEvidenceRows": 68,
+    "sshTransportFailureRetained": true,
+    "externalEmailAccepted": false,
+    "v045Schedule": {
+      "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+      "scheduleCasesPassed": 3,
+      "passed": true,
+      "runExit": 0,
+      "restoreExit": 0,
+      "pastAndClientSubmitTimeSent": true,
+      "futureScheduledThenCancelled": true,
+      "requestTimePreserved": true,
+      "firstReceiptReplayStable": true,
+      "ownDetailVerified": true,
+      "preferencesUnchanged": true,
+      "futureDeliveryAttempts": 0,
+      "lockReleased": true,
+      "externalEmailAccepted": false
+    }
+  },
+  "m2BusinessAcceptance": {
+    "runtimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315",
+    "toolSourceCommit": "ae21d54",
+    "approvalExit": 0,
+    "approvalBookingId": 10,
+    "conflictBookingId": 12,
+    "overlayTicketId": 5,
+    "timeoutExit": 0,
+    "expiredBookingId": 13,
+    "cancellationTimeoutBookingId": 14,
+    "businessExit": 0,
+    "m2BookingId": 17,
+    "m3TicketId": 6,
+    "independentM2BookingId": 18,
+    "rulesRestored": true,
+    "lockReleased": true,
+    "originalBusinessChainsAccepted": true
+  },
+  "remaining": [
+    "human DEAD and old independent payload proof pending; v046 response-loss/restarts have original execution plus independent readonly recovery evidence",
+    "M1 original natural run FAILED_RESTORED preserved; expiry and noon completion independent reviews passed; same-day device rotation passed; natural day rollover and final revocation pending",
+    "375px real browser acceptance",
+    "GitHub management auth, runner registration, real owners, protections and Environments",
+    "trusted production CI, human approval, release and rollback",
+    "human process materials and business policy decisions"
+  ],
+  "ucg": {
+    "findings": [],
+    "verification": "not_applicable",
+    "rules": "unconfirmed",
+    "manifestAvailable": false,
+    "passedClaimed": false
+  },
+  "m1NaturalAcceptance": {
+    "beforeReminderDelivered": true,
+    "deviceCheckinAccepted": true,
+    "violationAuditAndReleaseObserved": true,
+    "globalConfigurationsRestored": true,
+    "fullToolPassed": false,
+    "failure": "SCHEDULE_CHANGED: past requested schedule returned null",
+    "crossDayAccepted": false,
+    "rotationAndRevocationAccepted": false,
+    "sameDayRotationAccepted": true
+  },
+  "remotePublication": {
+    "published": true,
+    "branch": "feature/REQ-X-011-project-closeout",
+    "verifiedSourceCommit": "ab33a1864b112be22b75f11d8025f17b7d6c6925",
+    "mainChangedByThisWork": false,
+    "testTagsPublished": false
+  },
+  "v045Validation": {
+    "singleFullVerifyPassed": false,
+    "singleFullVerifyStatus": "failed at local old-stack ct after single Java test+it passed",
+    "singleTestAndItPassed": true,
+    "aggregateOrdinary": 1002,
+    "aggregateIT": 6,
+    "aggregateTotal": 1008,
+    "failuresErrorsSkipped": [
+      0,
+      0,
+      0
+    ],
+    "ctFailedNotifyOperations": [
+      "GET /inbox",
+      "GET /preferences",
+      "PUT /preferences"
+    ],
+    "ctNotifyHttpStatus": 404,
+    "firstFailure": "Java child Python lacked PyYAML; two notify test failures",
+    "resumeFailure": "15 PostgreSQL SSL context errors; SMTP privacy assertion matched timestamp digits 451",
+    "notifyFinalPassed": 135,
+    "m1OrdinaryPassed": 191,
+    "m1ITPassed": 6,
+    "m2Passed": 89,
+    "m3Passed": 193,
+    "m3PassedIncludesMigration": true,
+    "priorM3Passed": 190,
+    "newMigrationPassed": 3,
+    "logs": [
+      "/private/tmp/csp-closeout-v045-full-verify.log",
+      "/private/tmp/csp-closeout-v045-resume-it.log",
+      "/private/tmp/csp-closeout-v045-business-it.log",
+      "/private/tmp/csp-closeout-v045-notify-module-final.log",
+      "/private/tmp/csp-closeout-v045-actor-migration-integrated.log",
+      "/private/tmp/csp-closeout-v045-fixed-full-verify.log"
+    ],
+    "failuresRetained": true
+  },
+  "m3AuditRepair": {
+    "newSystemActorAndPersistedTimeImplemented": true,
+    "initialReceiptPersistedTimeImplemented": true,
+    "historicalUnreceivedSystemRepairMigration": "V9",
+    "receivedHistoryModified": false,
+    "migrationRealPostgresTestsPassed": 3,
+    "cloudNewAcceptance": "passed",
+    "historicalEventsAccepted": true,
+    "historicalOriginalPayloadProof": "pending: pre-migration artifact unavailable"
+  },
+  "githubRunner": {
+    "installed": true,
+    "version": "2.338.2",
+    "archiveFilesCompared": 9394,
+    "user": "csp-runner",
+    "registered": false,
+    "online": false,
+    "managementAuthenticated": false
+  },
+  "m3V045Acceptance": {
+    "candidate": "485365273f0616932458e5fd884798ebb21f56da",
+    "exit": 0,
+    "status": "PASSED_WITH_PENDING_HISTORICAL_PROOF",
+    "roomId": 8,
+    "ticketId": 7,
+    "exactAuditEvents": 7,
+    "exactReceiptReplays": 6,
+    "sentLogNotifications": 5,
+    "systemActorExplicitNull": true,
+    "sourceReleased": true,
+    "oldSystemEventsAccepted": [
+      "m3-ticket:transition:19",
+      "m3-ticket:transition:21"
+    ],
+    "oldReceivedEventsUnchanged": 9,
+    "originalHistoricalPayloadIndependentlyProved": false,
+    "restored": true,
+    "lockReleased": true,
+    "publicOutboxReadonly": {
+      "dead": 0,
+      "pending": 0,
+      "sent": 43,
+      "auditPending": 0,
+      "evidence": "/var/lib/csp/test/m3-v045-outbox-readonly/evidence.json",
+      "humanDeadRecoveryExecuted": false
+    }
+  },
+  "v045ConcurrencyAndTiming": {
+    "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+    "toolSourceCommit": "ae21d54030dd60fbfd3aae334bdd7036a3001731",
+    "toolSha256SumsHash": "8e4097bc6349fcf90bad3ec54c2bcd7bb53e2e0d74492b7d4dccb0d6c7a88c3c",
+    "run": "run-02",
+    "exit": 0,
+    "elapsedSeconds": 6.751,
+    "passed": true,
+    "roomId": 10,
+    "seatIds": [
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "winner": "M1",
+    "bookingId": 19,
+    "negativeClaimProbeBookingId": 20,
+    "reservationId": 8,
+    "barrierParticipants": 2,
+    "invocationGapNs": 588854,
+    "m2FinalDurable": true,
+    "negativeClaimStableAfterRelease": true,
+    "probeRejected": true,
+    "timingsNs": {
+      "m2Claim": 172937894,
+      "m2CancellationRelease": 126758721,
+      "m3StartBlock": 75277826,
+      "m3AcceptanceRelease": 90822842
+    },
+    "timingLimitNs": 5000000000,
+    "allFourWithinLimit": true,
+    "timingScope": "monotonic from action invocation to public M1 block identity, interval and status confirmation",
+    "rulesRestored": true,
+    "roomRetired": true,
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "evidence": "/var/lib/csp/test/v045-isolated-acceptance/evidence/run-02.json",
+    "log": "/var/lib/csp/test/v045-isolated-acceptance/evidence/cloud-run-02.log",
+    "priorFailureRetained": "run-01 omitted floor; M1 available-seats 503 before race/timing, resources retired and rules restored",
+    "otherWinnerOrdersAccepted": false,
+    "productionLoadAccepted": false,
+    "responseLossAndRestartAccepted": false
+  },
+  "m3EndpointWiring": {
+    "mergedSourceCommit": "06d3842",
+    "deployed": true,
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0"
+  },
+  "browserAcceptance": {
+    "available": false,
+    "real375pxPassed": false
+  },
+  "resourceReservationSchedule": {
+    "sourceImplemented": true,
+    "mergedSourceCommit": "4678e152aa658bde5c23ad6991211d881448cf0a",
+    "deployed": true,
+    "realHttpAcceptance": "passed",
+    "acceptanceScope": "read existing retired room10 reservation facts; six-field whitelist, filters, paging and current permissions",
+    "businessCreationPlanned": false,
+    "roleMutationPlanned": false,
+    "revokedOldJwtCloudExecuted": false,
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "sixFieldWhitelistPassed": true,
+    "filtersAndPagingPassed": true,
+    "unknownRejected400": true,
+    "anonymous401": true,
+    "ordinary403": true,
+    "currentPermission200": true,
+    "personalHistoryIsolationPassed": true,
+    "businessWrites": 0,
+    "report": "/var/lib/csp/test/v046-api-strict-e059844-run01/resource-schedule.json"
+  },
+  "latestIndependentModuleValidation": {
+    "m1Ordinary": 198,
+    "m1IT": 6,
+    "m3": 219,
+    "notify": 163,
+    "notASingleWholeRepositoryRun": true,
+    "failuresErrorsSkipped": [
+      0,
+      0,
+      0
+    ],
+    "m3EffectMigration": "V10",
+    "notifyTemplateReceiptMigration": "V8",
+    "sourceDeployed": true,
+    "fullFixedCandidateSeparatelyValidated": true
+  },
+  "v045Natural1100": {
+    "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+    "originalStatus": "FAILED_RESTORED",
+    "beforeReminderPassed": true,
+    "realDeviceCheckinPassed": true,
+    "graceReminderPassed": true,
+    "windowThreeToTwoObserved": true,
+    "expiryFailure": "Python3.10 rejected lawful nine-fraction RFC3339 audit timestamp",
+    "restoreVerified": true,
+    "restoredValues": [
+      15,
+      10,
+      15
+    ],
+    "restoredVersions": [
+      7,
+      5,
+      6
+    ],
+    "independentExpiryReview": {
+      "status": "RETROSPECTIVE_EXPIRY_VERIFIED",
+      "toolCommit": "baea1bbcea31cb74634bb90e8c29aff6ea8ff642",
+      "reservationId": 10,
+      "sharedLocksHeld": true,
+      "originalInputHashesUnchanged": true,
+      "report": "/var/lib/csp/test/m1-seat-rfc3339-recheck-baea1bb/expiry-locked-readonly-report.json"
+    },
+    "noonCompletion": {
+      "status": "COMPLETION_OBSERVED",
+      "originalObserverPassed": true,
+      "independentLockedReadonlyReviewPassed": true,
+      "reservationId": 11,
+      "checkedInAt": "2026-11-26T03:00:00.807449Z",
+      "occurredAt": "2026-11-26T04:00:24.136635876Z",
+      "timeTo": "2026-11-26T04:00:00Z",
+      "uniqueSystemNullActorAudit": true,
+      "completedBefore": 1,
+      "completedAfter": 2,
+      "seatDenominator": 4,
+      "turnoverRate": 0.5,
+      "originalProofSha256": "df9ed87e2aa77f7a256ec1171dc12d0127ea6cf624d10d0e91a4e959f9da495a",
+      "report": "/var/lib/csp/test/m1-seat-rfc3339-recheck-baea1bb/completion-locked-readonly-report.json"
+    },
+    "rotationRolloverRevocation": "pending"
+  },
+  "v045HistoricalSnapshot": {
+    "runtime": {
+      "environment": "ecs-isolated-test",
+      "version": "v0.4.5-closeout-test",
+      "commit": "485365273f0616932458e5fd884798ebb21f56da",
+      "deployExit": 0,
+      "eightHealthy": true,
+      "sixServicesSameCommit": true,
+      "fourWatchCommitsAndOwnTokensMatch": true,
+      "deviceHashesMatch": true,
+      "networkScope": "loopback",
+      "productionPublished": false
+    },
+    "javaValidation": {
+      "singleFullVerifyPassed": false,
+      "singleTestAndItPassed": true,
+      "singleTestAndItLog": "/private/tmp/csp-closeout-v045-fixed-full-verify.log",
+      "currentPassed": {
+        "identity": 241,
+        "space": 153,
+        "notify": 135,
+        "m1Ordinary": 191,
+        "m1IT": 6,
+        "m2": 89,
+        "m3IncludingMigration": 193
+      },
+      "currentAggregateOrdinary": 1002,
+      "currentAggregateIT": 6,
+      "currentAggregateTotal": 1008,
+      "currentFailuresErrorsSkipped": [
+        0,
+        0,
+        0
+      ],
+      "fullVerifyFailure": "ct against local old stack: d-notify GET /inbox, GET /preferences and PUT /preferences returned 404",
+      "firstAndResumedRunScope": "historical v044 validation; retained separately from the current single test+it",
+      "firstRunPassed": {
+        "identity": 241,
+        "space": 153
+      },
+      "firstRunFailure": "notify PostgreSQL connection EOF; 7 context errors",
+      "resumedRunPassed": {
+        "notify": 129,
+        "m1Ordinary": 191,
+        "m1IT": 6,
+        "m2": 89,
+        "m3": 177
+      },
+      "aggregateOrdinary": 980,
+      "aggregateIT": 6,
+      "resumedBuildSuccess": true,
+      "forkExitCleanupWarningRetained": true,
+      "logs": [
+        "/private/tmp/csp-closeout-v044-final-it.log",
+        "/private/tmp/csp-closeout-v044-resume-it.log"
+      ]
+    },
+    "cloudSchema": {
+      "runtimeCommit": "485365273f0616932458e5fd884798ebb21f56da",
+      "scope": "v045 independent real HTTP schema and Make ct",
+      "v045FullStackStatus": "passed independently; previous whole verify failure retained",
+      "success200": 9,
+      "authenticated400": 7,
+      "anonymous401": 7,
+      "schemaErrors": [],
+      "unsupported": [],
+      "m3NegativePageActual": 400,
+      "makeCtExit": 0,
+      "anonymousSmokeUnverified": 54,
+      "fullBusinessAcceptance": false,
+      "sourceRoot": "/opt/csp-source/closeout-v045-4853652",
+      "log": "/private/tmp/csp-schema-v045-ct.log",
+      "historicalV044RuntimeCommit": "ce9b6eba87f9b72cea5b4b385e53e5b5094f4315"
+    },
+    "migrationValidation": {
+      "candidate": "a3668f3c9cb3b1851e0d086cd04d2adf523d126e",
+      "sixEmptyAndUpgradeScenariosPassed": 12,
+      "twoForcedSeedRounds": true,
+      "businessDataPreserved": true
+    }
+  },
+  "v046StaticValidation": {
+    "defaultMakeCheckCommitsWebPassed": true,
+    "log": "/private/tmp/csp-v046-e059844-final-check-default.log",
+    "firstEnvTestCheckFailedFixtureCases": 4,
+    "firstFailureLog": "/private/tmp/csp-v046-e059844-final-check.log",
+    "fixtureIsolationFixPending": false,
+    "productSecurityRejectionPreserved": true
+  },
+  "v046FixtureFix": {
+    "identityApplyCandidate": "050fc5c0afc24878990b45f206ccf6772081ce9f",
+    "identityIntegratedCommit": "b961aa2",
+    "identityToolTests": 34,
+    "identityDefaultAndParentTestMakePassed": true,
+    "cloudMavenCandidate": "d7c965fa7bc4791dd9c157ebae82c13b1b9a0019",
+    "cloudMavenIntegratedCommit": "6e35d985d69ac1cab92c76306202579c2374ae90",
+    "cloudMavenToolTests": 7,
+    "cloudMavenParentTestMakePassed": true,
+    "integratedTargetAndCommitCheckExit": 0,
+    "integratedTargetLog": "/private/tmp/csp-cloud-maven-fixture-integrated-green.log",
+    "onlyFixturesAndDocsChanged": true,
+    "productSecurityRejectionsPreserved": true,
+    "fullIntegratedCheckPending": false,
+    "firstEnvTestIntegratedCheckFailureRetained": "/private/tmp/csp-v046-fixture-integrated-check.log",
+    "fullIntegratedCheckExit": 0,
+    "fullIntegratedCheckLog": "/private/tmp/csp-v046-all-fixtures-final-check.log"
+  },
+  "v046FaultAttempt01": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "roomId": 11,
+    "ticketId": 9,
+    "passed": false,
+    "failure": "M3_RESPONSE_RESTART_ACCEPTANCE_FAILED",
+    "initialRestoreFailure": "CLOUD_KEY_PROBE_FAILED",
+    "originalResultUnchanged": true,
+    "result": "/home/csp-runner/private/v046-m3-fault-e059844-okpi6v1_/result.json",
+    "recoveryFacts": "/home/csp-runner/private/v046-m3-fault-e059844-okpi6v1_/recovery-facts.json",
+    "normalDeploymentExit": 0,
+    "recoveryVerificationExit": 0,
+    "envOriginalBytesEqual": true,
+    "normalM1EndpointRestored": true,
+    "eightHealthy": true,
+    "sixInfoSameCommit": true,
+    "fourWatchesCurrentTokensEqual": true,
+    "deviceHashesEqual": true,
+    "proxyStopped": true,
+    "combinedHandoffCreated": false,
+    "failedTicketCleanupPending": false,
+    "cleanupPassed": true,
+    "ticketFinalStatus": "ACCEPTED",
+    "sourceReleased": true,
+    "pendingOutboxCount": 0,
+    "ratingWritten": false,
+    "cleanupReport": "/home/csp-runner/private/v046-m3-fault-e059844-okpi6v1_/ticket9-cleanup-result.json"
+  },
+  "v046RoomSetup": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "firstRunFailedBeforeWrite": "missing other actor in legacy actors file",
+    "firstRunWrites": 0,
+    "secondRunExit": 0,
+    "roomId": 11,
+    "seatIds": [
+      30,
+      31,
+      32,
+      33,
+      34
+    ],
+    "currentOtherReporterId": 12,
+    "currentOtherRoomPermissionAllowed": true,
+    "durationMinutes": 60,
+    "durationVersion": 1,
+    "roleMutations": false,
+    "lockReleased": true,
+    "ownedResourcesRetainedForSerialAcceptance": false,
+    "report": "/var/lib/csp/test/v046-room-setup-e059844-run02/setup-report.json"
+  },
+  "m2V046BusinessAcceptance": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "roomId": 11,
+    "phases": [
+      {
+        "target": "e2e-approval",
+        "exit": 0,
+        "passed": true,
+        "marker": "M2_APPROVAL_PASSED bookingId=22 conflictId=24 overlayTicketId=10",
+        "boundedSeconds": 480
+      },
+      {
+        "target": "e2e-approval-timeout",
+        "exit": 0,
+        "passed": true,
+        "marker": "M2_REAL_TIMEOUT_PASSED expiredId=25 cancelTimeoutId=26",
+        "boundedSeconds": 600
+      },
+      {
+        "target": "e2e-m2-chain",
+        "exit": 0,
+        "passed": true,
+        "marker": "M2_CHAIN_PASSED bookingId=29 rejectedId=27 cancelledId=28",
+        "boundedSeconds": 240
+      },
+      {
+        "target": "e2e-m3-chain",
+        "exit": 0,
+        "passed": true,
+        "marker": "M3_CHAIN_PASSED ticketId=11 independentM2BookingId=30",
+        "boundedSeconds": 300
+      }
+    ],
+    "exit": 0,
+    "elapsedSeconds": 232.13,
+    "rulesRestored": true,
+    "originalRules": [],
+    "bookingsFinal": {
+      "CANCELLED": 6,
+      "REJECTED": 2,
+      "EXPIRED": 1
+    },
+    "ticketsFinal": {
+      "ACCEPTED": 2
+    },
+    "remainingResources": [],
+    "cleanupErrors": [],
+    "ownActiveBlocks": [],
+    "lockReleased": true,
+    "successfulHttpObservations": 741,
+    "roomAndAdminFlowRetained": true,
+    "flowReadRestoreApi": false,
+    "report": "/var/lib/csp/test/m2-v046-acceptance/output/report.json",
+    "localReport": "/private/tmp/csp-m2-v046-acceptance/output/report.json",
+    "httpObservationScope": "741 successful expected-status observations, includes expected 403/409; not 741 HTTP200 or independent tests",
+    "httpObservationsByService": {
+      "identity": 97,
+      "space": 10,
+      "m2": 320,
+      "m1": 58,
+      "m3": 20,
+      "notify": 236
+    }
+  },
+  "m3V046FaultAndReadonlyRecovery": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "roomId": 11,
+    "ticketId": 12,
+    "originalFaultGatePassed": false,
+    "originalFailure": "ACCEPTED_HANDOFF_NOT_PROVEN",
+    "failureCause": "operator checker read 202 ticketId/status from top-level instead of details",
+    "originalFailedResultUnchanged": true,
+    "block": {
+      "actualInitialHttp": 202,
+      "successRepliesDropped": 3,
+      "realSameContainerRestart": true,
+      "pendingSurvived": true,
+      "pendingReceiptEqual": true,
+      "confirmedReplayHttp": 200,
+      "historyPerSeat": 1,
+      "payloadStable": true
+    },
+    "release": {
+      "actualInitialHttp": 202,
+      "successRepliesDropped": 3,
+      "realSameContainerRestart": true,
+      "pendingSurvived": true,
+      "pendingReceiptEqual": true,
+      "confirmedReplayHttp": 200,
+      "historyPerSeat": 2,
+      "payloadStable": true
+    },
+    "restoredEnvBytes": true,
+    "normalEndpointRestored": true,
+    "eightHealthy": true,
+    "sixServicesSameCommit": true,
+    "fourWatchTokensEqual": true,
+    "deviceHashesEqual": true,
+    "proxyStopped": true,
+    "independentReadonlyRecoveryPassed": true,
+    "currentOriginalReporterId": 12,
+    "currentStatus": "ACCEPTED",
+    "currentRatingCount": 0,
+    "currentOwnPendingCount": 0,
+    "currentOwnActiveSourceCount": 0,
+    "originalAcceptedActionSHA256": "81ed84ac655ce41eccc77378e383bceb968a4157461fb7a75c091dc76beb79ea",
+    "faultResult": "/home/csp-runner/private/v046-race-fault-e059844-p11qh9it/result.json",
+    "recoveryReport": "/home/csp-runner/private/v046-race-fault-e059844-p11qh9it/handoff-independent-47uaa21h/recovery-report.json",
+    "historicalProofLimit": "same-container/PENDING verified during original execution; independent review links frozen checker/result/restart logs and immutable action/proxy evidence"
+  },
+  "m3V046AcceptReplay": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "ticketId": 12,
+    "passed": true,
+    "actualOriginalHttp": 202,
+    "confirmedReplayHttp": [
+      200,
+      200
+    ],
+    "fullDownstreamExact": true,
+    "currentFlowUnchanged": true,
+    "originalFull202Preserved": true,
+    "report": "/var/lib/csp/test/v046-api-strict-e059844-run01/m3-replay-notify.json",
+    "reportParentPassed": false
+  },
+  "v046CombinedAttempt01": {
+    "passed": false,
+    "resourceSchedulePassed": true,
+    "reportCancelFirstReceiptPassed": true,
+    "acceptReplayPassed": true,
+    "ratingAuditWaitFailure": "RATING_AUDIT_NOT_DELIVERED",
+    "toolWaitSeconds": 15,
+    "actualAuditDefaultPollSeconds": 30,
+    "independentCurrentRatingAuditCount": 1,
+    "independentCurrentEventId": "m3-ticket:rating:5",
+    "independentCurrentActorId": 12,
+    "originalConcurrentFullResponseEvidenceMissing": true,
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "report": "/var/lib/csp/test/v046-api-strict-e059844-run01/m3-replay-notify.json",
+    "readonlyRatingReport": "/var/lib/csp/test/v046-api-strict-e059844-run01/rating-audit-diag.json",
+    "notificationExecuted": false
+  },
+  "notifyV046TemplateAcceptance": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "passed": true,
+    "undeclaredSubjectAndBodyRejected400": true,
+    "invalidDefinitionsNotSaved": true,
+    "templatePostAndPutFirstJsonExact": true,
+    "sameKeyDifferentBody409": true,
+    "operationAndCodeIsolation": true,
+    "laterEditPreserved": true,
+    "messageExactRender": true,
+    "messageReplayUnchangedBeforeAfterEditAndDisable": true,
+    "oneMessage": true,
+    "oneLogAttempt": true,
+    "channel": "LOG",
+    "status": "SENT",
+    "originalTemplatesModified": false,
+    "ownedTemplateDisabled": true,
+    "currentOtherNotifyAdmin": false,
+    "actorAuthorizedIsolationExecuted": false,
+    "actorEvidence": "current missing permission 403 only; owner PostgreSQL authorized actor tests separate",
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "report": "/var/lib/csp/test/v046-notify-e059844-run01/notify-report.json",
+    "externalEmailAccepted": false
+  },
+  "m3V046FreshRatingAcceptance": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "passed": true,
+    "ticketId": 14,
+    "reporterId": 12,
+    "assigneeId": 10,
+    "sameKeyHttp": [
+      201,
+      201
+    ],
+    "oneFirstOneReplay": true,
+    "fullRatingEqual": true,
+    "startGapNs": 579444,
+    "localChecksPassed": true,
+    "currentAuthorizedUnrelatedStudent403BeforeAfter": true,
+    "differentNewKey409": true,
+    "persistedOriginalReplay": true,
+    "auditCount": 1,
+    "auditCausalTimeExact": true,
+    "status": "ACCEPTED",
+    "ownSourceReleased": true,
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "originalFailedTicket12NotRerated": true,
+    "normalLifecycleNotFaultTicket": true,
+    "report": "/var/lib/csp/test/v046-rating-e059844-run01/rating-report.json"
+  },
+  "v046RoomCleanup": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "passed": true,
+    "roomId": 11,
+    "seatIds": [
+      30,
+      31,
+      32,
+      33,
+      34
+    ],
+    "roomAndSeatsSoftRetired": true,
+    "otherResourcesUnchanged": true,
+    "sourceHistoryUnchanged": true,
+    "noActiveSourcesBeforeAfter": true,
+    "durationRetained": true,
+    "flowRetainedNoDeleteApi": true,
+    "historyAndTicketsRetained": true,
+    "beforeAfterEightHealthyAndSixSameSha": true,
+    "cleanupErrors": [],
+    "lockReleased": true,
+    "report": "/var/lib/csp/test/v046-owned-cleanup-e059844-run01/cleanup-report.json"
+  },
+  "v046DeviceAttempt01": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "forkAndOfflineRotatePerformed": true,
+    "deployRotateExit": 2,
+    "rotateDeployFailure": "CLOUD_WATCH_UNIT_OPERATION_FAILED",
+    "backgroundStarted": false,
+    "originalRunNotReusableAfterRestore": true,
+    "originalEnvRestoreStaged": true,
+    "normalRestoreDeployExit": 0,
+    "restoreRuntimeVerificationPending": false,
+    "run": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run01",
+    "finalStatusPending": false,
+    "originalFailurePreserved": true,
+    "independentRestoreVerified": true,
+    "independentRestoreStatus": "RESTORE_FACTS_INDEPENDENTLY_VERIFIED",
+    "independentRestoreReport": "/var/lib/csp/test/m1-device-restore-recheck-r2-183bd06b-run01/restore-proof.json"
+  },
+  "v046DeviceRotateAndMidnightPlan": {
+    "runtimeCommit": "e0598445834fb98ff477aed08ddbc7500520a9e0",
+    "run": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02",
+    "offlineRotatePerformed": true,
+    "normalSourceDeployExit": 0,
+    "sourceBuild": true,
+    "attempt": "apply-rotate/deployment-1795676815741061653",
+    "eightHealthy": true,
+    "sixInfoSameCommit": true,
+    "fourWatchOwnTokensEqual": true,
+    "deviceHashesEqual": true,
+    "runtimeVerificationPassed": true,
+    "httpRotatePassed": true,
+    "oldDeviceHttp": 401,
+    "newDeviceHttp": 200,
+    "wrongRoomHttp": 403,
+    "sameDayCodeDateAndExpiryUnchanged": true,
+    "originalV045CheckinReusedOnlyAsHistory": true,
+    "backgroundStarted": true,
+    "backgroundPid": 1608268,
+    "backgroundAliveAtIndependentCheck": true,
+    "backgroundStatus": "RUNNING",
+    "naturalObservationStarts": "2026-11-27T00:00:00+08:00",
+    "observationDeadlineExclusive": "2026-11-27T00:15:00+08:00",
+    "earlierActualCheckinDeadlineWins": true,
+    "waitingHoldsDeploymentLock": false,
+    "crossDayAccepted": false,
+    "finalRevocationAccepted": false,
+    "finalizer": "issuer revoke, stage, normal Make same candidate deploy, verify actual attempt receipt and runtime, old and new device HTTP401",
+    "onFailure": "restore original hash and same candidate normal Make deployment; report failed/restored status separately",
+    "sameDayProof": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/same-day-rotate-proof.json",
+    "runtimeVerification": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/apply-rotate/verification.json",
+    "backgroundControl": "/var/lib/csp/test/m1-device-midnight-v046-r2-183bd06b-run02/midnight.control.json",
+    "backgroundConfig": "/home/csp-runner/private/m1-device-followup-v046-r2-run02/run.config.json",
+    "backgroundRunnerUserBusEnvironmentVerified": true
+  }
+}

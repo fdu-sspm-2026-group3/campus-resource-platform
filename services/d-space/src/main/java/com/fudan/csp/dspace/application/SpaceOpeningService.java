@@ -16,11 +16,21 @@ public class SpaceOpeningService {
     public record Day(long roomId, LocalDate date, boolean available, List<Window> windows, String exceptionReason) {}
     private final SpaceQueryService rooms;
     private final OpenWindowRepository repository;
-    public SpaceOpeningService(SpaceQueryService rooms, OpenWindowRepository repository) {
-        this.rooms = rooms; this.repository = repository;
+    private final com.fudan.csp.dspace.infrastructure.SpaceManagementRepository management;
+    public SpaceOpeningService(SpaceQueryService rooms, OpenWindowRepository repository,
+            com.fudan.csp.dspace.infrastructure.SpaceManagementRepository management) {
+        this.rooms = rooms; this.repository = repository; this.management=management;
     }
     public Day windows(long room, LocalDate date) {
         rooms.room(room);
+        return resolve(room,date);
+    }
+    @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Day consumerWindows(long room, LocalDate date) {
+        management.room(room,false);
+        return resolve(room,date);
+    }
+    private Day resolve(long room, LocalDate date) {
         var exception = repository.exception(room, date);
         // The existence of an exception overrides weekly rules even with no child windows.
         var minutes = exception.isPresent() ? repository.exceptionWindows(exception.get().id())

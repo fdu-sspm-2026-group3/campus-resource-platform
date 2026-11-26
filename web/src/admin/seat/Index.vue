@@ -1,23 +1,102 @@
 <script setup lang="ts">
-// 占位页 —— 教室与座位管理
-//
-// Owner: G1（P2）
-// 路由: /admin/seat
-//
-// 实现时请遵循：
-//   1. 后端调用统一走 @/shared/api/http（自动带 X-Request-Id 并统一展开错误结构）
-//      ★ 写操作（POST/PUT/PATCH/DELETE）必须显式传 idempotencyKey，否则客户端直接抛错；
-//        一次用户意图只生成一个键（打开表单时生成并 ref 住），不要每次点击现生成
-//   2. 学生端页面必须响应式，375px 宽度下可用（REQ-M1-013）
-//   3. 调用路径以 /api/<服务>/v1/... 开头（docs/02 §1.1）
+import { onMounted } from 'vue'
+import { useSpaceManagement } from './model'
+import OpeningRulesEditor from './OpeningRulesEditor.vue'
+const state = useSpaceManagement()
+const { canManage, rooms, seats, selected, form, editing, seatId, seatForm, batch, reason, error, notice,
+  busy, loading, deleteConfirmed, seatDeleteConfirmed } = state
+onMounted(state.refresh)
 </script>
-
 <template>
-  <section class="csp-card">
-    <div class="csp-placeholder">
-      <div class="csp-placeholder__title">教室与座位管理</div>
-      <div>此页面尚未实现，等待 owner 填充。</div>
-      <span class="csp-placeholder__owner">Owner：G1（P2）</span>
-    </div>
+  <section class="csp-card space-admin">
+    <h1>教室与座位管理</h1>
+    <p v-if="!canManage" role="alert">当前账号没有空间管理权限（SPACE_ADMIN）。</p>
+    <template v-else>
+      <div class="actions">
+        <button :disabled="loading || busy" @click="state.refresh">刷新列表</button>
+        <button :disabled="busy" @click="state.newRoom">新增教室</button>
+      </div>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <p v-if="notice" role="status">{{ notice }}</p>
+      <p v-if="loading" role="status">加载中…</p>
+      <p v-if="!rooms.length && !loading">暂无教室，可以登记新教室。</p>
+      <ul class="room-list">
+        <li v-for="room in rooms" :key="room.roomId">
+          <button :disabled="busy" @click="state.openRoom(room)">{{ room.name }}</button>
+          <span>{{ room.location }} · {{ room.departmentId === null ? '校级' : `院系 ${room.departmentId}` }} · {{ room.active ? '启用' : '停用' }}</span>
+          <span>类型 {{ room.roomType ?? '未返回' }}</span>
+        </li>
+      </ul>
+      <form v-if="editing" @submit.prevent="state.saveRoom">
+        <h2>{{ selected ? `修改教室 #${selected.roomId}` : '登记新教室' }}</h2>
+        <fieldset :disabled="busy || loading">
+          <legend>基础信息</legend>
+          <label>名称 <input v-model="form.name" required maxlength="100" /></label>
+          <label>位置 <input v-model="form.location" required maxlength="255" /></label>
+          <label>教室类型 <input v-model="form.roomType" maxlength="40" pattern="[A-Z][A-Z0-9_]{0,39}" placeholder="GENERAL / LAB" :required="!selected" /></label>
+          <p>审批规则按类型匹配。新教室默认为 GENERAL；可输入1–40字大写标识。</p>
+          <label>容量 <input v-model.number="form.capacity" type="number" min="1" required /></label>
+          <label>楼层 <input v-model.number="form.floor" type="number" min="1" placeholder="未知可留空" /></label>
+          <label>可见范围 <select v-model="form.visibility"><option value="CAMPUS">全校可见</option><option value="DEPARTMENT">所属院系</option></select></label>
+          <label>院系 ID <input v-model.number="form.departmentId" type="number" min="1" placeholder="校级留空" /></label>
+        </fieldset>
+        <OpeningRulesEditor :rules="form" :disabled="busy || loading" />
+        <button type="submit" :disabled="busy || loading">{{ busy ? '提交中…' : '保存教室与规则' }}</button>
+      </form>
+      <template v-if="selected && editing">
+        <h2>教室启停与注销</h2>
+        <label>启停原因 <input v-model="reason" :disabled="busy" placeholder="填写本次修改原因" /></label>
+        <button :disabled="busy || loading" @click="state.setActive">{{ selected.active ? '停用教室' : '启用教室' }}</button>
+        <p>注销前必须先停用所有座位。注销保留历史，当前页面不能恢复。</p>
+        <label><input v-model="deleteConfirmed" type="checkbox" :disabled="busy" /> 确认注销 {{ selected.name }}</label>
+        <button :disabled="!deleteConfirmed || busy || loading" @click="state.deleteRoom">注销教室</button>
+        <h2>座位管理</h2>
+        <p>全局编号必须唯一，改号后旧全局号不复用。旧编号保留；待登记座位需要明确填写全局编号。</p>
+        <ul class="seat-list">
+          <li v-for="seat in seats" :key="seat.seatId">
+            <strong>{{ seat.seatNo ?? '待登记全局编号' }}</strong>
+            <span>旧编号 {{ seat.legacySeatNo }} · {{ seat.powerSocketType }} · {{ seat.active ? '启用' : '停用' }}</span>
+            <button :disabled="busy" @click="state.editSeat(seat)">修改座位</button>
+          </li>
+        </ul>
+        <form v-if="seatId" @submit.prevent="state.saveSeat">
+          <fieldset :disabled="busy || loading">
+            <legend>修改座位 #{{ seatId }}</legend>
+            <label>全局编号 <input v-model="seatForm.seatNo" required maxlength="64" /></label>
+            <label>插座 <select v-model="seatForm.powerSocketType"><option>FIXED</option><option>RAIL</option><option>NONE</option></select></label>
+            <label><input v-model="seatForm.active" type="checkbox" /> 启用座位</label>
+            <button type="submit">保存座位</button>
+          </fieldset>
+        </form>
+        <div v-if="seatId" class="seat-retirement">
+          <h3>注销座位 #{{ seatId }}</h3>
+          <p>注销后座位从当前查询中移除，页面不能恢复；旧编号、全局编号与历史记录保留且不复用。</p>
+          <p>注销不会自动取消已有预约或工单；已有预约的后续处理与补偿需另行协调。</p>
+          <label><input v-model="seatDeleteConfirmed" type="checkbox" :disabled="busy || loading" /> 确认注销座位 #{{ seatId }}</label>
+          <button :disabled="!seatDeleteConfirmed || busy || loading" @click="state.deleteSeat">注销座位</button>
+        </div>
+        <form @submit.prevent="state.registerSeats">
+          <label class="batch-label">批量登记座位 <textarea v-model="batch" :disabled="busy" rows="5" placeholder="LIB-A01,FIXED&#10;LIB-A02,RAIL" /></label>
+          <p>每行：全局编号,插座类型（FIXED 固定 / RAIL 轨道 / NONE 无）。整批成功或全部回滚。</p>
+          <button type="submit" :disabled="busy || loading">登记整批座位</button>
+        </form>
+      </template>
+    </template>
   </section>
 </template>
+<style scoped>
+.space-admin { max-width: 1100px; margin: 0 auto; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.error { color: #b91c1c; }
+fieldset { min-width: 0; border: 1px solid #cbd5e1; border-radius: 8px; padding: 1rem; }
+label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .4rem; }
+input, select, textarea { padding: .45rem; border: 1px solid #94a3b8; border-radius: 4px; max-width: 100%; min-width: 0; }
+input[type=number] { width: 8rem; }
+button { padding: .5rem .75rem; margin: .2rem; cursor: pointer; }
+button:disabled { cursor: default; opacity: .6; }
+ul { padding: 0; list-style: none; }
+li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; border-bottom: 1px solid #e2e8f0; padding: .6rem 0; }
+form { margin: 1rem 0; }
+.batch-label { display: flex; align-items: stretch; flex-direction: column; }
+@media (max-width: 500px) { label { display: flex; } label > input:not([type=checkbox]), label > select { width: 100%; } }
+</style>

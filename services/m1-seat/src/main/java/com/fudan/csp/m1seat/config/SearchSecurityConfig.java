@@ -62,6 +62,7 @@ public class SearchSecurityConfig {
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/seat-states/*/history").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/violations").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/statistics/rooms").authenticated()
+                        .requestMatchers(HttpMethod.GET,"/api/m1/v1/operations/reservations").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/availability-check").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/room-blocks").authenticated()
                         .requestMatchers(HttpMethod.GET,"/api/m1/v1/reservations","/api/m1/v1/reservations/*").authenticated()
@@ -70,6 +71,7 @@ public class SearchSecurityConfig {
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations/*:cancel").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/checkins").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:block").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:claim").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:release").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(o->o.jwt(j->j.decoder(decoder)).authenticationEntryPoint((r,s,e)->

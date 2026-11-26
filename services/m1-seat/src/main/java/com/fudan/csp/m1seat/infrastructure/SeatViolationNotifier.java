@@ -54,7 +54,9 @@ public class SeatViolationNotifier {
             boolean sent=false;
             for(int attempt=0;attempt<3;attempt++) {
                 try {
-                    sent=rest.exchange(endpoint,HttpMethod.POST,new HttpEntity<>(row.payload(),headers),Void.class).getStatusCode().value()==202;
+                    int responseStatus=rest.exchange(endpoint,HttpMethod.POST,
+                            new HttpEntity<>(row.payload(),headers),Void.class).getStatusCode().value();
+                    sent=responseStatus==202 || responseStatus==200;
                     break;
                 } catch(RestClientResponseException e) {if(!e.getStatusCode().is5xxServerError()) break;}
                 catch(RestClientException e) { /* Stable bizKey permits safe retry after uncertain delivery. */ }

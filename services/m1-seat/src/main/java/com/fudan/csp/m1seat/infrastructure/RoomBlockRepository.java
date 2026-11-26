@@ -27,6 +27,15 @@ public class RoomBlockRepository {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(command))); }
         catch(JsonProcessingException|NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
+    public void requireNoRejectedClaim(String key, String hash) {
+        var receipts = jdbc.query("SELECT request_hash,response::text FROM room_claim_conflict_receipt"
+                + " WHERE idempotency_key=?", (rs, index) -> {
+                    if (!hash.equals(rs.getString(1))) throw new SearchFailure(409,
+                            "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY", "同一请求键不能用于不同内容");
+                    return decode(rs.getString(2));
+                }, key);
+        if (!receipts.isEmpty()) throw new SearchFailure(409, "ROOM_TIME_CONFLICT", "原申请占用已被拒绝");
+    }
     public Optional<JsonNode> replay(String operation,String key,String hash) {
         return jdbc.query("SELECT request_hash,response::text FROM room_block_operation WHERE operation=? AND idempotency_key=?",
                 (r,n)->{
@@ -105,8 +114,10 @@ public class RoomBlockRepository {
         audit.put("resourceType","ROOM_BLOCK"); audit.put("resourceId",String.valueOf(response.get("blockId")));
         audit.put("occurredAt",now.toString()); audit.put("requestId",requestId);
         audit.put("after",Map.of("roomId",response.get("roomId"),"status",response.get("status"),"traceId",trace));
+        var payload=json.<com.fasterxml.jackson.databind.node.ObjectNode>valueToTree(audit);
+        payload.putNull("actorId");
         jdbc.update("INSERT INTO room_block_audit_outbox(event_id,payload,next_attempt_at,created_at) VALUES (?,CAST(? AS jsonb),?,?)",
-                event,json.valueToTree(audit).toString(),timestamp(now),timestamp(now));
+                event,payload.toString(),timestamp(now),timestamp(now));
         return result;
     }
     private JsonNode decode(String value) {

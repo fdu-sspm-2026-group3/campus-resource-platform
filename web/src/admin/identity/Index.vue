@@ -42,7 +42,7 @@ onMounted(() => { if (!props.profile) void refreshProfile() })
       <DirectoryPanel v-else-if="active === 'departments'" kind="departments" @changed="refreshProfile" />
       <RolePanel v-else-if="active === 'roles'" @changed="refreshProfile" />
       <ServicesPanel v-else-if="active === 'services'" />
-      <ConfigPanel v-else-if="active === 'config'" />
+      <ConfigPanel v-else-if="active === 'config'" :permissions="current?.permissions ?? []" />
       <RecordsPanel v-else-if="active === 'audit' || active === 'changes'" :key="active" :mode="active === 'audit' ? 'audit' : 'changes'" />
     </template>
   </section>

@@ -15,8 +15,23 @@ const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/student/seat' },
   { path: '/login', component: () => import('@/shared/auth/Login.vue') },
   { path: '/forbidden', component: () => import('@/shared/auth/Forbidden.vue') },
+  {
+    path: '/device/checkin',
+    name: 'device-checkin',
+    component: () => import('@/device/CheckinScreen.vue'),
+  },
 
   // ---- 学生端 /student/* -----------------------------------------------------
+  {
+    path: '/student/notifications',
+    name: 'student-notifications',
+    component: () => import('@/student/notifications/Index.vue'),
+  },
+  {
+    path: '/student/violations',
+    name: 'student-violations',
+    component: () => import('@/student/violations/Index.vue'),
+  },
   {
     path: '/student/seat',
     name: 'student-seat',
@@ -44,6 +59,26 @@ const routes: RouteRecordRaw[] = [
   },
 
   // ---- 管理端 /admin/* -------------------------------------------------------
+  {
+    path: '/admin/operations/reservations',
+    name: 'admin-operations-reservations',
+    component: () => import('@/admin/operations/Reservations.vue'),
+  },
+  {
+    path: '/admin/operations/statistics',
+    name: 'admin-operations-statistics',
+    component: () => import('@/admin/operations/Statistics.vue'),
+  },
+  {
+    path: '/admin/operations/violations',
+    name: 'admin-operations-violations',
+    component: () => import('@/admin/operations/Violations.vue'),
+  },
+  {
+    path: '/admin/operations/history',
+    name: 'admin-operations-history',
+    component: () => import('@/admin/operations/StateHistory.vue'),
+  },
   {
     path: '/admin/seat',
     name: 'admin-seat',

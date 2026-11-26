@@ -27,6 +27,22 @@ ENV_COMPOSE_OVERRIDE = $(if $(filter file,$(origin COMPOSE_FILES)),COMPOSE_FILES
 
 include scripts/identity-tools.mk
 include scripts/production-tools.mk
+include scripts/cloud-tools.mk
+include scripts/checkin-device-tools.mk
+include services/d-space/space-tools.mk
+include web/src/admin/operations/behavior-tools.mk
+include tests/web/navigation-tools.mk
+include tests/infra/closeout-tools.mk
+include tests/infra/integration-tools.mk
+include tests/e2e/seat_closeout_tools.mk
+include tests/e2e/seat_prepare_tools.mk
+include scripts/contracts/gate.mk
+include tests/e2e/approval-tools.mk
+include tests/e2e/migration-acceptance.mk
+include tests/e2e/checkin_device_http.mk
+include services/d-notify/notify-acceptance.mk
+
+check: test-seat-closeout-tools test-seat-prepare-tools test-contract-schema test-approval-script test-migration-tools test-checkin-http-tools test-notify-acceptance-tools
 
 SERVICES     := d-identity d-space d-notify m1-seat m2-room m3-ticket
 SVC          ?= m1-seat
@@ -327,15 +343,21 @@ e2e-down: ## 清理 E2E 环境
 
 .PHONY: test-web-identity check-web
 test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状态
-	@node --test tests/web/identity.test.mjs
+	@node --test tests/web/identity.test.mjs tests/web/config-initialize.test.mjs
 
 .PHONY: test-web-room-booking
 test-web-room-booking: ## 验证教室申请审批页面的Vue行为与请求意图
-	@node --test tests/web/room-booking.test.mjs tests/web/room-approval.test.mjs
+	@node --test tests/web/room-booking.test.mjs tests/web/room-approval.test.mjs \
+	  web/src/admin/room/workflow.test.mjs web/src/student/room-booking/workflow.test.mjs
 
 .PHONY: test-web-ticket
 test-web-ticket: ## 验证工单相关方操作与当前权限页面行为
-	@node --test tests/web/ticket-workflow.test.mjs
+	@node --test tests/web/ticket-workflow.test.mjs web/src/admin/ticket/closeout.test.mjs
+
+.PHONY: test-web-notifications
+test-web-notifications: ## 验证本人通知中心、渠道偏好和模板写入意图
+	@node --test web/src/student/notifications/notifications.test.mjs \
+	  web/src/admin/notify/template-idempotency.test.mjs
 
 check: test-web-room-booking test-web-ticket
 
@@ -351,3 +373,14 @@ check: test-compose-isolation
 .PHONY: test-production
 test-production: ## 验证生产来源及启动门禁（不会启动真实生产）
 	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_*.py' -v
+
+.PHONY: test-web-ci
+test-web-ci: ## 验证三组网页行为实际接入必需CI门禁
+	@$(PYTHON) -B tests/infra/test_web_workflow.py -v
+
+check: test-web-ci
+check: test-cloud
+check: test-web-identity test-web-notifications test-web-space test-web-seat-operations \
+       test-web-seat-violations test-web-checkin-screen test-web-navigation-closeout \
+       test-checkin-device test-closeout-make
+check: test-integration-gate

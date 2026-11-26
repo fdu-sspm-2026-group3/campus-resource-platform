@@ -92,6 +92,20 @@ public class ConfigRepository {
         return find(key);
     }
 
+    /** The key lock protects absence; a row lock alone cannot serialize a missing row. */
+    public Optional<ConfigRow> initialize(String key, String valueJson, long operatorId) {
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "config-initialize:" + key);
+        int inserted = jdbc.update("INSERT INTO system_config(config_key,config_value,version,updated_by) "
+                        + "VALUES (?,CAST(? AS jsonb),1,?) ON CONFLICT (config_key) DO NOTHING",
+                key, valueJson, operatorId);
+        if (inserted == 0) {
+            return Optional.empty();
+        }
+        jdbc.update("INSERT INTO system_config_history(config_key,old_value,new_value,version,changed_by) "
+                        + "VALUES (?,NULL,CAST(? AS jsonb),1,?)", key, valueJson, operatorId);
+        return find(key);
+    }
+
     // ---------------- 幂等回执（与登录共用 login_receipt 的结构，scope 区分） ----------------
 
     public void lockReceipt(String scope, String key) {

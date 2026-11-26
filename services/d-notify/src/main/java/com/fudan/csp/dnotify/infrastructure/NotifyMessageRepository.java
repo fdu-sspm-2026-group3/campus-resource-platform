@@ -58,6 +58,7 @@ public interface NotifyMessageRepository extends JpaRepository<NotifyMessageEnti
     @Query(value = """
             SELECT * FROM notify_message m
             WHERE (CAST(:bizKey AS text) IS NULL OR m.biz_key = CAST(:bizKey AS text))
+              AND (CAST(:sourceService AS text) IS NULL OR m.source_service = CAST(:sourceService AS text))
               AND (CAST(:status AS text) IS NULL OR m.status = CAST(:status AS text))
               AND (CAST(:channel AS text) IS NULL OR m.channel = CAST(:channel AS text))
               AND (CAST(:recipientUserId AS bigint) IS NULL
@@ -68,6 +69,7 @@ public interface NotifyMessageRepository extends JpaRepository<NotifyMessageEnti
             countQuery = """
             SELECT count(*) FROM notify_message m
             WHERE (CAST(:bizKey AS text) IS NULL OR m.biz_key = CAST(:bizKey AS text))
+              AND (CAST(:sourceService AS text) IS NULL OR m.source_service = CAST(:sourceService AS text))
               AND (CAST(:status AS text) IS NULL OR m.status = CAST(:status AS text))
               AND (CAST(:channel AS text) IS NULL OR m.channel = CAST(:channel AS text))
               AND (CAST(:recipientUserId AS bigint) IS NULL
@@ -79,5 +81,6 @@ public interface NotifyMessageRepository extends JpaRepository<NotifyMessageEnti
                                      @Param("status") String status,
                                      @Param("channel") String channel,
                                      @Param("recipientUserId") Long recipientUserId,
+                                     @Param("sourceService") String sourceService,
                                      Pageable pageable);
 }

@@ -38,7 +38,7 @@ CONTRACTS=(
 if [ "${RUNTIME}" -eq 1 ]; then
   section "契约运行时校验（REQ-X-013）"
   if [ -x tests/e2e/contract-smoke.sh ]; then
-    if bash tests/e2e/contract-smoke.sh; then
+    if bash tests/e2e/contract-smoke.sh "${ENV:-dev}"; then
       pass "契约运行时校验通过"
     else
       fail "契约运行时校验失败（详见上方输出）"

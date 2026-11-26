@@ -1,0 +1,64 @@
+{
+  "date": "2026-11-25",
+  "timezone": "Asia/Shanghai",
+  "baseMain": "bca3dd94c3e1148177c9a17ad74a6d38e0d54e35",
+  "implementationSource": "ae970a0bf6b016f341ebc04cb8061b44ce09d3c9",
+  "branch": "feature/REQ-X-010-notify-workflow-hardening",
+  "runtimeChanged": false,
+  "runtimeLastVerifiedSource": "fbbf309b46d58ee058d12f8e4a563d2031d6a31d",
+  "fullVerify": {
+    "complete": true,
+    "javaTests": 728,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "log": "/private/tmp/csp-priority-full-verify-resumed.log"
+  },
+  "finalModuleTotals": {
+    "identity": 190,
+    "space": 116,
+    "notify": 94,
+    "m1": 156,
+    "m2": 32,
+    "m3": 141,
+    "aggregated": 729,
+    "singleFullRunWith729": false
+  },
+  "web": {
+    "typecheck": true,
+    "behaviorTests": {
+      "identity": 13,
+      "room": 11,
+      "ticket": 10
+    },
+    "remoteCiObserved": false
+  },
+  "tools": {
+    "credentialsTests": 32,
+    "productionTests": 43,
+    "composeTests": 9,
+    "ciWiringTests": 1
+  },
+  "regressions": {
+    "initialNotifySecurityFailures": 7,
+    "initialScheduledPollFailures": 1,
+    "initialCiMissingSuites": 2,
+    "scheduledSpringRunnableVerified": true,
+    "notifyFinalLog": "/private/tmp/csp-priority-notify-final-green.log",
+    "lastBoundaryLog": "/private/tmp/csp-priority-final-boundaries-green.log"
+  },
+  "review": {
+    "tool": "UCG Quick",
+    "findings": [],
+    "state": "not_applicable/unconfirmed",
+    "validFixManifest": false,
+    "reviewPassed": false
+  },
+  "limitations": [
+    "Not deployed to test or production",
+    "Real supervisor not configured",
+    "Legacy notification source remains unknown; admin-only service operations",
+    "Human PR review and actual remote quality gate still required",
+    "Full M2 and production rollback acceptance remain incomplete"
+  ]
+}

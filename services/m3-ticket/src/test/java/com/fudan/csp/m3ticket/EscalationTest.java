@@ -1,6 +1,7 @@
 package com.fudan.csp.m3ticket;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fudan.csp.m3ticket.application.EscalationService;
 import com.fudan.csp.m3ticket.application.TicketNotificationService;
@@ -68,6 +69,9 @@ class EscalationTest {
 
     @Autowired
     EscalationService escalation;
+
+    @Autowired
+    org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor schedules;
 
     @Autowired
     TicketNotificationService notifications;
@@ -151,6 +155,61 @@ class EscalationTest {
         assertThat(row.get("status")).as("配置缺失不能靠重试自愈，直接 DEAD").isEqualTo("DEAD");
         assertThat((String) row.get("last_error")).contains("m3.escalation.supervisor-user-id");
         assertThat(row.get("recipient_id")).isNull();
+    }
+
+    @Test
+    void req_m3_004_scheduledPollRollsBackWholeBatchAndRecoversExactlyOnce() {
+        long dispatch = seed("DISPATCHED", NOW.minusSeconds(31 * 60), null);
+        long repair = seed("IN_REPAIR", null, NOW.minusSeconds(5 * 60 * 60));
+        jdbc.execute("ALTER TABLE m3_outbox ADD CONSTRAINT test_reject_escalation"
+                + " CHECK (action <> 'NOTIFY_REPAIR_TIMEOUT')");
+        try {
+            Runnable scheduledPoll = schedules.getScheduledTasks().stream()
+                    .map(task -> task.getTask().getRunnable())
+                    .filter(task -> task instanceof org.springframework.scheduling.support.ScheduledMethodRunnable method
+                            && method.getMethod().getDeclaringClass() == EscalationService.class
+                            && method.getMethod().getName().equals("poll"))
+                    .findFirst().orElseThrow();
+            assertThatThrownBy(scheduledPoll::run).isInstanceOf(org.springframework.dao.DataAccessException.class);
+        } finally {
+            jdbc.execute("ALTER TABLE m3_outbox DROP CONSTRAINT test_reject_escalation");
+        }
+        assertThat(jdbc.queryForObject("SELECT dispatch_escalated_at FROM tickets WHERE id=?",
+                OffsetDateTime.class, dispatch)).isNull();
+        assertThat(jdbc.queryForObject("SELECT repair_escalated_at FROM tickets WHERE id=?",
+                OffsetDateTime.class, repair)).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE action='ESCALATE'",
+                Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox", Integer.class)).isZero();
+
+        escalation.poll();
+        escalation.poll();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE action='ESCALATE'",
+                Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox WHERE recipient_id=?",
+                Integer.class, SUPERVISOR)).isEqualTo(2);
+        assertThat(jdbc.queryForList("SELECT status FROM tickets ORDER BY id", String.class))
+                .containsExactly("DISPATCHED", "IN_REPAIR");
+    }
+
+    @Test
+    void req_m3_004_concurrentScheduledPollClaimsEachStageOnce() throws Exception {
+        seed("DISPATCHED", NOW.minusSeconds(31 * 60), null);
+        seed("IN_REPAIR", null, NOW.minusSeconds(5 * 60 * 60));
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(() -> { start.await(); escalation.poll(); return null; });
+            var second = pool.submit(() -> { start.await(); escalation.poll(); return null; });
+            start.countDown();
+            first.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            second.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ticket_transitions WHERE action='ESCALATE'",
+                Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM m3_outbox", Integer.class)).isEqualTo(2);
     }
 
     // ---------------------------------------------------------------- 辅助方法

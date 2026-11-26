@@ -37,7 +37,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "notify.scheduling.enabled=false")
 @Testcontainers
-class TemplateAdminTest {
+class TemplateAdminTest extends NotifyHttpTest {
 
     @Container
     @ServiceConnection

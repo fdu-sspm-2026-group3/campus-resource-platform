@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import { onMounted } from 'vue'
+import { useTicketCloseout } from './closeout'
+import { categoryLabels, type FaultCategory } from './ticketAdminApi'
+const model = useTicketCloseout()
+const { canManage, coverages, audits, userId, roomIds, categories, enabled, busy, error, notice } = model
+const allCategories = Object.keys(categoryLabels) as FaultCategory[]
+onMounted(() => { void model.loadCoverage(); void model.loadAudit() })
+</script>
+
+<template>
+  <section v-if="canManage" class="ta__panel">
+    <h2>维修服务覆盖</h2>
+    <p class="ta__hint">从身份管理取得真实用户 ID；服务会确认当前维修资格。覆盖按教室和故障类别维护。</p>
+    <div class="ta__form">
+      <label>维修人员用户 ID <input v-model="userId" inputmode="numeric" /></label>
+      <label>教室 ID（逗号分隔） <input v-model="roomIds" /></label>
+      <label><input v-model="enabled" type="checkbox" /> 启用推荐</label>
+      <label>服务类别
+        <select v-model="categories" multiple>
+          <option v-for="category in allCategories" :key="category" :value="category">{{ categoryLabels[category] }}</option>
+        </select>
+      </label>
+      <button class="ta__button" :disabled="busy" @click="model.saveCoverage">保存覆盖</button>
+      <button class="ta__button" @click="model.loadCoverage">刷新覆盖</button>
+    </div>
+    <ul>
+      <li v-for="row in coverages" :key="row.userId">
+        用户 {{ row.userId }} · {{ row.enabled ? '启用' : '停用' }} ·
+        {{ row.categories.map(c => categoryLabels[c]).join('、') }} · 教室 {{ row.roomIds.join('、') }}
+        <button class="ta__link" @click="model.edit(row)">编辑</button>
+      </li>
+    </ul>
+    <h2>集中审计待发</h2>
+    <button class="ta__button" @click="model.loadAudit">刷新审计</button>
+    <p class="ta__hint">可靠接收后从待发列表移除；待发不影响已保存的工单。</p>
+    <label>审计处置原因（5–500字） <input v-model="model.reason.value" maxlength="500" /></label>
+    <ul>
+      <li v-for="row in audits" :key="row.id">
+        {{ row.eventId }} · {{ row.status }} · 尝试 {{ row.attempts }} · {{ row.lastError }}
+        <button v-if="row.status === 'DEAD'" class="ta__button" :disabled="busy"
+          @click="model.recover('AUDIT', row)">恢复原审计事件</button>
+      </li>
+    </ul>
+    <p v-if="error" class="ta__error">{{ error }}</p>
+    <p v-if="notice" class="ta__ok">{{ notice }}</p>
+  </section>
+</template>

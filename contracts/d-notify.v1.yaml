@@ -32,8 +32,17 @@ info:
     ## 通用约定
 
     - 所有接口需 JWT，使用缓存的 JWKS 公钥本地验签（不逐请求调用 d-identity）。
-    - 模板管理写操作（POST/PUT /templates）需 `NOTIFY_ADMIN` 权限。
-    - 消息发送接口供服务间调用（M1/M2/M3），由 `X-Caller-Service` 标识调用方。
+    - JWKS 本地验签校验 exp、iss 与正整数 sub；用户通过 /me 确认当前账号及权限。
+    - 模板管理写操作（POST/PUT /templates）需当前 `NOTIFY_ADMIN` 权限。
+    - 消息发送仅供 M1/M2/M3 注册服务调用；签名 service 与 X-Caller-Service 一致，
+      通过 /authorize 校验现有 AUDIT_SUBMIT 能力及当前注册身份，不相信调用头本身。
+    - 服务只读、重放及取消自己创建的消息；历史来源未知的消息仅管理员可管理。
+    - 普通用户只读本人的消息；列表 recipientUserId 省略时自动使用 sub，
+      指定他人返回 403。响应 recipients 只含本人 userId，不返回同批收件人和地址。
+      普通用户不能创建或取消消息。当前 NOTIFY_ADMIN 可读取全量及取消定时消息。
+    - 身份服务不可达或响应无效仍返回 503，写操作不受理、不落库或投递。
+      旧接口投影为既有 INTERNAL_ERROR，不混用具有投递失败语义的 CHANNEL_UNAVAILABLE；
+      新 inbox/read、preferences、attempts 接口使用独立 CurrentError 的 IDENTITY_UNAVAILABLE。
     - `X-Request-Id` 为 UUID；缺失、空白或不符合 UUID 格式时由服务端生成并回传。
       错误体 `traceId` 与响应追踪头一致，成功与失败均回传 `X-Service-Version`。
     - 非法 JSON、字段类型或枚举、分页越界、缺失收件人 userId、无效邮箱，
@@ -53,6 +62,8 @@ info:
       重放返回首次创建的消息记录，后台重试或定时投递后的状态可通过查询观察。
     - 升级前的无版本指纹保留兼容：校验旧指纹及已保存的排期；
       历史立即发送记录未保存的过去排期无法重建，新记录采用包含排期的版本化指纹。
+    - 新消息保留请求指定的 `scheduledAt`，即使该时刻已到或已过去而立即投递；
+      省略仍为空。返回数据库实际时间精度，重放不回填历史记录缺失的排期。
 
     ## 降级不阻断（REQ-D-017）
 
@@ -107,7 +118,30 @@ tags:
   - name: Channels
     description: 可用渠道查询
 
+x-identity-config:
+  D_IDENTITY_JWKS_URI: JWKS 地址，默认 http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json
+  D_IDENTITY_BASE_URL: 在线身份地址，默认 http://d-identity:8080/api/d/identity/v1
+  D_IDENTITY_JWT_ISSUER: 可信签发方，默认 csp-d-identity
+  timeouts: 连接 1s、读 3s，只读身份请求最多重试两次
+
+x-smtp-config:
+  SMTP_HOST: SMTP主机，空值时EMAIL不可用
+  SMTP_PORT: SMTP端口，默认587
+  SMTP_FROM: 合法发件人邮箱，空值时EMAIL不可用
+  SMTP_USERNAME: 可选SMTP用户名，非空时必须同时配置密码
+  SMTP_PASSWORD: SMTP密码，仅环境注入、禁止落库或日志
+  SMTP_STARTTLS: 是否强制STARTTLS，默认true；测试SMTP可关闭
+  timeouts: 连接1s、读及写3s
+  availability: enabled为配置开关与完整SMTP配置交集，不代表外部服务器实时健康
+
 x-notification-templates:
+  M2_WORKFLOW_EVENT:
+    caller: m2-room
+    requiredVariables: [bookingId, roomId, action, status, level, timeFrom, timeTo]
+    description: |
+      与M2当前WorkflowEvents实际payload对齐，统一模板支持全部事件。
+      不含phone。level无当前节点时调用方提供0。
+      D-notify不推导业务结果或历史来源，收件人与变量完全由M2提供。
   TICKET_ASSIGNED:
     caller: m3-ticket
     recipientRole: assigned-repairer
@@ -128,6 +162,145 @@ x-notification-templates:
 #   例：/api/d/notify/v1/messages  →  /messages
 # ==============================================================================
 paths:
+  /preferences:
+    get:
+      tags: [Channels]
+      summary: 读取本人AUTO渠道顺序
+      operationId: getNotifyPreferences
+      responses:
+        '200':
+          description: 本人顺序；空数组表示使用渠道配置顺序
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotifyPreferences' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
+    put:
+      tags: [Channels]
+      summary: 保存本人AUTO渠道顺序
+      description: |
+        仅用户（含管理员本人），服务返回403。Idempotency-Key必填。
+        同用户同键同顺序返回首次结果，不重写偏好；同键不同顺序返回409。
+        channels仅LOG/EMAIL，无重复；空数组恢复默认，不允许AUTO/WECHAT。
+        偏好不关闭基线LOG，仅排序AUTO，显式指定渠道不变。
+      operationId: putNotifyPreferences
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotifyPreferences' }
+      responses:
+        '200':
+          description: 首次或重放偏好回执
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotifyPreferences' }
+        '400': { $ref: '#/components/responses/InboxInvalid' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '409':
+          description: IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentError' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
+
+  /messages/{messageId}/attempts:
+    get:
+      tags: [Messages]
+      summary: 查询渠道尝试轨迹
+      description: |
+        沿用单条消息当前权限及来源边界；本人可读但无收件地址。
+        仅新版本投递留轨迹，不编造历史尝试。序号、渠道、成功与脱敏失败原因可追踪。
+        AUTO按所有收件人偏好排序位置之和、配置优先级、渠道名排序；
+        无地址或无配置EMAIL跳过。失败继续下一渠道，显式渠道不后备。
+        外部SMTP在事务外，先持久认领后发送；SMTP成功后进程崩溃可能重复。
+      operationId: getMessageAttempts
+      parameters:
+        - { name: messageId, in: path, required: true, schema: { type: string, maxLength: 64 } }
+      responses:
+        '200':
+          description: 有序尝试列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [sequence, channel, success, attemptedAt]
+                  properties:
+                    sequence: { type: integer }
+                    channel: { $ref: '#/components/schemas/Channel' }
+                    success: { type: boolean }
+                    attemptedAt: { type: string, format: date-time }
+                    error: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '404': { $ref: '#/components/responses/InboxNotFound' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
+  /inbox:
+    get:
+      tags: [Messages]
+      summary: 本人通知中心（含管理员本人）
+      description: |
+        仅当前用户作为 recipients.userId 的 SENT/FAILED 消息可见，未来和取消消息不展示。
+        服务凭证不能使用；无他人ID参数、不返回收件人地址或推测来源。
+      operationId: listInbox
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: unreadOnly, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: 本人消息，total为过滤后总数，unreadCount为本人全收件箱未读数
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, unreadCount, page, size]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/InboxMessage' } }
+                  total: { type: integer, format: int64 }
+                  unreadCount: { type: integer, format: int64 }
+                  page: { type: integer }
+                  size: { type: integer }
+        '400': { $ref: '#/components/responses/InboxInvalid' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
+  /inbox/{messageId}/read:
+    put:
+      tags: [Messages]
+      summary: 本人通知单向设置为已读
+      description: |
+        业务幂等键为messageId＋JWT/current /me用户，无请求体。
+        首次readAt持久化；重复及并发返回首次数据库时间、不影响其他收件人。
+        即使管理员也不能替他人已读，服务返回403。非本人可见消息返回404。
+        身份失败不写记录，不使用JWT陈旧权限替代实时身份确认。
+      operationId: markInboxRead
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - { name: messageId, in: path, required: true, schema: { type: string, maxLength: 64 } }
+      responses:
+        '200':
+          description: 首次或重放已读回执
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messageId, readAt]
+                properties:
+                  messageId: { type: string }
+                  readAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/InboxInvalid' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '404': { $ref: '#/components/responses/InboxNotFound' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
   /messages:
     # ★ 幂等键只属于写操作，因此放在 post 的 operation 级，不能放在 path 级。
     #   OpenAPI 的 path 级 parameters 对该路径下**所有** operation 生效，
@@ -147,7 +320,14 @@ paths:
 
         - `scheduledAt` 省略或早于当前时间 → 立即发送（`status=SENT` 或 `FAILED`）
         - `scheduledAt` 在未来 → 落库为 `SCHEDULED`，由调度器到期投递
+        - 指定时刻等于当前时间也立即发送；新消息保留请求的 `scheduledAt`，
+          该字段记录请求排期而非实际投递时间，实际发送时间仍由 `sentAt` 表达。
         - 同一 `bizKey` 重复提交只发送一次（REQ-D-012）
+        - 新消息受理前检查 subject/body 中被识别的占位符均在模板 `variables` 中声明；
+          既存模板漏声明返回 `400 INVALID_ARGUMENT` / `details.undeclared`，不落库、不投递，
+          即使本次请求提供该占位值也不能绕过模板检查。合法模板缺值仍返回
+          `TEMPLATE_VARIABLE_MISSING` / `details.missing`。
+          同体幂等重放仍返回首次消息，不重新检查或渲染后来修改的模板。
         - `templateCode` 对应的模板已停用（`enabled=false`）→ `409 TEMPLATE_DISABLED`，
           **不落库、不发送**；停用只拦截新消息，已受理的 `SCHEDULED` 消息仍按原定时刻投递，
           已渲染的正文不因模板后续修改而改变
@@ -192,6 +372,9 @@ paths:
                   scheduledAt: "2026-10-20T13:45:00+08:00"
 
       responses:
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
         '202':
           description: |
             已受理。立即发送成功时 `status=SENT`；定时任务 `status=SCHEDULED`；
@@ -261,7 +444,8 @@ paths:
 
         '503':
           description: |
-            渠道不可用 `CHANNEL_UNAVAILABLE`。消息已落库为 `FAILED` 并进入重试队列；
+            渠道不可用 `CHANNEL_UNAVAILABLE`：消息已落库为 `FAILED` 并进入重试队列。
+            身份无法确认投影为既有 `INTERNAL_ERROR`：不受理消息、不落库、不投递。
             **调用方不得因此回滚业务事务**（REQ-D-017）。
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
@@ -311,6 +495,15 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
 
       responses:
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
         '200':
           description: 查询成功
           headers:
@@ -349,6 +542,15 @@ paths:
       operationId: getMessage
 
       responses:
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
         '200':
           description: 查询成功
           headers:
@@ -381,6 +583,15 @@ paths:
       operationId: cancelMessage
 
       responses:
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
         '200':
           description: 取消成功
           headers:
@@ -430,6 +641,15 @@ paths:
           schema: { type: boolean }
 
       responses:
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
         '200':
           description: 查询成功
           headers:
@@ -446,8 +666,21 @@ paths:
       tags:
         - Templates
       summary: 新建模板
-      description: 需 `NOTIFY_ADMIN` 权限。模板码全局唯一（REQ-D-014）。
+      description: |
+        需当前 `NOTIFY_ADMIN` 权限。模板码全局唯一（REQ-D-014）。
+        subject/body 中所有被识别的占位符必须在 variables 中声明；
+        漏声明返回 `400 INVALID_ARGUMENT` / `details.undeclared`，不保存模板。
+        语法和额外声明规则见 CreateTemplateRequest.variables。
+        可选 Idempotency-Key：省略保留原创建/重复码409行为；携带时按当前用户、
+        CREATE操作、模板码和key隔离。当前 NOTIFY_ADMIN 授权先于回执读取。
+        同scope/key同体返回首次201响应，异体返回409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+        指纹包含name/subject/body/variables，保留数组顺序和重复项；不受JSON对象键顺序影响。
+        回执和模板同事务保存；重放返回持久的首次响应正文，不修改模板或updatedAt，
+        即使模板后来已被其他编辑修改也不覆盖。并发同key只受理一次。
       operationId: createTemplate
+
+      parameters:
+        - $ref: '#/components/parameters/TemplateIdempotencyKey'
 
       requestBody:
         required: true
@@ -457,6 +690,15 @@ paths:
               $ref: '#/components/schemas/CreateTemplateRequest'
 
       responses:
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
         '201':
           description: 创建成功
           headers:
@@ -478,7 +720,7 @@ paths:
                 $ref: '#/components/schemas/Error'
 
         '409':
-          description: 模板码已存在 `CONFLICT`
+          description: 模板码已存在 `CONFLICT`；同scope/key异体 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
             X-Service-Version: { $ref: '#/components/headers/ServiceVersion' }
@@ -504,6 +746,15 @@ paths:
       operationId: getTemplate
 
       responses:
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
         '200':
           description: 查询成功
           headers:
@@ -528,8 +779,23 @@ paths:
       tags:
         - Templates
       summary: 修改模板
-      description: 需 `NOTIFY_ADMIN` 权限。修改 `variables` 会立即影响后续发送（REQ-D-014）。
+      description: |
+        需当前 `NOTIFY_ADMIN` 权限。修改 `variables` 会立即影响后续发送（REQ-D-014）。
+        与新建相同，subject/body 中被识别的占位符必须全部声明；
+        漏声明返回 `400 INVALID_ARGUMENT` / `details.undeclared`，原模板保持不变。
+        已受理消息使用原渲染结果，不回填或重渲染历史。
+        可选 Idempotency-Key：省略保持原修改行为；携带时按当前用户、
+        UPDATE操作、模板码和key隔离。当前 NOTIFY_ADMIN 授权先于回执读取。
+        同scope/key同体返回首次200响应，异体返回409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+        指纹包含name/subject/body/variables/enabled；enabled省略或null等价于保持当前状态，
+        显式true/false与省略不同。变量数组顺序/重复项保留；JSON对象键顺序不影响指纹。
+        回执和修改同事务保存；重放不重新修改模板或updatedAt，不覆盖后续编辑。
+        不同key更新在模板行锁后读最新状态，省略enabled保留最新值；
+        完整PUT显式字段按串行提交顺序生效，本版本无revision/If-Match陈旧表单检测。
       operationId: updateTemplate
+
+      parameters:
+        - $ref: '#/components/parameters/TemplateIdempotencyKey'
 
       requestBody:
         required: true
@@ -539,6 +805,15 @@ paths:
               $ref: '#/components/schemas/UpdateTemplateRequest'
 
       responses:
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
         '200':
           description: 修改成功
           headers:
@@ -569,6 +844,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+        '409':
+          description: 同scope/key异体 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            X-Service-Version: { $ref: '#/components/headers/ServiceVersion' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /channels:
     parameters:
       - $ref: '#/components/parameters/RequestId'
@@ -582,6 +867,15 @@ paths:
       operationId: listChannels
 
       responses:
+        '503':
+          $ref: '#/components/responses/IdentityUnavailable'
+
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
         '200':
           description: 查询成功
           headers:
@@ -598,6 +892,47 @@ paths:
 # 组件
 # ==============================================================================
 components:
+  responses:
+    InboxInvalid:
+      description: 参数校验失败 INVALID_ARGUMENT
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CurrentError' }
+    InboxNotFound:
+      description: 本人通知不存在 RESOURCE_NOT_FOUND
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CurrentError' }
+    Unauthenticated:
+      description: 未登录、令牌无效或账号停用 UNAUTHENTICATED
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: 缺少当前权限、归属不符或服务证明无效 FORBIDDEN_MISSING_PERMISSION
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    IdentityUnavailable:
+      description: 身份依赖暂不可用，旧接口 INTERNAL_ERROR；不受理、不落库或投递
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    CurrentUnauthenticated:
+      description: 未登录、令牌无效或账号停用 UNAUTHENTICATED
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CurrentError' }
+    CurrentForbidden:
+      description: 缺少当前权限、归属不符或服务证明无效 FORBIDDEN_MISSING_PERMISSION
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CurrentError' }
+    CurrentIdentityUnavailable:
+      description: 当前身份无法确认 IDENTITY_UNAVAILABLE；不受理、不落库或投递
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CurrentError' }
   securitySchemes:
     bearerAuth:
       type: http
@@ -617,6 +952,16 @@ components:
       required: false
       description: 服务间调用必须填写调用方服务名；终端用户直连可省略
       schema: { type: string, minLength: 1 }
+    TemplateIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        模板写入可选意图键。省略保持原v1行为；提供空白或超过128字符返回400 INVALID_ARGUMENT。
+        重放按当前用户/操作/模板码/key隔离，返回首次业务响应正文与状态。
+        X-Request-Id/traceId仍属于当前请求，不重放旧追踪头。
+      schema: { type: string, minLength: 1, maxLength: 128 }
+
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -633,6 +978,26 @@ components:
       schema: { type: string }
 
   schemas:
+    NotifyPreferences:
+      type: object
+      required: [channels]
+      properties:
+        channels:
+          type: array
+          maxItems: 2
+          uniqueItems: true
+          items: { type: string, enum: [LOG, EMAIL] }
+    InboxMessage:
+      type: object
+      required: [messageId, subject, body, status, channel, createdAt]
+      properties:
+        messageId: { type: string }
+        subject: { type: string }
+        body: { type: string }
+        status: { type: string, enum: [SENT, FAILED] }
+        channel: { $ref: '#/components/schemas/Channel' }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, 'null'], format: date-time }
     # --------------------------------------------------------------------------
     # 枚举
     # --------------------------------------------------------------------------
@@ -706,7 +1071,7 @@ components:
         scheduledAt:
           type: string
           format: date-time
-          description: 定时发送时间；省略或早于当前时间表示立即发送（REQ-D-015）
+          description: 请求排期；省略或不晚于当前时间表示立即发送，新消息仍保留指定时刻（REQ-D-015）
 
     CreateTemplateRequest:
       type: object
@@ -734,7 +1099,11 @@ components:
           minItems: 0
           items:
             type: string
-          description: 该模板要求调用方提供的变量名清单
+          description: |
+            该模板要求调用方提供的变量名清单。subject/body 中大小写敏感的
+            ${[A-Za-z0-9_]+} 占位符必须全部在此声明（含数字开头、下划线）；
+            不匹配该语法的文本原样保留。额外声明允许，但发送时同样必须提供非空白值。
+            重复声明和重复占位允许；声明项沿用 string 非 null 约束，不新增名称限制。
 
     UpdateTemplateRequest:
       type: object
@@ -756,6 +1125,7 @@ components:
           type: array
           items:
             type: string
+          description: 与 CreateTemplateRequest.variables 相同的占位声明与额外必填规则
         enabled:
           type: boolean
           description: |
@@ -795,6 +1165,7 @@ components:
         scheduledAt:
           type: string
           format: date-time
+          description: 新消息保存请求排期，过去或当前排期立即投递时仍返回；省略及历史缺失值不回填，时间按数据库精度返回
         sentAt:
           type: string
           format: date-time
@@ -906,4 +1277,34 @@ components:
         - TEMPLATE_VARIABLE_MISSING
         - TEMPLATE_DISABLED
         - CHANNEL_UNAVAILABLE
+        - INTERNAL_ERROR
+    CurrentError:
+      type: object
+      description: 仅新 inbox/read、preferences、attempts 接口使用；旧 Error 保持冻结
+      required: [code, message]
+      properties:
+        code:
+          $ref: '#/components/schemas/CurrentErrorCode'
+        message:
+          type: string
+          description: 面向用户的可读信息，不得包含堆栈或 SQL
+        traceId:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    CurrentErrorCode:
+      type: string
+      enum:
+        - INVALID_ARGUMENT
+        - UNAUTHENTICATED
+        - FORBIDDEN_MISSING_PERMISSION
+        - RESOURCE_NOT_FOUND
+        - CONFLICT
+        - IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+        - TEMPLATE_NOT_FOUND
+        - TEMPLATE_VARIABLE_MISSING
+        - TEMPLATE_DISABLED
+        - CHANNEL_UNAVAILABLE
+        - IDENTITY_UNAVAILABLE
         - INTERNAL_ERROR

@@ -15,7 +15,7 @@ import org.springframework.web.client.*;
 /** HTTP-only master-data access; incomplete responses fail closed. */
 @Component
 public class DspaceSearchClient {
-    public record Room(long id,long departmentId,String visibility,boolean active,Integer floor,int capacity,String name,
+    public record Room(long id,Long departmentId,String visibility,boolean active,Integer floor,int capacity,String name,
                        String location) {}
     public record Seat(long id,String number,PowerSocketType socket,boolean active) {}
     public record LocatedSeat(long roomId,Seat seat) {}
@@ -50,7 +50,9 @@ public class DspaceSearchClient {
             Integer floor=n.hasNonNull("floor")?Math.toIntExact(positive(n,"floor")):null;
             String visibility=text(n,"visibility");
             if(!List.of("CAMPUS","DEPARTMENT").contains(visibility)) throw SearchFailure.upstream();
-            return new Room(actual,positive(n,"departmentId"),visibility,bool(n,"active"),floor,
+            Long department = n.hasNonNull("departmentId") ? positive(n,"departmentId") : null;
+            if (department == null && !visibility.equals("CAMPUS")) throw SearchFailure.upstream();
+            return new Room(actual,department,visibility,bool(n,"active"),floor,
                     Math.toIntExact(positive(n,"capacity")),text(n,"name"),n.hasNonNull("location")?text(n,"location"):null);
         } catch(IllegalArgumentException|ArithmeticException e) { throw SearchFailure.upstream(); }
     }

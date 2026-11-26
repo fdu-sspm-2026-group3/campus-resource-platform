@@ -29,14 +29,17 @@ public class TicketPermissionFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         String trace = (String) request.getAttribute("traceId");
         boolean read = "GET".equals(request.getMethod());
+        boolean management = path.contains("/repairers") || path.contains("/audit-outbox")
+                || path.contains("/outbox");
         Decision decision;
         if (read) {
             Decision admin = permissions.authorize(auth.getToken(), "TICKET_MANAGE", trace);
             request.setAttribute("ticketAdmin", admin == Decision.ALLOW);
-            decision = admin == Decision.DENY && !path.endsWith("/outbox")
-                    ? permissions.authorize(auth.getToken(), "TICKET_READ", trace) : admin;
+            decision = admin == Decision.DENY && !management
+                    ? permissions.authorize(auth.getToken(), path.endsWith("/candidates") ? "TICKET_DISPATCH" : "TICKET_READ", trace) : admin;
         } else {
-            String permission = path.endsWith(":dispatch") ? "TICKET_DISPATCH"
+            String permission = management ? "TICKET_MANAGE"
+                    : path.endsWith(":dispatch") || path.endsWith(":auto-dispatch") ? "TICKET_DISPATCH"
                     : path.endsWith(":start") || path.endsWith(":complete") ? "TICKET_REPAIR" : "TICKET_REPORT";
             decision = permissions.authorize(auth.getToken(), permission, trace);
         }

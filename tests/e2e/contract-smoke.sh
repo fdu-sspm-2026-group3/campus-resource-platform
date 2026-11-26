@@ -31,7 +31,12 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../scripts" && pwd)/lib/common.s
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 1
 cd "${REPO_ROOT}" || exit 1
 
-ENV="${1:-dev}"
+ENV="${1:-${ENV:-dev}}"
+case "${ENV}" in
+  dev|test|prod) ;;
+  *) printf '不支持的契约验收环境：使用 dev/test/prod\n' >&2; exit 1 ;;
+esac
+CONTRACT_PYTHON="${CONTRACT_SCHEMA_PYTHON:-${PYTHON:-python3}}"
 PENDING_FILE="tests/e2e/smoke-pending.txt"
 GAP_DOC="docs/05-未完成项.md"
 
@@ -130,7 +135,6 @@ unreachable=0
 down_services=""
 
 for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
-  contract="contracts/${svc}.v1.yaml"
   band="$(env_band "${ENV}")"
   digit="$(svc_digit "${svc}")"
   prefix="$(svc_prefix "${svc}")"
@@ -140,12 +144,21 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
   fi
 
   port="${band}08${digit}"
-  base="http://localhost:${port}${prefix}"
+  origin="http://localhost:${port}"
 
-  if [ ! -f "${contract}" ]; then
-    warn "${svc}：契约文件不存在（${contract}）"
-    continue
-  fi
+  service_ops=""
+  version_count=0
+  for contract in contracts/"${svc}".v[0-9]*.yaml; do
+    [ -f "${contract}" ] || continue
+    [[ "${contract}" =~ ^contracts/${svc}\.v[0-9]+\.yaml$ ]] || continue
+    version_count=$((version_count + 1))
+    label="${contract#contracts/}"
+    label="${label%.yaml}"
+    fallback=""
+    if [ "${label}" = "${svc}.v1" ]; then
+      label="${svc}"
+      fallback="${prefix}"
+    fi
 
   # 抽取契约中登记的「路径 + 方法 + 是否声明 404」
   #
@@ -164,6 +177,23 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
     /^        .404.:[[:space:]]*$/ { if (m != "") has404 = 1; next }
     END { flush() }
   ' "${contract}" | sort -u)"
+
+  if ! ops="$(printf '%s\n' "${ops}" | "${CONTRACT_PYTHON}" -B scripts/contracts/smoke_targets.py \
+      --contract "${contract}" --env "${ENV}" --origin "${origin}" --fallback "${fallback}")"; then
+    fail "${label}：无法按契约服务器解析当前环境地址"
+    failed=$((failed + 1))
+    continue
+  fi
+    if [ -n "${ops}" ]; then
+      labeled="$(printf '%s\n' "${ops}" | awk -v label="${label}" '{ print $0, label }')"
+      service_ops="${service_ops}${service_ops:+$'\n'}${labeled}"
+    fi
+  done
+  if [ "${version_count}" -eq 0 ]; then
+    warn "${svc}：没有版本契约文件"
+    continue
+  fi
+  ops="${service_ops}"
 
   n_ops="$(printf '%s\n' "${ops}" | grep -c . || true)"
   total_ops=$((total_ops + n_ops))
@@ -184,11 +214,7 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
 
   while IFS= read -r op; do
     [ -z "${op}" ] && continue
-    method="${op%% *}"
-    rest="${op#* }"
-    path="${rest% *}"
-    decl404="${rest##* }"
-    url="${base}${path}"
+    read -r method path decl404 url label <<< "${op}"
 
     # 只读接口直接 GET；写接口需要合法请求体，此处仅探测「路由是否存在」
     # （完整校验见 docs/10 的 I-01 块，需配合测试数据隔离方案，GAP-018）
@@ -196,21 +222,22 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
       code=000
     fi
 
-    entry="$(pending_line "${svc}" "${method}" "${path}" || true)"
+    # Existing service entries apply to v1; newer versions have independent inventory keys.
+    entry="$(pending_line "${label}" "${method}" "${path}" || true)"
 
     case "${code}" in
       404)
         if [ -n "${entry}" ]; then
           pending=$((pending + 1))
-          info "待实现 ${svc} ${method} ${path} —— ${entry#*#}"
+          info "待实现 ${label} ${method} ${path} —— ${entry#*#}"
         elif [ "${decl404}" = "1" ]; then
           # 契约本身声明了 404（资源不存在），说明路由存在、处理器已生效。
           # 详情类接口（GET /messages/{id}）用不存在的 id 探测必然得到 404，
           # 不能据此判「实现不存在」。
           checked=$((checked + 1))
-          info "404 属契约声明（资源不存在）→ 视为路由存在：${svc} ${method} ${path}"
+          info "404 属契约声明（资源不存在）→ 视为路由存在：${label} ${method} ${path}"
         else
-          fail "${svc} ${method} ${path} → 404（契约登记了但实现不存在，违反 R-08 契约先行）"
+          fail "${label} ${method} ${path} → 404（契约登记了但实现不存在，违反 R-08 契约先行）"
           detail "若确实尚未开工，登记到 ${PENDING_FILE} 并关联 docs/05 的 GAP 编号"
           failed=$((failed + 1))
         fi
@@ -218,11 +245,11 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
       000|405)
         if [ -n "${entry}" ]; then
           pending=$((pending + 1))
-          info "待实现 ${svc} ${method} ${path} —— ${entry#*#}"
+          info "待实现 ${label} ${method} ${path} —— ${entry#*#}"
         else
           case "${code}" in
-            000) fail "${svc} ${method} ${path} → 连接失败" ;;
-            405) fail "${svc} ${method} ${path} → 405（方法不匹配）" ;;
+            000) fail "${label} ${method} ${path} → 连接失败" ;;
+            405) fail "${label} ${method} ${path} → 405（方法不匹配）" ;;
           esac
           detail "若确实尚未开工，登记到 ${PENDING_FILE} 并关联 docs/05 的 GAP 编号"
           failed=$((failed + 1))
@@ -231,25 +258,25 @@ for svc in m1-seat m2-room m3-ticket d-identity d-space d-notify; do
       401|403)
         if [ -n "${entry}" ]; then
           pending=$((pending + 1))
-          info "待实现（鉴权拒绝）${svc} ${method} ${path} —— ${entry#*#}"
+          info "待实现（鉴权拒绝）${label} ${method} ${path} —— ${entry#*#}"
         else
           unverified=$((unverified + 1))
-          info "未验证 ${svc} ${method} ${path} → ${code}（鉴权拒绝）"
+          info "未验证 ${label} ${method} ${path} → ${code}（鉴权拒绝）"
         fi
         ;;
       5*)
-        fail "${svc} ${method} ${path} → ${code}（服务端错误）"
+        fail "${label} ${method} ${path} → ${code}（服务端错误）"
         failed=$((failed + 1))
         ;;
       2*|4*)
         checked=$((checked + 1))
         if [ -n "${entry}" ]; then
-          warn "${svc} ${method} ${path} 返回 ${code}，请复核 ${PENDING_FILE} 的登记"
+          warn "${label} ${method} ${path} 返回 ${code}，请复核 ${PENDING_FILE} 的登记"
         fi
         ;;
       *)
         unverified=$((unverified + 1))
-        info "未验证 ${svc} ${method} ${path} → ${code}（非预期状态）"
+        info "未验证 ${label} ${method} ${path} → ${code}（非预期状态）"
         ;;
     esac
   done <<< "${ops}"

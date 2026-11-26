@@ -3,8 +3,8 @@ package com.fudan.csp.m3ticket.application;
 import com.fudan.csp.m3ticket.domain.ticket.OutboxAction;
 import com.fudan.csp.m3ticket.infrastructure.EscalationRepository;
 import com.fudan.csp.m3ticket.infrastructure.EscalationRepository.OverdueRow;
+import com.fudan.csp.m3ticket.infrastructure.EscalationConfigClient;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
@@ -13,6 +13,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 超时升级（REQ-M3-004 / G3-25）。
@@ -49,21 +52,21 @@ public class EscalationService {
     private final EscalationRepository repository;
     private final TicketNotificationService notifications;
     private final Clock clock;
-    private final Duration dispatchTimeout;
-    private final Duration repairTimeout;
+    private final EscalationConfigClient configs;
+    private final TransactionTemplate transactions;
     private final long supervisorUserId;
+    private final TicketAuditService audit;
 
     public EscalationService(EscalationRepository repository, TicketNotificationService notifications,
-            Clock clock,
-            @Value("${m3.escalation.dispatch-timeout:30m}") Duration dispatchTimeout,
-            @Value("${m3.escalation.repair-timeout:4h}") Duration repairTimeout,
-            @Value("${m3.escalation.supervisor-user-id:0}") long supervisorUserId) {
+            Clock clock, EscalationConfigClient configs, PlatformTransactionManager manager,
+            @Value("${m3.escalation.supervisor-user-id:0}") long supervisorUserId, TicketAuditService audit) {
         this.repository = repository;
         this.notifications = notifications;
         this.clock = clock;
-        this.dispatchTimeout = dispatchTimeout;
-        this.repairTimeout = repairTimeout;
+        this.configs = configs;
+        this.transactions = new TransactionTemplate(manager);
         this.supervisorUserId = supervisorUserId;
+        this.audit = audit;
     }
 
     /**
@@ -74,6 +77,7 @@ public class EscalationService {
      */
     @Scheduled(fixedDelayString = "${m3.escalation.poll-interval-ms:60000}",
             initialDelayString = "${m3.escalation.initial-delay-ms:120000}")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void poll() {
         escalateDue(clock.instant());
     }
@@ -88,13 +92,19 @@ public class EscalationService {
      * @param now 当前时刻，由调用方给出（测试可直接注入，不依赖真实时间流逝）
      * @return 本轮升级的工单数
      */
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public int escalateDue(Instant now) {
+        // Resolve HTTP before acquiring any ticket lock; both stages share this immutable snapshot.
+        var snapshot = configs.refresh();
+        return transactions.execute(status -> escalateSnapshot(now, snapshot));
+    }
+
+    private int escalateSnapshot(Instant now, EscalationConfigClient.Snapshot snapshot) {
         int escalated = escalate(repository.claimDispatchOverdue(
-                        now.minus(dispatchTimeout), now, BATCH_SIZE),
+                        now.minus(snapshot.dispatch().duration()), now, BATCH_SIZE),
                 "1", OutboxAction.NOTIFY_DISPATCH_TIMEOUT, now);
         escalated += escalate(repository.claimRepairOverdue(
-                        now.minus(repairTimeout), now, BATCH_SIZE),
+                        now.minus(snapshot.repair().duration()), now, BATCH_SIZE),
                 "2", OutboxAction.NOTIFY_REPAIR_TIMEOUT, now);
         if (escalated > 0) {
             log.info("超时升级一轮：{} 张工单", escalated);
@@ -117,6 +127,7 @@ public class EscalationService {
                 continue;
             }
             notifications.escalated(row.ticketId(), row.ticketNo(), level, reason, supervisorUserId);
+            audit.transition(row.ticketId(), "ESCALATE", now);
             count++;
         }
         return count;

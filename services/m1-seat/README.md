@@ -1,5 +1,15 @@
 # m1-seat —— M1 自习座位预约
 
+2026-11-25 收尾候选增加 `POST /api/m1/v1/room-blocks:claim`：
+仅 M2 的有限时段申请，使用原 `M2_APPROVAL:{sourceRef}:block` 键。
+在所有预约写入共用的房间锁内调用统一可用性判定后占用，
+成功与来源日志、审计待发原子提交。冲突 409 的首次结果也持久化，
+资源后来变化不会使响应丢失后的同键重试反转。
+原维护 `block` 仍保留已有个人预约，未修改 M3 下架语义。
+五项真实 PostgreSQL/HTTP 测试先失败、实现后通过；含与个人预约同时写入的单赢家。
+既有下架释放合计 27 项回归通过。新协议仍需 M2 消费和整栈部署验收，
+不能用接收端测试代替全业务通过。
+
 | 项 | 内容 |
 |---|---|
 | Owner | **G1 / P1** |
@@ -236,3 +246,36 @@ ACCEPTED只表示D-notify已受理，最终渠道投递由D-notify负责；跨�
 `GET /api/m1/v1/statistics/rooms?from=2026-10-23&to=2026-10-24` 需 `STATISTICS_READ`。指定 `roomId` 可查看单个教室。日期按上海时区左闭右开，响应仅含教室级利用率、周转率、违约数与按小时的预约座位小时。
 
 查询使用 D-space 当前的教室、座位启用状态和开放规则。它反映当前规则下对历史预约的计算结果。D-space 不可用时统计返回 503，其他预约操作走各自的依赖与降级路径。
+
+## D-01 资源预约日程
+
+`GET /api/m1/v1/operations/reservations?from=2026-11-26&to=2026-11-27&page=0&size=20`
+每次通过 `D_IDENTITY_BASE_URL` 的 `/authorize` 查询 JWT 本人的当前
+`STATISTICS_READ`，授权范围沿用全校运营统计；旧 JWT 权限声明不作为放行依据。
+当前无权限403、身份失效401、依赖无法确认503。普通账号本人权限查询不需要新服务token。
+请求头中的调用方名称不能授予权限。
+
+必填上海日期区间为 `[from,to)`，最大31天，返回与区间重叠的完整预约。
+可选正整数 `roomId`、`seatId` 及 `status`；默认包括
+`RESERVED/CHECKED_IN/COMPLETED/VIOLATED/CANCELLED`。
+分页默认0/20、size最大100；按开始时间、预约ID升序，
+总数和当页来自同一本库只读快照，跨页请求不保证冻结。
+只接受列出的查询参数，重复或未知参数400；参数转换/筛选错误可先于在线权限返回400，
+匿名或无效JWT仍由Spring认证拒绝。合法查询必须通过在线权限后才能读取记录。
+
+记录仅含 `reservationId/roomId/seatId/timeFrom/timeTo/status`，不输出人员字段。
+只查 M1 本库，不取 D-space 名称或快照，已注销资源的原ID仍保留可查；
+无匹配200空页。原本人列表与详情继续限制本人。
+此页面不包含 M2整教室占用、维修阻断和开放时间，也不表示实时可用性。
+
+管理页面为 `/admin/operations/reservations`，导航和守卫均使用当前用户的
+`STATISTICS_READ`。表单支持资源、状态、日期和分页，撤权或账号变化清除结果，
+拒收旧请求迟到响应。只展示资源信息，无用户搜索和个人详情跳转。
+
+通过 `make test-web-seat-operations` 执行新日程3项及原运营4项真实Vue行为，
+现有CI已调用该目标；`make test-web-navigation-closeout` 验证真实导航与权限。
+`make -f Makefile -f scripts/resource-reservations-tools.mk check-resource-reservations`
+执行7项PG/HTTP和Vue/导航；`RESOURCE_SCHEDULE_MVN`可显式设置Maven临时目录参数。
+前端类型和构建使用
+`make -f Makefile -f web/src/admin/operations/reservations-tools.mk build-web-resource-reservations`，
+不安装或清空共享依赖。无需新环境变量、依赖或迁移；运行时验收须在后续固定版本进行。

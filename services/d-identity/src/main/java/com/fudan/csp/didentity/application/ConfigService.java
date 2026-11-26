@@ -23,7 +23,8 @@ public class ConfigService {
 
     private static final Pattern ROOM_DURATION =
             Pattern.compile("m2\\.room\\.[1-9][0-9]*\\.max-booking-minutes");
-
+    private static final Pattern INITIALIZABLE_ROOM_DURATION =
+            Pattern.compile("m2\\.room\\.([1-9][0-9]{0,18})\\.max-booking-minutes");
 
     private final ConfigRepository repository;
     private final ObjectMapper json;
@@ -92,6 +93,47 @@ public class ConfigService {
         ConfigRow updated = repository.update(key, value.toString(), operatorId)
                 .orElseThrow(() -> IdentityException.configNotFound(key));
         ConfigEntry entry = toEntry(updated);
+        repository.saveReceipt(scope, idempotencyKey, fingerprint, toJson(entry));
+        return entry;
+    }
+
+    /** Creating a duration configuration does not create or verify a space resource. */
+    @Transactional
+    public ConfigEntry initialize(String key, JsonNode body, long operatorId, String scope, String idempotencyKey) {
+        // Live authorization must also guard successful receipt replay.
+        access.require(operatorId, "SYSTEM_CONFIG_WRITE");
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
+            throw IdentityException.invalidArgument("缺少或非法的 Idempotency-Key");
+        }
+        var namespace = INITIALIZABLE_ROOM_DURATION.matcher(key);
+        if (!namespace.matches()) {
+            throw IdentityException.invalidArgument("只能初始化规范教室编号的预约时长配置");
+        }
+        try {
+            Long.parseLong(namespace.group(1));
+        } catch (NumberFormatException e) {
+            throw IdentityException.invalidArgument("教室编号超出正 int64 范围");
+        }
+        if (body == null || !body.isObject() || body.size() != 1 || !body.has("value")) {
+            throw IdentityException.invalidArgument("配置请求体必须仅包含 value");
+        }
+        JsonNode value = body.get("value");
+        String fingerprint = fingerprint(key, value);
+        repository.lockReceipt(scope, idempotencyKey);
+        var receipt = repository.receipt(scope, idempotencyKey, fingerprint);
+        if (receipt.isPresent()) {
+            if (!receipt.get().sameRequest()) {
+                throw new IdentityException(409, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY",
+                        "相同请求键不能用于不同的配置初始化");
+            }
+            return toEntryFromJson(repository.parse(receipt.get().responseJson()));
+        }
+        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 60) {
+            throw IdentityException.invalidArgument("教室时长必须为 60～2147483647 的 JSON 整数分钟");
+        }
+        ConfigRow created = repository.initialize(key, value.toString(), operatorId)
+                .orElseThrow(() -> new IdentityException(409, "CONFLICT", "配置已存在，请使用修改入口"));
+        ConfigEntry entry = toEntry(created);
         repository.saveReceipt(scope, idempotencyKey, fingerprint, toJson(entry));
         return entry;
     }

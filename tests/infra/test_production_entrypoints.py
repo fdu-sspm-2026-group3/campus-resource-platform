@@ -19,6 +19,23 @@ class ProductionEntrypointTest(unittest.TestCase):
         for name in ("Makefile", ".gitignore"):
             shutil.copy2(ROOT / name, self.repo / name)
         shutil.copytree(ROOT / "scripts", self.repo / "scripts")
+        # Disposable operator checkouts need the same included Make graph.
+        # Preserve actual helpers; no test replaces the deployment implementation.
+        for relative in ("services/d-space/space-tools.mk",
+                         "web/src/admin/operations/behavior-tools.mk",
+                         "web/src/admin/operations/reservations-tools.mk",
+                         "tests/web/navigation-tools.mk",
+                         "tests/infra/closeout-tools.mk",
+                         "tests/infra/integration-tools.mk",
+                         "tests/e2e/seat_closeout_tools.mk",
+                         "tests/e2e/seat_prepare_tools.mk",
+                         "tests/e2e/approval-tools.mk",
+                         "tests/e2e/migration-acceptance.mk",
+                         "tests/e2e/checkin_device_http.mk",
+                         "services/d-notify/notify-acceptance.mk"):
+            target = self.repo / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / relative, target)
         compose = self.repo / "infra/compose"
         compose.mkdir(parents=True)
         for path in (ROOT / "infra/compose").glob("docker-compose*.yml"):
@@ -50,7 +67,8 @@ class ProductionEntrypointTest(unittest.TestCase):
                     "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "COMPOSE_FILES", "ENV_FILE", "ENV"):
             self.env.pop(key, None)
         self.tokens = self.folder / "tokens.env"
-        self.tokens.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=a.b.c\n")
+        self.tokens.write_text("D_IDENTITY_AUDIT_TOKEN=a.b.c\nM1_CHECKIN_CONFIG_TOKEN=a.b.c\n"
+                               "D_NOTIFY_M1_TOKEN=a.b.c\n")
         self.tokens.chmod(0o600)
 
     def tearDown(self):

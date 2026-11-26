@@ -106,6 +106,20 @@ class ContractPathsTest(unittest.TestCase):
             },
         )
 
+    def test_req_x_013_m2_complete_v2_keeps_all_workflow_operations(self):
+        self.assert_operations(
+            (ROOT / "contracts/m2-room.v2.yaml").read_text(),
+            {
+                ("PUT", "/approval-flows/{roomId}"),
+                ("GET", "/approval-rules"), ("PUT", "/approval-rules"),
+                ("GET", "/compensations"), ("POST", "/compensations/{id}:retry"),
+                ("POST", "/room-bookings"), ("GET", "/room-bookings"),
+                ("GET", "/room-bookings/{id}"), ("GET", "/room-bookings/{id}/timeline"),
+                *{("POST", "/room-bookings/{id}:" + action) for action in
+                  ("approve", "reject", "cancel", "transfer", "takeover")},
+            },
+        )
+
     def test_req_x_013_quoted_paths_keep_actions_and_all_supported_methods(self):
         self.assert_operations(
             """paths:
@@ -128,10 +142,14 @@ class ContractPathsTest(unittest.TestCase):
             },
         )
 
-    def test_req_x_013_m3_contract_has_exactly_twelve_operations(self):
+    def test_req_x_013_m3_contract_preserves_lifecycle_and_management_operations(self):
         self.assert_operations(
             (ROOT / "contracts/m3-ticket.v1.yaml").read_text(),
             {
+                ("GET", "/repairers"), ("PUT", "/repairers/{userId}"),
+                ("GET", "/tickets/{id}/candidates"), ("POST", "/tickets/{id}:auto-dispatch"),
+                ("POST", "/outbox/{outboxId}:retry"), ("GET", "/audit-outbox"),
+                ("POST", "/audit-outbox/{outboxId}:retry"),
                 ("POST", "/tickets"), ("GET", "/tickets"), ("GET", "/tickets/{id}"),
                 *{("POST", "/tickets/{id}:" + action) for action in
                   ("dispatch", "start", "complete", "accept", "reject", "cancel")},

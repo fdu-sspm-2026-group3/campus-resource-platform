@@ -9,6 +9,11 @@
 spring:
   application:
     name: d-notify
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${D_IDENTITY_JWKS_URI:http://d-identity:8080/api/d/identity/v1/.well-known/jwks.json}
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
@@ -78,3 +83,15 @@ logging:
   level:
     root: INFO
     com.fudan.csp: DEBUG
+
+notify:
+  smtp:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    from: ${SMTP_FROM:}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    starttls: ${SMTP_STARTTLS:true}
+  identity:
+    base-url: ${D_IDENTITY_BASE_URL:http://d-identity:8080/api/d/identity/v1}
+    issuer: ${D_IDENTITY_JWT_ISSUER:csp-d-identity}

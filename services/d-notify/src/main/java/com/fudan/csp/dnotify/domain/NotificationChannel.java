@@ -11,6 +11,8 @@ public interface NotificationChannel {
     /** 本实现对应的渠道枚举值 */
     Channel channel();
 
+    default boolean available() { return true; }
+
     /**
      * 投递一条已渲染的消息。
      *

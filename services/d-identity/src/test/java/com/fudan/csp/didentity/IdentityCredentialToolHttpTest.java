@@ -85,7 +85,8 @@ class IdentityCredentialToolHttpTest {
         assertThat(credentials.path("stage").asText()).isEqualTo("revoked");
         assertThat(credentials.has("password")).isFalse();
         assertThat(json.readTree(Files.readString(directory.resolve("token.json"))).has("accessToken")).isFalse();
-        assertThat(Files.readString(directory.resolve("token.env"))).isEqualTo("D_IDENTITY_AUDIT_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\n");
+        assertThat(Files.readString(directory.resolve("token.env")))
+                .isEqualTo("D_IDENTITY_AUDIT_TOKEN=\nD_NOTIFY_M1_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\n");
         assertThat(Files.getPosixFilePermissions(directory.resolve("service.json")))
                 .isEqualTo(PosixFilePermissions.fromString("rw-------"));
     }
@@ -96,6 +97,7 @@ class IdentityCredentialToolHttpTest {
         assertThat(values.containsKey("M1_CHECKIN_CONFIG_TOKEN")).as("M1 config slot exists").isTrue();
         assertThat(issued.equals(values.getProperty("M1_CHECKIN_CONFIG_TOKEN"))).isTrue();
         assertThat(issued.equals(values.getProperty("D_IDENTITY_AUDIT_TOKEN"))).isTrue();
+        assertThat(issued.equals(values.getProperty("D_NOTIFY_M1_TOKEN"))).isTrue();
         var permissions = json.readTree(Files.readString(directory.resolve("service.json"))).path("permissions");
         assertThat(permissions).extracting(JsonNode::asText).containsExactly("AUDIT_SUBMIT");
     }

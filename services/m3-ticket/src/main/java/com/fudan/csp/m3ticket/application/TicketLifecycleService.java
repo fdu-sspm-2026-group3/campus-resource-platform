@@ -75,19 +75,18 @@ public class TicketLifecycleService {
 
         var state = action == null ? Optional.<M3OutboxRepository.WritebackState>empty()
                 : outbox.findWriteback(applied.ticketId(), action);
-        if (state.isEmpty() || applied.alreadyProcessed() && "SENT".equals(state.get().status())) {
+        if (state.isEmpty()) {
             return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
                     applied.occurredAt(), applied.alreadyProcessed(), null, null);
         }
-
-        DownstreamEffect effect = dispatcher.dispatchInitial(state.get().id());
-        if (effect != null) {
-            return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
-                    applied.occurredAt(), applied.alreadyProcessed(), effect, null);
+        if (!"SENT".equals(state.get().status())) {
+            // Preserve initial claim/retry eligibility; the response only uses a committed result.
+            dispatcher.dispatchInitial(state.get().id());
+            state = outbox.findWriteback(applied.ticketId(), action);
         }
-        if (outbox.findWriteback(applied.ticketId(), action).filter(row -> "SENT".equals(row.status())).isPresent()) {
+        if (state.filter(row -> "SENT".equals(row.status())).isPresent()) {
             return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
-                    applied.occurredAt(), applied.alreadyProcessed(), null, null);
+                    applied.occurredAt(), applied.alreadyProcessed(), state.get().effect(), null);
         }
         return new TransitionOutcome(applied.ticketId(), applied.ticketNo(), applied.status(),
                 applied.occurredAt(), applied.alreadyProcessed(),

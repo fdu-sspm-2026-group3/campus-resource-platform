@@ -20,8 +20,14 @@ ARG JRE_IMAGE=eclipse-temurin:17-jre-jammy
 FROM ${MAVEN_IMAGE} AS build
 
 WORKDIR /workspace
+COPY infra/docker/maven-build.sh /opt/csp/maven-build.sh
+ARG CSP_MAVEN_CONNECT_TIMEOUT_MS=10000
+ARG CSP_MAVEN_READ_TIMEOUT_MS=30000
+ARG CSP_MAVEN_PHASE_TIMEOUT_SECONDS=600
+ARG CSP_MAVEN_CACHE_SCOPE=csp-maven-local-official
+ARG CSP_MAVEN_POLICY_SHA256=official-default
 
-# 先复制全部 POM，让依赖下载层可被缓存
+# 全部 POM 与源码来自同一候选；repository cache 复用实际 package 所需依赖。
 COPY pom.xml ./
 COPY services/d-identity/pom.xml services/d-identity/
 COPY services/d-space/pom.xml    services/d-space/
@@ -30,12 +36,11 @@ COPY services/m1-seat/pom.xml    services/m1-seat/
 COPY services/m2-room/pom.xml    services/m2-room/
 COPY services/m3-ticket/pom.xml  services/m3-ticket/
 
-# 预热依赖（失败不致命：可能只是某个模块尚无源码）
-RUN mvn -B -ntp -q dependency:go-offline -DskipTests || true
-
 # 复制源码并整体打包（一次构建产出 6 个 jar）
 COPY services/ services/
-RUN mvn -B -ntp -DskipTests package
+RUN --mount=type=secret,id=csp_maven_settings \
+    --mount=type=cache,id=${CSP_MAVEN_CACHE_SCOPE},target=/root/.m2/repository,sharing=locked \
+    bash /opt/csp/maven-build.sh package
 
 # ------------------------------------------------------------------------------
 # 运行阶段
@@ -52,7 +57,7 @@ ENV SERVICE_NAME=${SERVICE} \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl tzdata \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --shell /bin/bash csp
+ && useradd --uid 10001 --create-home --shell /bin/bash csp
 
 USER csp
 WORKDIR /app

@@ -3,10 +3,15 @@ const policies: Record<string, string[]> = {
   '/admin/identity': ['IDENTITY_MANAGE', 'SYSTEM_CONFIG_WRITE', 'AUDIT_READ'],
   '/admin/room': ['ROOM_BOOKING_APPROVE'],
   '/admin/seat': ['SPACE_ADMIN', 'STATISTICS_READ', 'SEAT_STATE_HISTORY_READ'],
+  '/admin/operations/statistics': ['STATISTICS_READ'],
+  '/admin/operations/reservations': ['STATISTICS_READ'],
+  '/admin/operations/violations': ['SEAT_VIOLATION_READ_ALL'],
+  '/admin/operations/history': ['SEAT_STATE_HISTORY_READ'],
   '/admin/ticket': ['TICKET_DISPATCH', 'TICKET_MANAGE'],
   '/admin/notify': ['NOTIFY_ADMIN'],
 }
 export function mayVisit(profile: IdentityProfile, path: string): boolean {
+  if (path === '/student/violations') return profile.permissions.includes('SEAT_BOOK')
   if (path.startsWith('/student/')) return true
   return (policies[path] ?? []).some(permission => profile.permissions.includes(permission))
 }

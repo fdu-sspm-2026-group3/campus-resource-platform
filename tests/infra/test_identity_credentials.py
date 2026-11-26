@@ -207,7 +207,8 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertEqual(0, self.run_client("renew").returncode)
         self.assertTrue("D_SPACE_AUDIT_TOKEN=other.fixture.token\n" in self.env_file.read_text())
         self.assertEqual(0, self.run_client("revoke").returncode)
-        self.assertEqual("D_IDENTITY_AUDIT_TOKEN=\nD_SPACE_AUDIT_TOKEN=other.fixture.token\nM1_CHECKIN_CONFIG_TOKEN=\n",
+        self.assertEqual("D_IDENTITY_AUDIT_TOKEN=\nD_NOTIFY_M1_TOKEN=\n"
+                         "D_SPACE_AUDIT_TOKEN=other.fixture.token\nM1_CHECKIN_CONFIG_TOKEN=\n",
                          self.env_file.read_text())
 
     def test_req_d_002_imports_downloaded_service_credentials_after_real_login(self):
@@ -323,7 +324,8 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.assertEqual("revoked", data["stage"])
         self.assertNotIn("password", data)
         self.assertNotIn("accessToken", json.loads(self.tokens.read_text()))
-        self.assertEqual("D_IDENTITY_AUDIT_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\n", self.env_file.read_text())
+        self.assertEqual("D_IDENTITY_AUDIT_TOKEN=\nD_NOTIFY_M1_TOKEN=\nM1_CHECKIN_CONFIG_TOKEN=\n",
+                         self.env_file.read_text())
         self.assertEqual(1, len(set(self.state["revokes"])))
         self.assertNotEqual(0, self.run_client("renew").returncode)
 
@@ -334,20 +336,23 @@ class IdentityCredentialsTest(unittest.TestCase):
         self.env_file.chmod(0o600)
         self.assertEqual(0, self.run_client("renew").returncode)
         values = dict(line.split("=", 1) for line in self.env_file.read_text().splitlines())
-        self.assertEqual({"D_IDENTITY_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN", "D_SPACE_AUDIT_TOKEN"}, set(values))
+        self.assertEqual({"D_IDENTITY_AUDIT_TOKEN", "M1_CHECKIN_CONFIG_TOKEN", "D_NOTIFY_M1_TOKEN",
+                          "D_SPACE_AUDIT_TOKEN"}, set(values))
         issued = json.loads(self.tokens.read_text())["accessToken"]
         self.assertTrue(values["D_IDENTITY_AUDIT_TOKEN"] == values["M1_CHECKIN_CONFIG_TOKEN"] == issued)
+        self.assertEqual(issued, values["D_NOTIFY_M1_TOKEN"])
         self.assertEqual("other.fixture.token", values["D_SPACE_AUDIT_TOKEN"])
         self.assertEqual(0, self.run_client("revoke").returncode)
         values = dict(line.split("=", 1) for line in self.env_file.read_text().splitlines())
         self.assertEqual("", values["D_IDENTITY_AUDIT_TOKEN"])
         self.assertEqual("", values["M1_CHECKIN_CONFIG_TOKEN"])
+        self.assertEqual("", values["D_NOTIFY_M1_TOKEN"])
         self.assertEqual("other.fixture.token", values["D_SPACE_AUDIT_TOKEN"])
 
     def test_req_x_006_m2_and_m3_renew_and_revoke_their_business_slots(self):
         for service, names in (
                 ("m2-room", {"M2_SERVICE_TOKEN"}),
-                ("m3-ticket", {"M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN"})):
+                ("m3-ticket", {"M3_SERVICE_TOKEN", "D_NOTIFY_M3_TOKEN", "M3_IDENTITY_SERVICE_TOKEN"})):
             with self.subTest(service=service):
                 for path in (self.credentials, self.tokens, self.env_file):
                     if path.exists():

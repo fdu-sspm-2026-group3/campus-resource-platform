@@ -33,7 +33,9 @@ public class BookingWorkflowRepository {
 
     public boolean isApprover(long booking, long subject) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM approval_node"
-                + " WHERE booking_id=? AND approver_user_id=? AND deleted_at IS NULL)", Boolean.class, booking, subject));
+                + " WHERE booking_id=? AND (approver_user_id=? OR assigned_approver_id=?) AND deleted_at IS NULL)"
+                + " OR EXISTS(SELECT 1 FROM cancellation_node WHERE booking_id=? AND assigned_approver_id=? AND deleted_at IS NULL)",
+                Boolean.class, booking, subject, subject, booking, subject));
     }
 
     public long currentApprover(long booking, int level) {
@@ -96,11 +98,30 @@ public class BookingWorkflowRepository {
                 }, id);
         if (rows.isEmpty()) throw new BookingFailure(404, "RESOURCE_NOT_FOUND", "申请不存在");
         var body = rows.get(0);
-        var nodes = jdbc.query("SELECT level,approver_user_id,status FROM approval_node"
+        var nodes = jdbc.query("SELECT level,approver_user_id,status,assigned_approver_id,timeout_minutes,deadline_at FROM approval_node"
                         + " WHERE booking_id=? AND deleted_at IS NULL ORDER BY level",
-                (rs, index) -> Map.of("level", rs.getInt("level"), "approverId", rs.getLong("approver_user_id"),
-                        "status", rs.getString("status")), id);
+                (rs, index) -> {
+                    ObjectNode n = json.createObjectNode();
+                    n.put("level", rs.getInt("level")); n.put("approverId", rs.getLong("approver_user_id"));
+                    n.put("status", rs.getString("status"));
+                    if (rs.getObject("assigned_approver_id") != null) n.put("assignedApproverId", rs.getLong("assigned_approver_id"));
+                    if (rs.getObject("timeout_minutes") != null) n.put("timeoutMinutes", rs.getInt("timeout_minutes"));
+                    var deadline = rs.getObject("deadline_at", OffsetDateTime.class);
+                    if (deadline != null) n.put("deadlineAt", deadline.toInstant().toString());
+                    return n;
+                }, id);
         body.set("approvalChain", json.valueToTree(nodes));
+        var cancellation = jdbc.query("SELECT level,approver_user_id,assigned_approver_id,timeout_minutes,status,deadline_at"
+                        + " FROM cancellation_node WHERE booking_id=? AND round=(SELECT cancellation_round FROM room_booking WHERE id=?)"
+                        + " AND deleted_at IS NULL ORDER BY level",
+                (rs, i) -> {
+                    ObjectNode n = json.createObjectNode(); n.put("level", rs.getInt(1)); n.put("approverId", rs.getLong(2));
+                    n.put("assignedApproverId", rs.getLong(3)); n.put("timeoutMinutes", rs.getInt(4)); n.put("status", rs.getString(5));
+                    var d = rs.getObject(6, OffsetDateTime.class);
+                    if (d != null) n.put("deadlineAt", d.toInstant().toString());
+                    return n;
+                }, id, id);
+        body.set("cancellationChain", json.valueToTree(cancellation));
         var statuses = jdbc.queryForList("SELECT status FROM m2_writeback_outbox WHERE booking_id=? ORDER BY id", String.class, id);
         body.put("syncStatus", statuses.isEmpty() ? "NOT_REQUIRED" : statuses.contains("DEAD") ? "DEAD"
                 : statuses.contains("PENDING") ? "PENDING" : "SYNCED");
@@ -110,18 +131,33 @@ public class BookingWorkflowRepository {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public JsonNode page(long subject, boolean approverAllowed, Long applicant, String status, Instant from,
             Instant to, int page, int pageSize) {
+        return page(subject, approverAllowed, applicant, status, from, to, page, pageSize, false);
+    }
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public JsonNode page(long subject, boolean approverAllowed, Long applicant, String status, Instant from,
+            Instant to, int page, int pageSize, boolean legacy) {
         if (page < 1 || pageSize < 1 || pageSize > 100 || applicant != null && applicant < 1
                 || from != null && to != null && !from.isBefore(to)
-                || status != null && !status.matches("PENDING_L[1-9][0-9]*|APPROVED|REJECTED|EXPIRED|CANCELLED")) {
+                || status != null && !status.matches("PENDING_L[1-9][0-9]*|CANCEL_PENDING_L[1-8]|APPROVAL_PENDING_SYNC|APPROVED|REJECTED|EXPIRED|CANCELLED")) {
+            throw BookingFailure.invalid();
+        }
+        if (legacy && status != null && !status.matches("PENDING_L[1-9][0-9]*|APPROVED|REJECTED|EXPIRED|CANCELLED")) {
             throw BookingFailure.invalid();
         }
         String sql = " FROM room_booking b WHERE b.deleted_at IS NULL AND (b.applicant_id=?"
                 + (approverAllowed ? " OR EXISTS(SELECT 1 FROM approval_node n WHERE n.booking_id=b.id"
-                + " AND n.approver_user_id=? AND n.deleted_at IS NULL)" : "") + ")";
+                + " AND (n.approver_user_id=? OR n.assigned_approver_id=?) AND n.deleted_at IS NULL)"
+                + " OR EXISTS(SELECT 1 FROM cancellation_node c WHERE c.booking_id=b.id"
+                + " AND c.assigned_approver_id=? AND c.deleted_at IS NULL)" : "") + ")";
         List<Object> args = new ArrayList<>(); args.add(subject);
-        if (approverAllowed) args.add(subject);
+        if (approverAllowed) { args.add(subject); args.add(subject); args.add(subject); }
         if (applicant != null) { sql += " AND b.applicant_id=?"; args.add(applicant); }
-        if (status != null) { sql += " AND b.status=?"; args.add(status); }
+        if (status != null) {
+            String expression = legacy ? "CASE WHEN b.status='APPROVAL_PENDING_SYNC' THEN 'PENDING_L' ||"
+                    + " (SELECT max(n.level) FROM approval_node n WHERE n.booking_id=b.id AND n.deleted_at IS NULL)"
+                    + " WHEN b.status LIKE 'CANCEL_PENDING_L%' THEN 'APPROVED' ELSE b.status END" : "b.status";
+            sql += " AND (" + expression + ")=?"; args.add(status);
+        }
         if (from != null) { sql += " AND b.time_from>=?"; args.add(BookingSubmissionRepository.at(from)); }
         if (to != null) { sql += " AND b.time_from<?"; args.add(BookingSubmissionRepository.at(to)); }
         Long total = jdbc.queryForObject("SELECT count(*)" + sql, Long.class, args.toArray());
@@ -135,7 +171,13 @@ public class BookingWorkflowRepository {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public JsonNode timeline(long id, long subject, boolean approverAllowed) {
         detail(id, subject, approverAllowed);
-        var records = jdbc.query("SELECT id,action,actor_type,actor_id,level,opinion,from_status,to_status,occurred_at"
+        return timelineForManager(id);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public JsonNode timelineForManager(long id) {
+        projection(id);
+        var records = jdbc.query("SELECT id,action,actor_type,actor_id,level,opinion,from_status,to_status,occurred_at,details::text"
                         + " FROM approval_record WHERE booking_id=? AND deleted_at IS NULL ORDER BY occurred_at,id",
                 (rs, index) -> {
                     ObjectNode row = json.createObjectNode();
@@ -145,6 +187,7 @@ public class BookingWorkflowRepository {
                     row.put("toStatus", rs.getString("to_status"));
                     if (rs.getString("opinion") != null) row.put("opinion", rs.getString("opinion"));
                     row.put("occurredAt", rs.getObject("occurred_at", OffsetDateTime.class).toInstant().toString());
+                    row.set("details", parse(rs.getString("details")));
                     return row;
                 }, id);
         return json.valueToTree(Map.of("bookingId", id, "records", records));

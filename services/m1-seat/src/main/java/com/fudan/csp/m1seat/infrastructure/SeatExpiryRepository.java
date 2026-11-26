@@ -11,7 +11,10 @@ public class SeatExpiryRepository {
     public record Candidate(long id,long room,long user) {}
     private final JdbcTemplate jdbc;
     private final ReservationReminderRepository reminders;
-    public SeatExpiryRepository(JdbcTemplate jdbc,ReservationReminderRepository reminders) {this.jdbc=jdbc; this.reminders=reminders;}
+    private final ReservationAuditRepository audit;
+    public SeatExpiryRepository(JdbcTemplate jdbc,ReservationReminderRepository reminders,ReservationAuditRepository audit) {
+        this.jdbc=jdbc; this.reminders=reminders; this.audit=audit;
+    }
     public List<Candidate> candidates(Instant now,int minutes) {
         return jdbc.query("SELECT id,room_id,user_id FROM seat_reservation WHERE status='RESERVED' "
                 +"AND (time_from<=? OR time_to<=?) ORDER BY time_from,id LIMIT 100",
@@ -27,5 +30,6 @@ public class SeatExpiryRepository {
         jdbc.update("INSERT INTO seat_violation_outbox(reservation_id,user_id,room_id,seat_id,time_from,next_attempt_at) VALUES (?,?,?,?,?,?)",
                 b.id(),b.user(),b.room(),b.seat(),Timestamp.from(b.from()),Timestamp.from(now));
         reminders.stop(b.id(),now);
+        audit.enqueue(b.id(),ReservationAuditRepository.Kind.VIOLATED,b.status(),null,now,null);
     }
 }

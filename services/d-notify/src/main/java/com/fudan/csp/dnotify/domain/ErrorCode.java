@@ -1,9 +1,8 @@
 package com.fudan.csp.dnotify.domain;
 
 /**
- * 本服务错误码（与 contracts/d-notify.v1.yaml 的 ErrorCode 枚举、docs/02 §1.5 同步）。
- *
- * <p>新增错误码必须三处同步：契约、docs/02、本枚举。</p>
+ * 本服务内部错误码；旧 API 的 ErrorCode 冻结，新端点使用 CurrentErrorCode。
+ * 响应投影在 API 层处理，不能据错误码放宽当前身份或来源校验。
  */
 public enum ErrorCode {
     INVALID_ARGUMENT,
@@ -16,5 +15,6 @@ public enum ErrorCode {
     TEMPLATE_VARIABLE_MISSING,
     TEMPLATE_DISABLED,
     CHANNEL_UNAVAILABLE,
+    IDENTITY_UNAVAILABLE,
     INTERNAL_ERROR
 }

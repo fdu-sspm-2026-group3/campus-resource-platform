@@ -45,6 +45,8 @@ public class MessageService {
     private final MessageCreationLock creationLock;
     private final RequestFingerprint fingerprints;
     private final EntityManager entityManager;
+    private final ExternalDelivery external;
+    private final DeliveryAttempts attempts;
 
     public MessageService(NotifyTemplateRepository templates,
                           NotifyMessageRepository messages,
@@ -54,7 +56,7 @@ public class MessageService {
                           RetryPolicy retryPolicy,
                           MessageCreationLock creationLock,
                           RequestFingerprint fingerprints,
-                          EntityManager entityManager) {
+                          EntityManager entityManager, ExternalDelivery external, DeliveryAttempts attempts) {
         this.templates = templates;
         this.messages = messages;
         this.router = router;
@@ -64,6 +66,8 @@ public class MessageService {
         this.creationLock = creationLock;
         this.fingerprints = fingerprints;
         this.entityManager = entityManager;
+        this.external = external;
+        this.attempts = attempts;
     }
 
     /**
@@ -79,6 +83,8 @@ public class MessageService {
      */
     @Transactional(noRollbackFor = NotifyException.class)
     public CreateResult create(CreateMessageCommand cmd) {
+        NotifyActor actor = NotifyActor.current();
+        if (actor.service() == null) throw NotifyActor.forbidden();
         creationLock.acquire(cmd.bizKey());
         String fingerprint = fingerprints.current(cmd);
 
@@ -86,6 +92,7 @@ public class MessageService {
         var existing = messages.findByBizKey(cmd.bizKey());
         if (existing.isPresent()) {
             NotifyMessageEntity prev = existing.get();
+            actor.requireSource(prev.getSourceService());
             String stored = prev.getRequestFingerprint();
             boolean matches = stored.startsWith("v2:") ? stored.equals(fingerprint)
                     : stored.equals(fingerprints.legacy(cmd)) && legacyScheduleMatches(prev, cmd);
@@ -106,13 +113,15 @@ public class MessageService {
         }
 
         // ---- 模板变量校验：缺失即拒绝，绝不发送半成品（REQ-D-014）--------------
+        TemplateRenderer.validateDefinition(template.getSubject(), template.getBody(), template.getVariables());
         validateVariables(template, cmd.variables());
 
         String subject = renderer.render(template.getSubject(), cmd.variables());
         String body = renderer.render(template.getBody(), cmd.variables());
 
         Channel requested = cmd.channel() == null ? Channel.AUTO : cmd.channel();
-        NotificationChannel channel = router.resolve(requested);
+        var candidates = router.candidates(requested, cmd.recipients());
+        NotificationChannel channel = candidates.isEmpty() ? null : candidates.get(0);
 
         Instant now = clock.instant();
         boolean scheduled = cmd.scheduledAt() != null && cmd.scheduledAt().isAfter(now);
@@ -120,8 +129,10 @@ public class MessageService {
         NotifyMessageEntity entity = new NotifyMessageEntity();
         entity.setMessageId(newMessageId());
         entity.setBizKey(cmd.bizKey());
+        entity.setSourceService(actor.service());
         entity.setTemplateCode(cmd.templateCode());
         entity.setChannel(channel == null ? requested : channel.channel());
+        entity.setRequestedChannel(requested);
         entity.setRecipients(cmd.recipients());
         entity.setVariables(cmd.variables());
         entity.setSubjectRendered(subject);
@@ -129,13 +140,22 @@ public class MessageService {
         entity.setRequestFingerprint(fingerprint);
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);
+        // Preserve the requested schedule even when it is already due; never infer it for an existing row.
+        entity.setScheduledAt(cmd.scheduledAt());
 
         if (scheduled) {
             // 定时：只落库，由 ScheduledDispatcher 到期投递（REQ-D-015）
             entity.setStatus(MessageStatus.SCHEDULED);
-            entity.setScheduledAt(cmd.scheduledAt());
             entity.setAttemptCount(0);
             return persistedResult(entity);
+        }
+
+        if (candidates.stream().anyMatch(router::external)) {
+            entity.setStatus(MessageStatus.FAILED);
+            entity.setNextRetryAt(now);
+            var persisted = persistedResult(entity);
+            external.afterCommit(entity.getMessageId());
+            return persisted;
         }
 
         // ---- 渠道不可用：落库为 FAILED 并排队，而不是只抛 503（REQ-D-017 / GAP-021）--
@@ -159,9 +179,16 @@ public class MessageService {
         entity.setSentAt(now);
         entity.setAttemptCount(1);
 
-        List<String> addresses = cmd.recipients().stream().map(r -> r.address()).toList();
-        NotificationChannel.DeliveryResult result =
-                ChannelDelivery.send(channel, new DeliveryTarget(subject, body, addresses), entity.getMessageId());
+        messages.saveAndFlush(entity);
+        NotificationChannel.DeliveryResult result = NotificationChannel.DeliveryResult.failure("渠道不可用");
+        for (var candidate : candidates) {
+            entity.setChannel(candidate.channel());
+            List<String> addresses = cmd.recipients().stream().map(r ->
+                    candidate.channel() == Channel.EMAIL ? r.email() : r.address()).toList();
+            result = ChannelDelivery.send(candidate, new DeliveryTarget(subject, body, addresses), entity.getMessageId());
+            attempts.record(entity.getMessageId(), candidate.channel(), result.success(), result.error(), now);
+            if (result.success()) break;
+        }
 
         if (!result.success()) {
             // 投递失败同样进入重试队列，不静默丢弃
@@ -187,8 +214,12 @@ public class MessageService {
 
     @Transactional(readOnly = true)
     public MessageView findById(String messageId) {
+        NotifyActor actor = NotifyActor.current();
         return messages.findByMessageId(messageId)
-                .map(MessageService::toView)
+                .map(entity -> {
+                    actor.requireRead(entity.getSourceService(), entity.getRecipients());
+                    return actor.visible(toView(entity));
+                })
                 .orElseThrow(() -> NotifyException.messageNotFound(messageId));
     }
 
@@ -200,8 +231,10 @@ public class MessageService {
      */
     @Transactional
     public MessageView cancel(String messageId) {
+        NotifyActor actor = NotifyActor.current();
         NotifyMessageEntity entity = messages.findForUpdateByMessageId(messageId)
                 .orElseThrow(() -> NotifyException.messageNotFound(messageId));
+        actor.requireSource(entity.getSourceService());
 
         if (entity.getStatus() != MessageStatus.SCHEDULED) {
             throw NotifyException.notCancellable(messageId, entity.getStatus().name());
@@ -216,9 +249,14 @@ public class MessageService {
     @Transactional(readOnly = true)
     public Page<MessageView> search(String bizKey, String status, String channel,
                                     Long recipientUserId, int page, int size) {
+        NotifyActor actor = NotifyActor.current();
+        if (!actor.admin() && actor.service() == null) {
+            if (recipientUserId != null && recipientUserId != actor.userId()) throw NotifyActor.forbidden();
+            recipientUserId = actor.userId();
+        }
         Pageable pageable = PageRequest.of(page, size);
-        return messages.search(bizKey, status, channel, recipientUserId, pageable)
-                .map(MessageService::toView);
+        return messages.search(bizKey, status, channel, recipientUserId, actor.service(), pageable)
+                .map(entity -> actor.visible(toView(entity)));
     }
 
     // --------------------------------------------------------------------------

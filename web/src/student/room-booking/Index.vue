@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount } from 'vue'
 import { useRoomBooking } from './model'
-import { campusTime, PAGE_SIZE, pending, statusLabel, syncLabels } from './types'
+import { campusTime, PAGE_SIZE, cancellable, statuses, statusLabel, syncLabels } from './types'
 import Detail from './Detail.vue'
 import './booking.css'
 const model = useRoomBooking()
@@ -38,7 +38,7 @@ function changeFilter() { page.value = 1; void model.load() }
       <h2>我的申请</h2>
       <div class="m2-actions">
         <label>状态<select v-model="filter" @change="changeFilter"><option value="">全部</option>
-          <option v-for="status in ['PENDING_L1', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED']" :key="status" :value="status">{{ statusLabel(status) }}</option></select></label>
+          <option v-for="status in statuses" :key="status" :value="status">{{ statusLabel(status) }}</option></select></label>
         <button class="csp-btn" :disabled="loading" @click="model.load">刷新列表</button>
       </div>
       <p v-if="loading" role="status">加载中…</p><p v-else-if="!items.length">暂无申请。</p>
@@ -47,7 +47,7 @@ function changeFilter() { page.value = 1; void model.load() }
         <p>{{ campusTime(booking.timeFrom) }} — {{ campusTime(booking.timeTo) }} · {{ booking.purpose }}</p>
         <p>{{ syncLabels[booking.syncStatus] }}</p>
         <div class="m2-actions"><button class="csp-btn" @click="model.open(booking.bookingId)">详情与时间线</button>
-          <button v-if="pending(booking) && canSubmit" class="csp-btn" :disabled="busy" @click="model.cancel(booking)">撤销申请</button></div>
+          <button v-if="cancellable(booking) && canSubmit" class="csp-btn" :disabled="busy" @click="model.cancel(booking)">{{ booking.status === 'APPROVED' ? '申请撤销（需审批）' : '撤销申请' }}</button></div>
       </li></ul>
       <div class="m2-actions"><button class="csp-btn" :disabled="loading || page === 1" @click="changePage(-1)">上一页</button>
         <span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="csp-btn" :disabled="loading || page * PAGE_SIZE >= total" @click="changePage(1)">下一页</button></div>

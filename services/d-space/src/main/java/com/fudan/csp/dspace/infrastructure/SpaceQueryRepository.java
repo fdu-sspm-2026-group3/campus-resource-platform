@@ -22,21 +22,21 @@ public class SpaceQueryRepository {
 
     public List<Room> rooms(Long department, Boolean active) {
         return jdbc.query("SELECT id,name,location,department_id,capacity,active,floor,visibility FROM room "
-                + "WHERE deleted_at IS NULL AND department_id=COALESCE(:department,department_id) "
+                + "WHERE deleted_at IS NULL AND v1_visible AND department_id=COALESCE(:department,department_id) "
                 + "AND active=COALESCE(:active,active) ORDER BY id", new MapSqlParameterSource()
                 .addValue("department", department, Types.BIGINT).addValue("active", active, Types.BOOLEAN), ROOM);
     }
 
     public Optional<Room> room(long id) {
         return jdbc.query("SELECT id,name,location,department_id,capacity,active,floor,visibility FROM room "
-                + "WHERE id=:id AND deleted_at IS NULL", new MapSqlParameterSource("id", id), ROOM)
+                + "WHERE id=:id AND v1_visible AND deleted_at IS NULL", new MapSqlParameterSource("id", id), ROOM)
                 .stream().findFirst();
     }
 
     public List<Seat> seats(long roomId, PowerSocketType socket, Boolean active) {
         return jdbc.query("SELECT s.id,s.room_id,s.seat_no,s.power_socket_type,s.active FROM seat s "
                 + "JOIN room r ON r.id=s.room_id WHERE s.room_id=:room AND s.deleted_at IS NULL "
-                + "AND r.deleted_at IS NULL AND s.power_socket_type=COALESCE(:socket,s.power_socket_type) "
+                + "AND r.deleted_at IS NULL AND r.v1_visible AND s.power_socket_type=COALESCE(:socket,s.power_socket_type) "
                 + "AND s.active=COALESCE(:active,s.active) ORDER BY s.id", new MapSqlParameterSource("room", roomId)
                 .addValue("socket", socket == null ? null : socket.name(), Types.VARCHAR)
                 .addValue("active", active, Types.BOOLEAN), SEAT);
@@ -45,6 +45,6 @@ public class SpaceQueryRepository {
     public Optional<Seat> seat(long id) {
         return jdbc.query("SELECT s.id,s.room_id,s.seat_no,s.power_socket_type,s.active FROM seat s "
                 + "JOIN room r ON r.id=s.room_id WHERE s.id=:id AND s.deleted_at IS NULL "
-                + "AND r.deleted_at IS NULL", new MapSqlParameterSource("id", id), SEAT).stream().findFirst();
+                + "AND r.deleted_at IS NULL AND r.v1_visible", new MapSqlParameterSource("id", id), SEAT).stream().findFirst();
     }
 }

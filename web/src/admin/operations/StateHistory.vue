@@ -1,0 +1,38 @@
+<script setup lang="ts">
+import { onBeforeUnmount } from 'vue'
+import { useSeatOperations } from './model'
+import { campusTime } from '@/shared/api/seat-operations'
+import './operations.css'
+const model = useSeatOperations()
+const { history, historyFilter: filter, loading, error, canHistory } = model
+onBeforeUnmount(model.dispose)
+</script>
+<template>
+  <section class="m1-operations">
+    <h1>座位状态来源追溯</h1>
+    <p v-if="!canHistory">当前账号缺少 SEAT_STATE_HISTORY_READ 权限。</p>
+    <template v-else>
+      <p>日志按发生时间、日志编号升序。时间可同时留空；筛选区间左闭右开，需带时区。</p>
+      <form class="m1-filters" @submit.prevent="model.loadHistory">
+        <label>座位编号<input v-model="filter.seatId" inputmode="numeric" required /></label>
+        <label>开始时间<input v-model="filter.from" placeholder="2026-11-25T00:00:00+08:00" /></label>
+        <label>结束时间（不含）<input v-model="filter.to" placeholder="2026-11-26T00:00:00+08:00" /></label>
+        <button class="csp-btn" :disabled="loading">查询来源</button>
+      </form>
+      <p v-if="error" role="alert" class="m1-error">{{ error }}</p><p v-if="loading" role="status">查询中…</p>
+      <template v-if="history">
+        <h2>教室 #{{ history.roomId }} · {{ history.seatNo }}（#{{ history.seatId }}）</h2>
+        <p v-if="!history.records.length">暂无状态日志。</p>
+        <ol class="m1-history">
+          <li v-for="(record, index) in history.records" :key="index" class="csp-card">
+            <p>{{ campusTime(record.occurredAt) }}（上海）</p>
+            <p>{{ record.fromStatus ?? '历史未记录' }} → {{ record.toStatus }}</p>
+            <dl><dt>来源</dt><dd>{{ record.source }}</dd><dt>来源引用</dt><dd>{{ record.sourceRef ?? '历史未记录' }}</dd>
+              <dt>原因</dt><dd>{{ record.reason ?? '历史未记录' }}</dd><dt>操作账号</dt><dd>{{ record.operator ?? '历史未记录' }}</dd></dl>
+          </li>
+        </ol>
+        <p>此处展示原始来源日志，不根据最后一条日志推导当前可预约状态。</p>
+      </template>
+    </template>
+  </section>
+</template>

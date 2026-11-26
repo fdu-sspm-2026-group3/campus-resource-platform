@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = "notify.dispatch-interval-ms=3600000")
 @Import(MessageIdempotencyTest.Infrastructure.class)
 @Testcontainers
-class MessageIdempotencyTest {
+class MessageIdempotencyTest extends NotifyHttpTest {
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired TestRestTemplate http;

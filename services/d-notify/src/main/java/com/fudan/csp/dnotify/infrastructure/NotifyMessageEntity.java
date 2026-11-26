@@ -46,12 +46,25 @@ public class NotifyMessageEntity {
     @Column(name = "biz_key", nullable = false, length = 200)
     private String bizKey;
 
+    @Column(name = "source_service", length = 32)
+    private String sourceService;
+
     @Column(name = "template_code", nullable = false, length = 64)
     private String templateCode;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "channel", nullable = false, length = 16)
     private Channel channel;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "requested_channel", length = 16)
+    private Channel requestedChannel;
+
+    @Column(name = "delivery_claim", length = 64)
+    private String deliveryClaim;
+
+    @Column(name = "delivery_claim_until")
+    private Instant deliveryClaimUntil;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 16)
