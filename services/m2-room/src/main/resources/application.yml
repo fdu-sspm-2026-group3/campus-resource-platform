@@ -33,6 +33,10 @@ spring:
     locations: classpath:db/migration
     # 已合并的迁移脚本不得修改，否则 checksum 校验失败（AGENTS.md R-02）
     validate-on-migrate: true
+    placeholders:
+      # 演示绑定须先经 HTTP 核实；默认关闭，不猜测任何环境中的实际 ID。
+      m2DemoRoomId: ${M2_DEMO_ROOM_ID:0}
+      m2DemoApproverId: ${M2_DEMO_APPROVER_ID:0}
 
 server:
   port: ${SERVER_PORT:8080}
