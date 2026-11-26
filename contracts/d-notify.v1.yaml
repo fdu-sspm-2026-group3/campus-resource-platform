@@ -671,7 +671,16 @@ paths:
         subject/body 中所有被识别的占位符必须在 variables 中声明；
         漏声明返回 `400 INVALID_ARGUMENT` / `details.undeclared`，不保存模板。
         语法和额外声明规则见 CreateTemplateRequest.variables。
+        可选 Idempotency-Key：省略保留原创建/重复码409行为；携带时按当前用户、
+        CREATE操作、模板码和key隔离。当前 NOTIFY_ADMIN 授权先于回执读取。
+        同scope/key同体返回首次201响应，异体返回409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+        指纹包含name/subject/body/variables，保留数组顺序和重复项；不受JSON对象键顺序影响。
+        回执和模板同事务保存；重放返回持久的首次响应正文，不修改模板或updatedAt，
+        即使模板后来已被其他编辑修改也不覆盖。并发同key只受理一次。
       operationId: createTemplate
+
+      parameters:
+        - $ref: '#/components/parameters/TemplateIdempotencyKey'
 
       requestBody:
         required: true
@@ -711,7 +720,7 @@ paths:
                 $ref: '#/components/schemas/Error'
 
         '409':
-          description: 模板码已存在 `CONFLICT`
+          description: 模板码已存在 `CONFLICT`；同scope/key异体 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
             X-Service-Version: { $ref: '#/components/headers/ServiceVersion' }
@@ -775,7 +784,18 @@ paths:
         与新建相同，subject/body 中被识别的占位符必须全部声明；
         漏声明返回 `400 INVALID_ARGUMENT` / `details.undeclared`，原模板保持不变。
         已受理消息使用原渲染结果，不回填或重渲染历史。
+        可选 Idempotency-Key：省略保持原修改行为；携带时按当前用户、
+        UPDATE操作、模板码和key隔离。当前 NOTIFY_ADMIN 授权先于回执读取。
+        同scope/key同体返回首次200响应，异体返回409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+        指纹包含name/subject/body/variables/enabled；enabled省略或null等价于保持当前状态，
+        显式true/false与省略不同。变量数组顺序/重复项保留；JSON对象键顺序不影响指纹。
+        回执和修改同事务保存；重放不重新修改模板或updatedAt，不覆盖后续编辑。
+        不同key更新在模板行锁后读最新状态，省略enabled保留最新值；
+        完整PUT显式字段按串行提交顺序生效，本版本无revision/If-Match陈旧表单检测。
       operationId: updateTemplate
+
+      parameters:
+        - $ref: '#/components/parameters/TemplateIdempotencyKey'
 
       requestBody:
         required: true
@@ -816,6 +836,16 @@ paths:
 
         '404':
           description: 模板不存在 `TEMPLATE_NOT_FOUND`
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            X-Service-Version: { $ref: '#/components/headers/ServiceVersion' }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+        '409':
+          description: 同scope/key异体 `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY`
           headers:
             X-Request-Id: { $ref: '#/components/headers/RequestId' }
             X-Service-Version: { $ref: '#/components/headers/ServiceVersion' }
@@ -922,6 +952,16 @@ components:
       required: false
       description: 服务间调用必须填写调用方服务名；终端用户直连可省略
       schema: { type: string, minLength: 1 }
+    TemplateIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        模板写入可选意图键。省略保持原v1行为；提供空白或超过128字符返回400 INVALID_ARGUMENT。
+        重放按当前用户/操作/模板码/key隔离，返回首次业务响应正文与状态。
+        X-Request-Id/traceId仍属于当前请求，不重放旧追踪头。
+      schema: { type: string, minLength: 1, maxLength: 128 }
+
     IdempotencyKey:
       name: Idempotency-Key
       in: header
