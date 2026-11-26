@@ -145,13 +145,15 @@ class TicketReplayBoundaryHttpTest {
         assertThat(later.path()).startsWith("/tickets/" + ticket);
         success(later.path(), later.body(), later.key());
         var before = snapshot();
-        List<Map<String, Object>> persistedBefore = jdbc.queryForList("SELECT * FROM tickets WHERE id=?", ticket);
+        String persistedBefore = jdbc.queryForObject(
+                "SELECT row_to_json(t)::text FROM tickets t WHERE id=?", String.class, ticket);
         var replay = request("POST", "/tickets", reportBody(), "setup-report", "12");
         assertThat(replay.getStatusCode().value()).isEqualTo(201);
         assertThat(replay.getBody().path("alreadyProcessed").asBoolean()).isTrue();
         assertThat(withoutReplay(replay.getBody())).isEqualTo(withoutReplay(first));
         assertThat(replay.getBody().path("status").asText()).isEqualTo("REPORTED");
-        assertThat(jdbc.queryForList("SELECT * FROM tickets WHERE id=?", ticket)).isEqualTo(persistedBefore);
+        assertThat(jdbc.queryForObject("SELECT row_to_json(t)::text FROM tickets t WHERE id=?",
+                String.class, ticket)).isEqualTo(persistedBefore);
         assertThat(snapshot()).isEqualTo(before);
     }
 
