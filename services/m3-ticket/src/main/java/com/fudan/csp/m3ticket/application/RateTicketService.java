@@ -88,7 +88,9 @@ public class RateTicketService {
         }
         notifications.rated(ticketId, ticket.ticketNo(), score, operatorId);
         audit.rating(inserted.orElseThrow(), ticketId, operatorId, score, now);
-        return new RatingOutcome(ticketId, score, comment, now, false);
+        TicketRatingRepository.StoredRating persisted = ratings.findByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> new IllegalStateException("已写入评价但回读不到首次回执"));
+        return new RatingOutcome(ticketId, score, comment, persisted.createdAt(), false);
     }
 
     private String ticketNo(long ticketId) {

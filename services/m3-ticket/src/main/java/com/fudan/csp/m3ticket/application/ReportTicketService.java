@@ -64,8 +64,10 @@ public class ReportTicketService {
         long ticketId = insertedId.get();
         repository.insertReportTransition(ticketId, command.reporterId(), now);
         audit.transition(ticketId, "REPORT", now);
+        StoredTicket persisted = repository.findByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> new IllegalStateException("已写入工单但回读不到首次回执"));
         return new ReportedTicket(ticketId, ticketNo, TicketStatus.REPORTED, command.roomId(),
-                command.seatId(), command.category(), now, false);
+                command.seatId(), command.category(), persisted.createdAt(), false);
     }
 
     private ReportedTicket replay(StoredTicket row, String fingerprint, String idempotencyKey) {
