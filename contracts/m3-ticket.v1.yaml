@@ -109,6 +109,15 @@ info:
     - 业务冲突（如重复评价）与幂等冲突是**两件事**：前者返回业务错误码
       （如 `409 TICKET_ALREADY_RATED`），后者返回上面的幂等冲突码
 
+    重放仍须先确认当前权限，并绑定已持久的原操作主体：创建用reporter_id、
+    流转/派单用operator_id、评价用rated_by。异主体不得获得原回执、评分或评论；
+    维修动作复用403 NOT_ASSIGNEE，其余复用403 FORBIDDEN_MISSING_PERMISSION，
+    不暴露原回执数据。主体拒绝优先于指纹冲突；原主体重放不重新执行状态流转。
+    创建同键重放的status始终为首次REPORTED，不使用工单后续状态；其余首次字段
+    和持久created_at保持，不修改历史行或补写事件。
+    同主体同键同体并发评价，在工单锁后重查回执，均返回201及同一首次评价
+    （alreadyProcessed分别false/true）；不同键再次评价仍409 TICKET_ALREADY_RATED。
+
     ## 4. 个人数据（R-07）
 
     写入用 `contactPhone`（明文、`writeOnly`），出参一律用 `contactPhoneMasked`
