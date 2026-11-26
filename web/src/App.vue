@@ -20,6 +20,7 @@ const destinations = [
   { path: '/admin/room', label: '教室审批' },
   { path: '/admin/ticket', label: '工单管理' },
   { path: '/admin/operations/statistics', label: '运营统计' },
+  { path: '/admin/operations/reservations', label: '预约日程' },
   { path: '/admin/operations/violations', label: '违约管理' },
   { path: '/admin/operations/history', label: '状态追溯' },
   { path: '/admin/notify', label: '通知管理' },
