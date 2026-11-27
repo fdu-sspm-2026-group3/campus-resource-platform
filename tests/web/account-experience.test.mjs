@@ -136,3 +136,23 @@ test('req_m2_003_session_drafts_omit_contacts_and_are_cleared_on_actor_change', 
   assert.equal(restored.available.value, false)
   restored.dispose(); identitySession.profile.value = null
 })
+test('req_d_019_avatar_preview_keeps_decoded_image_source_until_user_applies_crop', async () => {
+  const Page = (await server.ssrLoadModule('/src/shared/account/AvatarEditor.vue')).default
+  const oldImage = globalThis.Image
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL
+  const revoked = []
+  globalThis.Image = class { src = ''; naturalWidth = 400; naturalHeight = 300; async decode() {} }
+  URL.createObjectURL = () => 'blob:synthetic-avatar'
+  URL.revokeObjectURL = value => revoked.push(value)
+  const view = mount(Page, resolve('web/src/shared/account/AvatarEditor.vue'))
+  try {
+    await view.find('input').props.onChange({ target: { files: [{ type: 'image/png', size: 1200 }] } })
+    await nextTick()
+    const preview = view.all('img').find(node => node.props.alt === '待裁剪图片')
+    assert.ok(preview)
+    assert.ok(!revoked.includes(preview.props.src), '预览仍在使用的URL不可提前释放')
+  } finally {
+    view.app.unmount(); globalThis.Image = oldImage
+    URL.createObjectURL = create; URL.revokeObjectURL = revoke
+  }
+})
