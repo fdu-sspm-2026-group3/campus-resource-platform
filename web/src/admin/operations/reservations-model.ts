@@ -6,7 +6,9 @@ import type { ResourceReservationFilter, ResourceReservationPage } from '@/share
 import { describeSeatError } from '@/shared/api/seat-operations'
 
 export function useResourceReservations() {
-  const filter = reactive<ResourceReservationFilter>({ from: '', to: '', roomId: '', seatId: '', status: '' })
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  const tomorrow = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10)
+  const filter = reactive<ResourceReservationFilter>({ from: today, to: tomorrow, roomId: '', seatId: '', status: '' })
   const result = ref<ResourceReservationPage | null>(null)
   const loading = ref(false), error = ref('')
   const allowed = computed(() => Boolean(identitySession.profile.value?.permissions.includes('STATISTICS_READ')))
