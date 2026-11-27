@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { identitySession } from '@/shared/auth/session'
 import { useRoute } from 'vue-router'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import {
@@ -24,33 +25,44 @@ const lastPage = computed(() => Math.max(0, Math.ceil(total.value / size) - 1))
 const route = useRoute()
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval>
+let alive = true, listVersion = 0, detailVersion = 0
+const actor = () => identitySession.profile.value?.id
+const current = (id: number | undefined) => alive && id !== undefined && actor() === id
+watch(actor, () => {
+  listVersion++; detailVersion++; items.value = []; total.value = 0; detail.value = null
+  action.value = null; loading.value = false; loadingDetail.value = false
+}, { flush: 'sync' })
 
 async function load(index: number) {
   if (loading.value) return
+  const id = actor(), version = ++listVersion
   loading.value = true
   error.value = ''
   try {
     const result = await readSeat<BookingPage>('/reservations?page=' + index + '&size=' + size)
+    if (!current(id) || version !== listVersion) return
     items.value = result.items
     total.value = result.total
     page.value = result.page
   } catch (failure) {
-    error.value = errorMessage(failure)
+    if (current(id) && version === listVersion) error.value = errorMessage(failure)
   } finally {
-    loading.value = false
+    if (current(id) && version === listVersion) loading.value = false
   }
 }
 
 async function showDetail(booking: Booking) {
+  const id = actor(), version = ++detailVersion
   loadingDetail.value = true
   detail.value = null
   error.value = ''
   try {
-    detail.value = await readSeat<Booking>('/reservations/' + booking.reservationId)
+    const result = await readSeat<Booking>('/reservations/' + booking.reservationId)
+    if (current(id) && version === detailVersion) detail.value = result
   } catch (failure) {
-    error.value = errorMessage(failure)
+    if (current(id) && version === detailVersion) error.value = errorMessage(failure)
   } finally {
-    loadingDetail.value = false
+    if (current(id) && version === detailVersion) loadingDetail.value = false
   }
 }
 
@@ -98,7 +110,7 @@ onMounted(() => {
   if (Number.isSafeInteger(id) && id > 0) void showDetail({ reservationId: id } as Booking)
   timer = setInterval(() => { now.value = Date.now() }, 1000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => { alive = false; listVersion++; detailVersion++; clearInterval(timer) })
 </script>
 
 <template>
