@@ -27,11 +27,15 @@ test('req_m1_011_actual_vue_form_submits_contract_dates_and_preserves_null_rates
   session.profile.value = profile(['STATISTICS_READ'])
   const Page = (await server.ssrLoadModule('/src/admin/operations/Statistics.vue')).default
   const requests = []
-  globalThis.fetch = async path => { requests.push(path); return json(report) }
+  globalThis.fetch = async path => {
+    if (path.includes('/consumer/rooms')) return json([{ roomId: 7, name: '测试阅览室', location: '一楼' }])
+    requests.push(path); return json(report)
+  }
   const view = mount(Page, 'web/src/admin/operations/Statistics.vue')
   try {
     const inputs = view.all('input')
-    for (const [index, value] of ['2026-11-25', '2026-11-26', '7'].entries()) inputs[index].props['onUpdate:modelValue'](value)
+    for (const [index, value] of ['2026-11-25', '2026-11-26'].entries()) inputs[index].props['onUpdate:modelValue'](value)
+    inputs[2].props.onInput({ target: { value: '7' } })
     await nextTick()
     await view.find('form').props.onSubmit({ preventDefault() {} }); await nextTick()
     assert.equal(requests.length, 1)
