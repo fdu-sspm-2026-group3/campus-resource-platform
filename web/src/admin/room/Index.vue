@@ -7,7 +7,7 @@ import RuleEditor from './RuleEditor.vue'
 import PersonPicker from '@/shared/components/PersonPicker.vue'
 import '@/student/room-booking/booking.css'
 const model = useRoomApproval()
-const { items, total, page, filter, detail, records, reason, opinion, error, notice, busy, loading, allowed,
+const { items, total, page, filter, pendingForMe, detail, records, reason, opinion, error, notice, busy, loading, allowed,
   manager, targetApprover, transferReason, ruleDraft, ruleVersion, compensations, managementBusy } = model
 const lookupId = ref(0)
 onMounted(() => { void model.load(); void model.loadManagement() })
@@ -25,6 +25,7 @@ function changeFilter() { page.value = 1; void model.load() }
       <p v-if="notice" class="m2-notice" role="status">{{ notice }}</p>
       <section v-if="allowed" class="m2-panel">
         <div class="m2-actions">
+          <label><input v-model="pendingForMe" type="checkbox" @change="changeFilter" />只看待我审批</label>
           <label>状态<select v-model="filter" @change="changeFilter"><option value="">全部</option>
             <option v-for="status in statuses" :key="status" :value="status">{{ statusLabel(status) }}</option></select></label>
           <button class="csp-btn" :disabled="loading" @click="model.load">刷新列表</button>

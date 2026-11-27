@@ -8,6 +8,7 @@ export interface Compensation { id: number; kind: 'RESOURCE' | 'EVENT'; bookingI
 
 export function useRoomApproval() {
   const items = ref<Booking[]>([]), total = ref(0), page = ref(1), filter = ref('')
+  const pendingForMe = ref(true)
   const detail = ref<Booking | null>(null), records = ref<TimelineRecord[]>([])
   const reason = ref(''), opinion = ref(''), error = ref(''), notice = ref('')
   const busy = ref(false), loading = ref(false)
@@ -30,6 +31,7 @@ export function useRoomApproval() {
     loading.value = true; error.value = ''
     try {
       const query = new URLSearchParams({ page: String(page.value), pageSize: String(PAGE_SIZE) })
+      query.set('pendingForMe', String(pendingForMe.value))
       if (filter.value) query.set('status', filter.value)
       const result = await http.get<BookingPage>(root + '/room-bookings?' + query)
       if (current(id) && version === listVersion) { items.value = result.items; total.value = result.total }
@@ -134,7 +136,7 @@ export function useRoomApproval() {
     } catch (failure) { if (current(id)) error.value = describe(failure) }
     finally { if (current(id)) managementBusy.value = false }
   }
-  return { items, total, page, filter, detail, records, reason, opinion, error, notice, busy, loading, allowed,
+  return { items, total, page, filter, pendingForMe, detail, records, reason, opinion, error, notice, busy, loading, allowed,
     manager, targetApprover, transferReason, ruleDraft, ruleVersion, compensations, managementBusy,
     canOperate, load, open, operate, transfer, loadManagement, saveRules, retryCompensation,
     dispose() { alive = false; listVersion++; detailVersion++ } }
