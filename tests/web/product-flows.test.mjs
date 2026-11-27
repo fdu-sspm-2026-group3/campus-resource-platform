@@ -1,0 +1,70 @@
+import { test, before, after, afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { resolve, dirname } from 'node:path'
+import { pathToFileURL } from 'node:url'
+const require = createRequire(resolve('web/package.json'))
+const { createSSRApp } = require('vue')
+const { renderToString } = require('@vue/server-renderer')
+const { createServer } = await import(pathToFileURL(resolve(dirname(require.resolve('vite/package.json')), 'dist/node/index.js')).href)
+let server
+const originalFetch = globalThis.fetch
+const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+const json = body => new Response(JSON.stringify(body), { status: 200 })
+before(async () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+    value: { getItem: () => 'synthetic-token', setItem() {}, removeItem() {} } })
+  server = await createServer({ root: resolve('web'), server: { middlewareMode: true, hmr: false }, appType: 'custom' })
+})
+afterEach(() => { globalThis.fetch = originalFetch })
+after(async () => {
+  await server?.close()
+  if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
+  else delete globalThis.localStorage
+})
+test('req_d_002_seat_frame_has_one_global_session_without_duplicate_navigation', async () => {
+  const Page = (await server.ssrLoadModule('/src/student/seat/StudentFrame.vue')).default
+  const html = await renderToString(createSSRApp(Page))
+  assert.ok(!html.includes('退出登录'))
+  assert.ok(!html.includes('学生登录'))
+  assert.ok(!html.includes('座位预约功能'))
+})
+test('req_m1_006_checkin_uses_original_deadline_and_half_open_window', async () => {
+  const { checkinState } = await server.ssrLoadModule('/src/student/seat/seatApi.ts')
+  const booking = { status: 'RESERVED', timeFrom: '2026-11-27T01:00:00Z', checkinDeadline: '2026-11-27T01:20:00Z' }
+  assert.equal(checkinState(booking, Date.parse('2026-11-27T00:59:59Z')), 'before')
+  assert.equal(checkinState(booking, Date.parse(booking.timeFrom)), 'open')
+  assert.equal(checkinState(booking, Date.parse(booking.checkinDeadline)), 'expired')
+  assert.equal(checkinState({ ...booking, status: 'CHECKED_IN' }, Date.parse(booking.timeFrom)), 'done')
+})
+test('req_m1_002_search_loads_config_and_seats_without_second_query_and_keeps_filters', async () => {
+  const { useSeatSearch } = await server.ssrLoadModule('/src/student/seat/search-model.ts')
+  const model = useSeatSearch()
+  const calls = []
+  globalThis.fetch = async path => {
+    calls.push(String(path))
+    if (String(path).includes('/configs/')) return json({ key: 'm1booking.max-hours', value: 3, version: 1 })
+    if (String(path).includes('/available-seats')) return json([{ seatId: 10, seatNo: 'A01', powerSocketType: 'FIXED' }])
+    return json([{ roomId: 7, name: '阅览室', location: '一楼', availableSeatCount: 1, openWindows: [] }])
+  }
+  model.socket.value = 'FIXED'
+  await model.initialize()
+  assert.equal(model.maxHours.value, 3)
+  assert.ok(Date.parse(model.range.value.from) > Date.now())
+  assert.equal(model.seats.value[0].seatId, 10)
+  assert.ok(calls.some(path => path.includes('powerSocketType=FIXED')))
+  await model.findRooms()
+  assert.equal(model.socket.value, 'FIXED')
+  model.dispose()
+})
+test('req_m1_003_search_rejects_configured_duration_before_business_read', async () => {
+  const { useSeatSearch } = await server.ssrLoadModule('/src/student/seat/search-model.ts')
+  const model = useSeatSearch()
+  let requests = 0
+  globalThis.fetch = async () => { requests++; return json([]) }
+  model.maxHours.value = 3; model.duration.value = 4
+  await model.findRooms()
+  assert.equal(requests, 0)
+  assert.match(model.error.value, /3/)
+  model.dispose()
+})
