@@ -13,6 +13,42 @@ before(async () => {
 afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
 after(async () => { await server?.close(); if (storage) Object.defineProperty(globalThis, 'localStorage', storage); else delete globalThis.localStorage })
 const settle = async () => { await new Promise(r => setTimeout(r, 5)); await nextTick() }
+test('req_m1_010_resource_sources_reads_approval_and_maintenance_independently', async () => {
+  session.profile.value = profile(['SEAT_STATE_HISTORY_READ'])
+  const Page = (await server.ssrLoadModule('/src/admin/operations/ResourceSources.vue')).default
+  const { defineComponent, h } = require('vue')
+  const Host = defineComponent({ render: () => h(Page, { roomId: '7' }) })
+  globalThis.fetch = async () => json({ items: [
+    { blockId: 1, source: 'M2_APPROVAL', sourceRef: 'approval-17', timeFrom: '2026-11-27T01:00:00Z', timeTo: '2026-11-27T02:00:00Z', status: 'ACTIVE' },
+    { blockId: 2, source: 'M3_MAINTENANCE', sourceRef: 'ticket-21', timeFrom: null, timeTo: null, status: 'ACTIVE' },
+  ], total: 2, page: 0, size: 20 })
+  const view = mount(Host, null)
+  try {
+    await settle()
+    assert.ok(view.text().includes('教室审批占用'))
+    assert.ok(view.text().includes('维修下架'))
+    assert.ok(view.text().includes('approval-17'))
+    assert.ok(view.text().includes('ticket-21'))
+    assert.ok(view.text().includes('未指定结束'))
+    session.profile.value = profile(['STATISTICS_READ']); await settle()
+    assert.ok(!view.text().includes('approval-17'))
+  } finally { view.app.unmount() }
+})
+test('req_m1_013_seat_choice_uses_global_numbers_and_emits_stable_id', async () => {
+  session.profile.value = profile(['STATISTICS_READ'])
+  const Page = (await server.ssrLoadModule('/src/shared/components/SeatChoice.vue')).default
+  const { defineComponent, h } = require('vue'), selected = []
+  const Host = defineComponent({ render: () => h(Page, { roomId: '7', modelValue: '',
+    'onUpdate:modelValue': value => selected.push(value) }) })
+  globalThis.fetch = async () => json([{ seatId: 19, seatNo: 'LIB-A01', active: true }])
+  const view = mount(Host, null)
+  try {
+    await settle()
+    assert.ok(view.text().includes('LIB-A01'))
+    view.find('select').props.onChange({ target: { value: '19' } })
+    assert.deepEqual(selected, ['19'])
+  } finally { view.app.unmount() }
+})
 test('req_d_007_room_launch_keeps_saved_duration_on_reload_failure_and_retries_flow_key', async () => {
   session.profile.value = profile(['SYSTEM_CONFIG_WRITE', 'IDENTITY_MANAGE'])
   const Page = (await server.ssrLoadModule('/src/admin/seat/RoomLaunchPanel.vue')).default
