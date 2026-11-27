@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
-  errorMessage, formatRange, formatTime, localDay, readSeat, startAt, useSeatWrite,
+  errorMessage, formatRange, formatTime, localDay, readSeat, startAt, useSeatWrite, checkinState, checkinLabels,
   type Booking, type BookingPage,
 } from '@/student/seat/seatApi'
 
@@ -14,6 +14,10 @@ const loading = ref(false)
 const error = ref('')
 const signedAt = ref('')
 const { pending: saving, error: writeError, run } = useSeatWrite()
+const now = ref(Date.now())
+const selected = computed(() => choices.value.find(b => b.reservationId === reservationId.value))
+const state = computed(() => selected.value ? checkinState(selected.value, now.value) : 'done')
+let timer: ReturnType<typeof setInterval>
 
 async function load() {
   if (loading.value) return
@@ -43,6 +47,7 @@ async function load() {
 
 async function checkin() {
   if (reservationId.value === null) return
+  if (state.value !== 'open') { error.value = checkinLabels[state.value]; return }
   const id = reservationId.value
   const result = await run<{ checkedInAt: string }>('/checkins', {
     reservationId: id, code: code.value.trim().toLowerCase(),
@@ -54,7 +59,8 @@ async function checkin() {
   reservationId.value = choices.value[0]?.reservationId ?? null
 }
 
-onMounted(() => { void load() })
+onMounted(() => { void load(); timer = setInterval(() => { now.value = Date.now() }, 1000) })
+onBeforeUnmount(() => clearInterval(timer))
 </script>
 
 <template>
@@ -75,11 +81,17 @@ onMounted(() => { void load() })
             </option>
           </select>
         </label>
+        <div v-if="selected" class="csp-callout" role="status">
+          <strong>{{ checkinLabels[state] }}</strong>
+          <p>签到截止 {{ formatTime(selected.checkinDeadline) }}（北京时间）。</p>
+          <p v-if="state === 'open'">请在截止前完成；剩余约 {{ Math.max(0, Math.ceil((Date.parse(selected.checkinDeadline) - now) / 60000)) }} 分钟。</p>
+          <p>页面时间仅供提示，实际结果由服务端校验。</p>
+        </div>
         <label>签到码
           <input v-model="code" name="checkinCode" autocomplete="off" autocapitalize="none"
             spellcheck="false" maxlength="12" pattern="[0-9a-fA-F]{12}" required />
         </label>
-        <button class="m1-button" type="submit">确认签到</button>
+        <button class="m1-button" type="submit" :disabled="state !== 'open'">确认签到</button>
       </fieldset>
       <p v-if="writeError" class="m1-error" role="alert">{{ writeError }}</p>
     </form>
