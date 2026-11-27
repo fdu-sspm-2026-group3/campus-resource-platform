@@ -404,6 +404,42 @@ paths:
         '404':
           description: RESOURCE_NOT_FOUND：服务账号不存在或已撤销
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  /auth/register:
+    parameters:
+      - { $ref: '#/components/parameters/RequestId' }
+    post:
+      tags: [Identity]
+      operationId: registerStudent
+      summary: 自主注册普通学生账号
+      x-requirements: [REQ-D-018]
+      security: []
+      description: |
+        只接受账号、显示名、密码，绑定有效内置STUDENT，院系为null，不自选权限。
+        不签发JWT；注册后通过/auth/login登录。院系由管理员核实维护。
+        账号名大小写敏感，软删除后不复用。密码至少12字符，UTF-8最多72字节。
+        账号、绑定、历史、首次回执原子提交；回执与日志不含口令或令牌。
+        同键同体返回首次201，重放重新验证当前口令及启用状态；异体409。
+        角色缺失、已删除或含普通学生集合以外能力时503，不放宽权限。
+        按真实连接来源及全局窗口持久限流，不信任客户端转发头，代理下来源可能聚合。
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/RegistrationRequest' } }
+      responses:
+        '201':
+          description: 已开通；同键重放原始结果
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/RegistrationResult' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/BadCredentials' }
+        '403': { $ref: '#/components/responses/AccountDisabled' }
+        '409':
+          description: USERNAME_UNAVAILABLE 或 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /auth/login:
     parameters:
       - { $ref: '#/components/parameters/RequestId' }
@@ -791,6 +827,22 @@ components:
         roles: { $ref: '#/components/schemas/StringSet' }
         permissions: { $ref: '#/components/schemas/StringSet' }
       example: { id: 1024, username: example-student, displayName: 示例学生, departmentId: 12, roles: [STUDENT], permissions: [SEAT_BOOK, ROOM_BOOKING_SUBMIT] }
+    RegistrationRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, displayName]
+      properties:
+        username: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$' }
+        displayName: { type: string, minLength: 1, maxLength: 128 }
+        password: { type: string, minLength: 12, maxLength: 72, format: password, writeOnly: true, description: UTF-8不超过72字节，不接受空白口令 }
+    RegistrationResult:
+      type: object
+      additionalProperties: false
+      required: [id, username, displayName]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        username: { type: string }
+        displayName: { type: string }
     LoginRequest:
       type: object
       additionalProperties: false
