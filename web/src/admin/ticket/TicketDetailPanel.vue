@@ -17,6 +17,7 @@
 import { computed, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import CandidatePanel from './CandidatePanel.vue'
+import PersonPicker from '@/shared/components/PersonPicker.vue'
 import {
   categoryLabels,
   describe,
@@ -109,7 +110,7 @@ async function submit() {
     return
   }
   if (!Number.isInteger(assigneeId) || assigneeId <= 0) {
-    dispatchError.value = '请填写维修人员用户 ID（正整数）'
+    dispatchError.value = '请选择当前合格维修人员'
     return
   }
   dispatching.value = true
@@ -186,8 +187,8 @@ async function submit() {
           <CandidatePanel :ticket-id="detail.ticketId" :reassign="isReassign" @changed="load(); emit('changed')" />
           <div class="ta__form">
             <label>
-              维修人员用户 ID
-              <input v-model="assignee" type="number" min="1" inputmode="numeric" />
+              维修人员
+              <PersonPicker v-model="assignee" permission="TICKET_REPAIR" />
             </label>
             <label class="ta__form-wide">
               备注（可选，≤500 字）
