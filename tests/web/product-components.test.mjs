@@ -13,6 +13,28 @@ before(async () => {
 afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
 after(async () => { await server?.close(); if (storage) Object.defineProperty(globalThis, 'localStorage', storage); else delete globalThis.localStorage })
 const settle = async () => { await new Promise(r => setTimeout(r, 5)); await nextTick() }
+test('req_m1_013_management_home_exposes_dispatch_and_independent_sync_tasks', async () => {
+  session.profile.value = profile(['TICKET_MANAGE', 'IDENTITY_MANAGE'])
+  const Page = (await server.ssrLoadModule('/src/shared/workspace/Home.vue')).default
+  const { defineComponent, h, provide, reactive } = require('vue')
+  const { pathToFileURL } = await import('node:url'), { dirname } = await import('node:path')
+  const router = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const Host = defineComponent({ setup() {
+    provide(router.routeLocationKey, reactive({ query: { view: 'management' } })); return {}
+  }, render: () => h(Page) })
+  globalThis.fetch = async path => {
+    if (String(path).includes('/tickets?')) return json({ total: 3, items: [{ ticketId: 19, ticketNo: 'T19', status: 'REPORTED', description: '等待派单' }] })
+    if (String(path).includes('/outbox')) return json({ total: 1, items: [{ outboxId: 1, ticketId: 19, status: 'PENDING' }] })
+    return json({ items: [{ id: 2, bookingId: 7, status: 'DEAD' }] })
+  }
+  const view = mount(Host, null)
+  try {
+    await settle()
+    assert.ok(view.text().includes('待派单'))
+    assert.ok(view.text().includes('工单同步'))
+    assert.ok(view.text().includes('申请同步'))
+  } finally { view.app.unmount() }
+})
 test('req_m1_010_resource_sources_reads_approval_and_maintenance_independently', async () => {
   session.profile.value = profile(['SEAT_STATE_HISTORY_READ'])
   const Page = (await server.ssrLoadModule('/src/admin/operations/ResourceSources.vue')).default
