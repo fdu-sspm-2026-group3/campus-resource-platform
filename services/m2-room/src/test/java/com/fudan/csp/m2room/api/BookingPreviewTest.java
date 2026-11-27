@@ -21,4 +21,13 @@ class BookingPreviewTest extends CompleteWorkflowFixture {
         error(call(PATH,HttpMethod.GET,10,null,null),403,"FORBIDDEN_MISSING_PERMISSION");
         assertThat(WRITES).isEmpty();
     }
+    @Test void req_m2_006_previewRejectsNonWholeHourBeforeCheckingResources() throws Exception {
+        for (String start : java.util.List.of("01:30:00", "01:00:01", "01:00:00.000001")) {
+            var path=PATH.replace("01:00:00Z",start+"Z");
+            error(call(path,HttpMethod.GET,10,null,null),400,"INVALID_ARGUMENT");
+        }
+        error(call(PATH.replace("02:00:00Z","02:30:00Z"),HttpMethod.GET,10,null,null),400,"INVALID_ARGUMENT");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_booking",Long.class)).isZero();
+        assertThat(WRITES).isEmpty();
+    }
 }
