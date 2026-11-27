@@ -45,6 +45,7 @@ async function load() {
   if (has('ROOM_BOOKING_APPROVE') || has('ROOM_BOOKING_SUBMIT')) queries.push({ label: '教室申请', get: async () => {
     const params = new URLSearchParams({ page: '1', pageSize: '100' })
     const approval = view.value.key === 'approval'
+    if (approval) params.set('pendingForMe', 'true')
     if (!approval) params.set('applicantId', String(p.id))
     const result = await http.get<{ items: Application[] }>('/api/m2/v2/room-bookings?' + params)
     return result.items.filter(b => approval
@@ -59,7 +60,7 @@ async function load() {
   } })
   if (has('TICKET_READ')) queries.push({ label: '工单待办', get: async () => {
     type Ticket = { ticketId: number; ticketNo: string; status: keyof typeof statusLabels; description: string; category: FaultCategory }
-    const result = await http.get<{ items: Ticket[] }>('/api/m3/v1/tickets?page=0&size=100')
+    const result = await http.get<{ items: Ticket[] }>('/api/m3/v1/tickets?page=0&size=100&ownScope=' + (view.value.key === 'repair' ? 'assigned' : 'reported'))
     return result.items.filter(t => view.value.key === 'repair'
       ? ['DISPATCHED', 'IN_REPAIR'].includes(t.status) : t.status === 'COMPLETED').slice(0, 5).map(t => ({
         key: 'ticket' + t.ticketId, title: t.description, body: t.ticketNo + ' · ' + statusLabels[t.status],
