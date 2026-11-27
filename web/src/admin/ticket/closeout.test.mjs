@@ -121,3 +121,24 @@ test('req_m3_009_revoked_management_discards_pending_audit_and_coverage_reads', 
   assert.deepEqual(state.coverages.value, [])
   assert.equal(state.loading.value, false)
 })
+test('req_m3_009_candidate_old_response_cannot_replace_refreshed_candidates', async () => {
+  const state = await model(['TICKET_DISPATCH'])
+  const replies = []
+  globalThis.fetch = () => new Promise(resolve => replies.push(resolve))
+  const first = state.loadCandidates(19), second = state.loadCandidates(19)
+  replies[1](response({ items: [{ userId: 42 }] })); await second
+  replies[0](response({ items: [{ userId: 41 }] })); await first
+  assert.deepEqual(state.candidates.value.map(row => row.userId), [42])
+})
+test('req_m3_009_old_actor_audit_error_cannot_erase_new_actor_audit', async () => {
+  const state = await model()
+  const replies = []
+  globalThis.fetch = () => new Promise(resolve => replies.push(resolve))
+  const first = state.loadAudit()
+  session.profile.value = { ...profile(['TICKET_MANAGE']), id: 99 }
+  const second = state.loadAudit()
+  replies[1](response({ items: [{ id: 2 }] })); await second
+  replies[0](response({ code: 'UPSTREAM_UNAVAILABLE', message: '旧账号故障' }, 503)); await first
+  assert.deepEqual(state.audits.value.map(row => row.id), [2])
+  assert.ok(!state.error.value.includes('旧账号故障'))
+})
