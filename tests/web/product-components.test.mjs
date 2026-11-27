@@ -13,6 +13,41 @@ before(async () => {
 afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
 after(async () => { await server?.close(); if (storage) Object.defineProperty(globalThis, 'localStorage', storage); else delete globalThis.localStorage })
 const settle = async () => { await new Promise(r => setTimeout(r, 5)); await nextTick() }
+test('req_d_007_room_launch_keeps_saved_duration_on_reload_failure_and_retries_flow_key', async () => {
+  session.profile.value = profile(['SYSTEM_CONFIG_WRITE', 'IDENTITY_MANAGE'])
+  const Page = (await server.ssrLoadModule('/src/admin/seat/RoomLaunchPanel.vue')).default
+  const { defineComponent, h } = require('vue')
+  const Host = defineComponent({ render: () => h(Page, { room: { roomId: 7, name: '配置教室' } }) })
+  let getCount = 0
+  const keys = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (String(path).includes('/people/')) return json({ items: [{ id: 8, displayName: '审批老师' }], total: 1 })
+    if (options.method === 'POST') return json({ value: 120, version: 1 })
+    if (options.method === 'PUT') {
+      keys.push(options.headers['Idempotency-Key'])
+      if (keys.length === 1) throw new Error('response lost')
+      return json({ approverId: 8 })
+    }
+    getCount++
+    return getCount === 1 ? json({ code: 'CONFIG_NOT_FOUND', message: '未初始化' }, 404)
+      : json({ code: 'UPSTREAM_UNAVAILABLE', message: '读取暂不可用' }, 503)
+  }
+  const view = mount(Host, null)
+  try {
+    await settle()
+    const minutes = view.all('input').find(node => node.props.type === 'number')
+    minutes.props['onUpdate:modelValue'](120); await settle()
+    await view.find('button', '初始化时长').props.onClick(); await settle()
+    assert.ok(view.text().includes('时长已配置 · 120 分钟'))
+    assert.ok(!view.text().includes('流程已保存'))
+    view.find('select').props.onChange({ target: { value: '8' } }); await settle()
+    await view.find('button', '保存单级流程').props.onClick()
+    await view.find('button', '保存单级流程').props.onClick()
+    assert.equal(keys.length, 2)
+    assert.equal(keys[0], keys[1])
+    assert.ok(view.text().includes('单级流程已保存'))
+  } finally { view.app.unmount() }
+})
 test('req_m1_013_home_queries_overlapping_current_bookings_with_both_bounds', async () => {
   session.profile.value = profile(['SEAT_BOOK'])
   const Page = (await server.ssrLoadModule('/src/shared/workspace/Home.vue')).default

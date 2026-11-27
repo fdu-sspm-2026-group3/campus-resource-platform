@@ -43,6 +43,20 @@ const fill = model => Object.assign(model.form, {
   roomId: 7, date: '2026-11-26', fromHour: '09', toHour: '10',
   purpose: '课程小组讨论', expectedAttendees: 8, contactPhone: '00000000000',
 })
+test('req_m2_002_application_room_choices_include_campus_consumer_resources', async () => {
+  const model = await state(), paths = []
+  globalThis.fetch = async path => {
+    paths.push(String(path))
+    return String(path).includes('/v2/consumer/rooms')
+      ? json([{ roomId: 7, name: '全校活动室', location: '公共楼', capacity: 40, active: true, departmentId: null, type: 'GENERAL' }])
+      : json([])
+  }
+  try {
+    await model.loadRooms()
+    assert.equal(model.rooms.value[0]?.name, '全校活动室')
+    assert.equal(paths[0], '/api/d/space/v2/consumer/rooms?active=true')
+  } finally { model.dispose() }
+})
 
 test('req_m2_002_real_vue_exposes_application_form_and_history', async () => {
   session.profile.value = profile(['ROOM_BOOKING_SUBMIT'])

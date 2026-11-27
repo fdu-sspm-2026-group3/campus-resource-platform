@@ -68,6 +68,23 @@ test('req_d_013_mark_read_double_click_and_unknown_result_keep_same_key', async 
   assert.equal(model.items.value[0].readAt, '2026-11-25T02:00:00Z')
   assert.equal(model.unreadCount.value, 0)
 })
+test('req_d_013_marking_read_refreshes_global_badge_without_route_change', async () => {
+  const model = await state()
+  const badge = (await server.ssrLoadModule('/src/shared/notifications/unread.ts')).useUnreadNotifications()
+  model.items.value = [item]; model.unreadCount.value = 1
+  let read = false
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'PUT') { read = true; return json({ messageId: item.messageId, readAt: '2026-11-25T02:00:00Z' }) }
+    return json({ unreadCount: read ? 0 : 1 })
+  }
+  try {
+    await badge.refresh()
+    assert.equal(badge.count.value, 1)
+    await model.read(item)
+    await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(badge.count.value, 0)
+  } finally { badge.dispose() }
+})
 test('req_d_013_account_switch_discards_pending_list_and_clears_loading', async () => {
   const model = await state()
   let release
