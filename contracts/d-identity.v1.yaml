@@ -437,7 +437,7 @@ paths:
         '403': { $ref: '#/components/responses/AccountDisabled' }
         '409':
           description: USERNAME_UNAVAILABLE 或 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/RegistrationConflict' } } }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
   /auth/login:
@@ -843,6 +843,14 @@ components:
         id: { $ref: '#/components/schemas/Id' }
         username: { type: string }
         displayName: { type: string }
+    RegistrationConflict:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, enum: [USERNAME_UNAVAILABLE, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY] }
+        message: { type: string }
+        traceId: { type: string, format: uuid }
+        details: { type: object, additionalProperties: true }
     LoginRequest:
       type: object
       additionalProperties: false
