@@ -120,7 +120,10 @@ class ReservationReminderTest {
         assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace")); assertThat(HTTP.states.get(key(id,"before"))).isEqualTo("CANCELLED");
     }
     @Test void req_m1_007_expiredReminderNotRecreatedAfterRecoveryOrShortenedWindow() throws Exception {
-        long id=booking("stale"); clock.time.set(NOW.plusSeconds(600)); HTTP.window=5; dispatch();
+        // 无截止快照的遗留预约继续采用在线配置；新预约由独立用例验证快照。
+        long id=booking("stale");
+        jdbc.update("UPDATE reservation_creation SET response=response-'checkinDeadline' WHERE response->>'reservationId'=?",String.valueOf(id));
+        clock.time.set(NOW.plusSeconds(600)); HTTP.window=5; dispatch();
         assertThat(HTTP.bodies).isEmpty(); assertThat(tasks()).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_reminder WHERE state='SUPPRESSED'",Integer.class)).isEqualTo(2);
     }
@@ -167,7 +170,9 @@ class ReservationReminderTest {
         } finally {pool.shutdownNow();}
     }
     @Test void req_m1_007_configOutageDefersGraceAndRecoveryDoesNotDuplicate() throws Exception {
-        long id=booking("config"); dispatch(); clock.time.set(NOW.plusSeconds(600)); HTTP.configStatus=503; dispatch();
+        long id=booking("config");
+        jdbc.update("UPDATE reservation_creation SET response=response-'checkinDeadline' WHERE response->>'reservationId'=?",String.valueOf(id));
+        dispatch(); clock.time.set(NOW.plusSeconds(600)); HTTP.configStatus=503; dispatch();
         assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace"));
         HTTP.configStatus=200; clock.time.set(NOW.plusSeconds(660)); dispatch(); assertThat(HTTP.bodies).hasSize(2);
     }
