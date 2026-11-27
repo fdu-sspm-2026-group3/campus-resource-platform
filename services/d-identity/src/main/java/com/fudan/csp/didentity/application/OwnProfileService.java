@@ -108,7 +108,11 @@ public class OwnProfileService {
     private String scope(long caller,String operation) { return "own:"+caller+":"+operation; }
     private OffsetDateTime now() { return OffsetDateTime.ofInstant(clock.instant(),ZoneOffset.UTC); }
     private void event(long caller,String action,JsonNode value) {
-        jdbc.update("INSERT INTO identity_change(actor_id,resource_kind,resource_id,action,after_value,created_at) "
-                +"VALUES (?,'own-profile',?,?,CAST(? AS jsonb),?)",caller,caller,action,value.toString(),now());
+        try {
+            jdbc.update("INSERT INTO identity_change(actor_id,resource_kind,resource_id,action,after_value,created_at) "
+                    +"VALUES (?,'own-profile',?,?,CAST(? AS jsonb),?)",caller,caller,action,value.toString(),now());
+        } catch (org.springframework.dao.DataAccessException failure) {
+            throw new IdentityException(503,"UPSTREAM_UNAVAILABLE","资料变更未能完整保存，请保留输入并重试");
+        }
     }
 }
