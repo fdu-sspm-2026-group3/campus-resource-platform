@@ -2,6 +2,8 @@ import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { authGeneration } from '@/shared/auth/token'
 import { ownProfileCache, type OwnProfile } from './profile'
+import { createIntent } from '@/admin/identity/intent'
+const favoriteIntent = createIntent()
 export async function loadOwnPreferences(): Promise<OwnProfile | null> {
   const actor = identitySession.profile.value?.id, generation = authGeneration.value
   if (!actor) return null
@@ -24,11 +26,12 @@ export async function favoriteRoom(roomId: number): Promise<boolean> {
     favorites.push(roomId)
   }
   const actor = value.id, generation = authGeneration.value
-  const { newRequestKey } = await import('@/shared/api/request-key')
-  const response = await http.put<OwnProfile>('/api/d/identity/v1/me/profile', {
+  const body = {
     expectedVersion: value.version, displayName: value.displayName, phone: value.phone, email: value.email,
     avatar: value.avatar, preferences: { ...value.preferences, favoriteRoomIds: favorites },
-  }, { idempotencyKey: newRequestKey() })
+  }
+  const response = await favoriteIntent.run({ actor, generation, body }, key =>
+    http.put<OwnProfile>('/api/d/identity/v1/me/profile', body, { idempotencyKey: key }))
   if (actor !== identitySession.profile.value?.id || generation !== authGeneration.value) return false
   ownProfileCache.value = response
   return favorites.includes(roomId)
