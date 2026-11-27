@@ -174,6 +174,19 @@ class StudentRegistrationHttpTest {
                 .allSatisfy(s->assertThat(s).doesNotContain("127.0.0.1","10.0.0."));
     }
 
+    @Test
+    void req_d_018_gatewayRequestIdCannotInvalidateErrorTraceSchema() throws Exception {
+        var response=mvc.perform(post(ROOT+"/auth/register")
+                .header("X-Request-Id","0123456789abcdef0123456789abcdef")
+                .header("Idempotency-Key","gateway-trace")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(body("ab"))))
+                .andExpect(status().isBadRequest()).andReturn().getResponse();
+        String trace=json.readTree(response.getContentAsString()).path("traceId").asText();
+        assertThat(UUID.fromString(trace).toString()).isEqualTo(trace);
+        assertThat(response.getHeader("X-Request-Id")).isEqualTo(trace);
+    }
+
     private Map<String,Object> body(String username) {
         return new HashMap<>(Map.of("username",username,"password",PASSWORD,"displayName","注册测试"));
     }
