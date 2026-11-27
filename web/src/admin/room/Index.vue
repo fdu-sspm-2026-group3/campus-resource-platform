@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useRoomApproval } from './model'
 import { campusTime, PAGE_SIZE, pending, statuses, statusLabel, syncLabels } from '@/student/room-booking/types'
 import Detail from '@/student/room-booking/Detail.vue'
 import RuleEditor from './RuleEditor.vue'
 import PersonPicker from '@/shared/components/PersonPicker.vue'
+import DetailDialog from '@/shared/components/DetailDialog.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
 import '@/student/room-booking/booking.css'
 const model = useRoomApproval()
 const { items, total, page, filter, pendingForMe, detail, records, reason, opinion, error, notice, busy, loading, allowed,
   manager, targetApprover, transferReason, ruleDraft, ruleVersion, compensations, managementBusy } = model
 const lookupId = ref(0)
-onMounted(() => { void model.load(); void model.loadManagement() })
+const route = useRoute()
+function openQuery() { const id = Number(route?.query.bookingId); if (Number.isSafeInteger(id) && id > 0) void model.open(id) }
+onMounted(() => { void model.load(); void model.loadManagement(); openQuery() })
+watch(() => route?.query.bookingId, openQuery)
 onBeforeUnmount(model.dispose)
 function changePage(delta: number) { page.value += delta; void model.load() }
 function changeFilter() { page.value = 1; void model.load() }
@@ -32,7 +38,7 @@ function changeFilter() { page.value = 1; void model.load() }
         </div>
         <p v-if="loading" role="status">加载中…</p><p v-else-if="!items.length">暂无可见申请。</p>
         <ul class="m2-list"><li v-for="booking in items" :key="booking.bookingId">
-          <strong>#{{ booking.bookingId }} · 教室 #{{ booking.roomId }} · {{ statusLabel(booking.status) }}</strong>
+          <strong><RoomLabel :room-id="booking.roomId" /> · {{ statusLabel(booking.status) }}</strong>
           <p>申请人 #{{ booking.applicantId }} · {{ campusTime(booking.timeFrom) }} — {{ campusTime(booking.timeTo) }}</p>
           <p>{{ booking.purpose }} · {{ syncLabels[booking.syncStatus] }}</p>
           <button class="csp-btn" :disabled="busy" @click="model.open(booking.bookingId)">查看申请</button>
@@ -56,7 +62,8 @@ function changeFilter() { page.value = 1; void model.load() }
         <label>接管申请 ID<input v-model.number="lookupId" type="number" min="1" /></label>
         <button class="csp-btn" :disabled="lookupId < 1 || busy" @click="model.open(lookupId)">查询申请</button>
       </details>
-      <Detail v-if="detail" :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
+      <DetailDialog v-if="detail" title="处理教室申请" @close="detail = null">
+      <Detail :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
       <section v-if="detail && model.canOperate(detail)" class="m2-panel m2-form">
         <h2>处理申请 #{{ detail.bookingId }}</h2>
         <fieldset :disabled="busy">
@@ -75,6 +82,7 @@ function changeFilter() { page.value = 1; void model.load() }
           <button v-if="manager" class="csp-btn" @click="model.transfer(detail, true)">管理员接管指派</button>
         </fieldset>
       </section>
+      </DetailDialog>
     </template>
   </section>
 </template>

@@ -18,6 +18,10 @@ import { computed, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import CandidatePanel from './CandidatePanel.vue'
 import PersonPicker from '@/shared/components/PersonPicker.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
+import PersonLabel from '@/shared/components/PersonLabel.vue'
+import DetailDialog from '@/shared/components/DetailDialog.vue'
+import { actionLabel } from '@/shared/workspace/labels'
 import {
   categoryLabels,
   describe,
@@ -139,7 +143,7 @@ async function submit() {
 </script>
 
 <template>
-  <section class="ta__panel">
+  <DetailDialog title="工单详情与派单" @close="emit('close')">
     <div class="ta__panel-head">
       <h2>工单详情</h2>
       <button class="ta__button" type="button" @click="emit('close')">关闭</button>
@@ -156,12 +160,12 @@ async function submit() {
         <div>
           <dt>位置</dt>
           <dd>
-            教室 {{ detail.roomId }}<template v-if="detail.seatId"> / 座位 {{ detail.seatId }}</template>
+            <RoomLabel :room-id="detail.roomId" /><template v-if="detail.seatId"> / 座位 {{ detail.seatId }}</template>
           </dd>
         </div>
         <div><dt>上报人</dt><dd class="ta__mono">{{ detail.reporterId }}</dd></div>
         <div><dt>联系方式</dt><dd class="ta__mono">{{ detail.contactPhoneMasked }}</dd></div>
-        <div><dt>处理人</dt><dd class="ta__mono">{{ detail.assigneeId ?? '未派单' }}</dd></div>
+        <div><dt>处理人</dt><dd><PersonLabel v-if="detail.assigneeId" :person-id="detail.assigneeId" permission="TICKET_REPAIR" /><span v-else>未派单</span></dd></div>
         <div>
           <dt>座位阻断</dt>
           <dd>{{ detail.roomBlockActive ? '生效中（维修下架）' : '无' }}</dd>
@@ -216,7 +220,7 @@ async function submit() {
             <span class="ta__badge" :class="{ 'ta__badge--system': record.source === 'SYSTEM' }">
               {{ record.source === 'SYSTEM' ? '系统' : '人工' }}
             </span>
-            <span>{{ record.action }}</span>
+            <span>{{ actionLabel(record.action) }}</span>
             <span class="ta__hint">
               {{ record.fromStatus ? statusLabels[record.fromStatus] : '—' }}
               →
@@ -228,5 +232,5 @@ async function submit() {
         </ol>
       </div>
     </template>
-  </section>
+  </DetailDialog>
 </template>
