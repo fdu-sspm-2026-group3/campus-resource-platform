@@ -99,7 +99,7 @@ async function book() {
 
 <template>
   <section class="m1-panel">
-    <h2>查找自习座位</h2>
+    <h2><span class="m1-step">01</span> 查找自习座位</h2>
     <p class="m1-muted">预约时段以北京时间为准。</p>
     <form class="m1-form" @submit.prevent="findRooms">
       <fieldset :disabled="loading || saving">
@@ -120,7 +120,7 @@ async function book() {
   </section>
 
   <section v-if="rooms" class="m1-panel">
-    <h2>选择教室</h2>
+    <h2><span class="m1-step">02</span> 选择教室</h2>
     <p v-if="!rooms.length">没有可见的在用教室。</p>
     <form v-else class="m1-form" @submit.prevent="findSeats">
       <fieldset :disabled="loading || saving">
@@ -154,12 +154,12 @@ async function book() {
   </section>
 
   <section v-if="seats || booked" class="m1-panel">
-    <h2>可预约座位</h2>
+    <h2><span class="m1-step">03</span> 可预约座位</h2>
     <p v-if="booked" class="m1-success" role="status">
       预约成功：{{ booked.roomName }} {{ booked.seatNo }}。<RouterLink to="/student/booking">查看预约历史</RouterLink>
     </p>
     <p v-if="seats && !seats.length">没有符合条件的剩余座位。</p>
-    <ul v-else-if="seats" class="m1-list">
+    <ul v-else-if="seats" class="m1-list m1-seat-grid">
       <li v-for="seat in seats" :key="seat.seatId">
         <h3>{{ seat.seatNo }}</h3>
         <p class="m1-muted">{{ powerLabels[seat.powerSocketType] }} · {{ seat.floor }} 层</p>

@@ -21,7 +21,9 @@ public class ResponseHeadersFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String trace = request.getHeader("X-Request-Id");
-        if (trace == null || trace.isBlank()) {
+        // The gateway may supply a hex request id; errors still promise a UUID in the contract.
+        if (trace == null || !trace.matches(
+                "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")) {
             trace = UUID.randomUUID().toString();
         }
         request.setAttribute("traceId", trace);

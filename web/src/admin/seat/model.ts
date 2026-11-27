@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { ApiError } from '@/shared/api/http'
+import { newRequestKey } from '@/shared/api/request-key'
 import { spaceAdmin, type ManagedRoom, type ManagedSeat, type RoomInput, type SeatInput, type SocketType } from '@/shared/api/space-admin'
 import { retireSeat } from './retirement-api'
 const SEAT_RETIREMENT_INTENT = 'seat-delete'
@@ -59,7 +60,7 @@ export function useSpaceManagement() {
     if (!canManage.value || loading.value) return
     if (pending) return pending
     const signature = JSON.stringify(body), old = intents.get(action)
-    const intent = old?.signature === signature ? old : { signature, key: crypto.randomUUID() }
+    const intent = old?.signature === signature ? old : { signature, key: newRequestKey() }
     intents.set(action, intent); busy.value = true; error.value = ''; notice.value = ''
     pending = (async () => {
       try {

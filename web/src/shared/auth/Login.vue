@@ -5,9 +5,10 @@ import { ApiError } from '@/shared/api/http'
 import { identitySession } from './session'
 import { safeNext } from './policy'
 import { useAction } from '@/admin/identity/ui'
-import '@/admin/identity/identity.css'
+import AuthLayout from './AuthLayout.vue'
+import './auth.css'
 const route = useRoute(), router = useRouter()
-const username = ref(''), password = ref('')
+const username = ref(typeof route.query.username === 'string' ? route.query.username : ''), password = ref('')
 const action = useAction()
 const { busy, error } = action
 async function submit() {
@@ -29,13 +30,17 @@ async function retrySession() {
 }
 </script>
 <template>
-  <section class="identity csp-card" style="max-width: 460px; margin: 2rem auto">
-    <h1>登录校园资源平台</h1><p class="muted">使用平台账号登录，系统会按当前权限开放功能。</p>
-    <p v-if="route.query.unavailable" class="error" role="alert">暂时无法确认登录状态。请重试，或使用账号重新登录。</p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <form @submit.prevent="submit"><fieldset :disabled="busy">
-      <label class="wide">账号<input v-model="username" required autocomplete="username" maxlength="128" /></label>
-      <label class="wide">密码<input v-model="password" type="password" required autocomplete="current-password" maxlength="128" /></label>
-    </fieldset><div class="actions"><button class="primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button><button v-if="route.query.unavailable" type="button" :disabled="busy" @click="retrySession">重试当前登录状态</button></div></form>
-  </section>
+  <AuthLayout>
+    <span class="auth-label">WELCOME BACK</span>
+    <h2>登录校园资源平台</h2><p class="auth-description">欢迎回来。你的座位、申请与工单，都在这里。</p>
+    <p v-if="route.query.unavailable" class="auth-error" role="alert">暂时无法确认登录状态。请重试，或使用账号重新登录。</p>
+    <p v-if="error" class="auth-error" role="alert">{{ error }}</p>
+    <form class="auth-form" @submit.prevent="submit"><fieldset :disabled="busy">
+      <label>账号<input v-model="username" required autocomplete="username" maxlength="128" placeholder="输入你的校园账号" /></label>
+      <label>密码<input v-model="password" type="password" required autocomplete="current-password" maxlength="128" placeholder="输入密码" /></label>
+    </fieldset><button class="auth-submit" :disabled="busy">{{ busy ? '正在登录…' : '登录 →' }}</button>
+      <button v-if="route.query.unavailable" class="auth-secondary" type="button" :disabled="busy" @click="retrySession">重试当前登录状态</button>
+      <p class="auth-note">首次使用？点击右上角“创建账号”。教师、审批和维修身份由管理员开通。</p>
+    </form>
+  </AuthLayout>
 </template>

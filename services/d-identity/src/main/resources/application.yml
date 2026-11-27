@@ -74,3 +74,9 @@ logging:
   level:
     root: INFO
     com.fudan.csp: DEBUG
+
+d-identity:
+  registration:
+    source-limit: ${D_IDENTITY_REGISTRATION_SOURCE_LIMIT:20}
+    global-limit: ${D_IDENTITY_REGISTRATION_GLOBAL_LIMIT:100}
+    window-seconds: ${D_IDENTITY_REGISTRATION_WINDOW_SECONDS:600}

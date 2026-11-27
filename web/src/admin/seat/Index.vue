@@ -85,6 +85,13 @@ onMounted(state.refresh)
   </section>
 </template>
 <style scoped>
+.space-admin { background: white; padding: 24px; border: 1px solid var(--csp-border); border-radius: 12px; }
+.space-admin h1 { font-size: 19px; margin-top: 0; }
+.space-admin button { border: 1px solid var(--csp-border); border-radius: 8px; background: #fff; color: var(--csp-accent); padding: 9px 14px; }
+.space-admin input, .space-admin select, .space-admin textarea { border-color: var(--csp-border); border-radius: 8px; background: #fbfcfb; padding: 9px 12px; }
+.space-admin li { padding: 14px 0; }
+.space-admin fieldset { border-color: var(--csp-border); border-radius: 10px; background: #f8faf9; }
+@media (max-width: 500px) { .space-admin { padding: 16px; } }
 .space-admin { max-width: 1100px; margin: 0 auto; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .error { color: #b91c1c; }

@@ -1,7 +1,7 @@
 .repair {
-  max-width: 560px;
+  max-width: 900px;
   margin-inline: auto;
-  padding: 0.75rem;
+  padding: 0;
   color: var(--csp-text);
 }
 .repair__head {

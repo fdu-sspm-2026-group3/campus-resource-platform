@@ -14,6 +14,7 @@ import { createNavigationGuard } from '@/shared/auth/policy'
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/student/seat' },
   { path: '/login', component: () => import('@/shared/auth/Login.vue') },
+  { path: '/register', component: () => import('@/shared/auth/Register.vue') },
   { path: '/forbidden', component: () => import('@/shared/auth/Forbidden.vue') },
   {
     path: '/device/checkin',

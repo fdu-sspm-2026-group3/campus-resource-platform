@@ -8,6 +8,8 @@
 .ta {
   padding: 1.25rem;
 }
+.ta__button { min-height: 38px; border-radius: 8px; padding: 8px 13px; }
+.ta__head { padding-bottom: 16px; border-bottom: 1px solid var(--csp-border); }
 
 .ta__head {
   display: flex;

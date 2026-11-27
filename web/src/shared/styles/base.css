@@ -6,18 +6,18 @@
    ============================================================================== */
 
 :root {
-  --csp-bg: #ffffff;
-  --csp-surface: #f7f7f5;
-  --csp-border: rgba(0, 0, 0, 0.12);
-  --csp-text: #1f1f1d;
-  --csp-text-muted: #6b6b66;
-  --csp-accent: #185fa5;
-  --csp-accent-weak: #e6f1fb;
+  --csp-bg: #f3f6f5;
+  --csp-surface: #ffffff;
+  --csp-border: #e3eae7;
+  --csp-text: #203d44;
+  --csp-text-muted: #74868b;
+  --csp-accent: #177c67;
+  --csp-accent-weak: #e8f4ee;
   --csp-danger: #a32d2d;
   --csp-danger-weak: #fcebeb;
   --csp-success: #0f6e56;
   --csp-success-weak: #e1f5ee;
-  --csp-radius: 10px;
+  --csp-radius: 12px;
 }
 
 * {
@@ -59,10 +59,11 @@ body {
 
 /* ---- 通用小组件 ---------------------------------------------------------- */
 .csp-card {
-  padding: 1rem;
+  padding: 1.4rem;
   border: 1px solid var(--csp-border);
   border-radius: var(--csp-radius);
   background: var(--csp-surface);
+  box-shadow: 0 3px 16px #213f3504;
 }
 
 .csp-placeholder {
@@ -89,10 +90,10 @@ body {
 }
 
 .csp-btn {
-  padding: 6px 14px;
+  padding: 9px 16px;
   border: 1px solid var(--csp-border);
   border-radius: var(--csp-radius);
-  background: var(--csp-bg);
+  background: var(--csp-surface);
   color: var(--csp-text);
   font-size: 14px;
   cursor: pointer;
@@ -102,3 +103,15 @@ body {
   border-color: var(--csp-accent);
   color: var(--csp-accent);
 }
+
+button, input, select, textarea { font: inherit; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #177c67; outline-offset: 3px;
+}
+button:disabled { opacity: .55; cursor: wait; }
+input::placeholder, textarea::placeholder { color: #9caaa8; }
+.app-main > :is(.identity, .m2-page, .m1-operations, .m1-student) { max-width: none; }
+.app-main > .m2-page > h1, .app-main > .m1-operations > h1 { font-size: 17px; color: #45636a; }
+.app-main :is(.m2-panel, .m1-panel, .csp-card) { box-shadow: 0 3px 16px #213f3504; }
+@media (max-width: 480px) { .csp-card { padding: 1rem; } }

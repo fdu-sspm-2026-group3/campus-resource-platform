@@ -1,0 +1,176 @@
+{
+  "requirement": "REQ-D-018",
+  "runtimeCandidate": "f76760d5725d5a6b2819e38369635ba66474ce39",
+  "runtimeVersion": "v0.4.9-registration-test",
+  "environment": "isolated-test",
+  "frontendBehavior": {
+    "passed": 114,
+    "failed": 0
+  },
+  "java": {
+    "total": 1080,
+    "ordinary": 1074,
+    "integration": 6,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "mode": "whole-reactor followed by full changed identity service"
+  },
+  "databaseMigration": {
+    "baseline": "5d207fe349a81fd31ef120f4942263b0662293aa",
+    "candidate": "7636dd7ed1f4ebc9c44209b17f2f2d063c73ea4e",
+    "scenarios": 12,
+    "passed": true,
+    "repeatableSeedProtected": true,
+    "laterChangesHaveNoMigrations": true
+  },
+  "gatewayDns": {
+    "realDockerRecreationPassed": true,
+    "routes": 7,
+    "originalFailureRetained": true
+  },
+  "makeVerify": {
+    "componentStages": true,
+    "singleCommandVerified": false
+  },
+  "ucg": {
+    "executed": true,
+    "confirmed": false,
+    "findings": []
+  },
+  "preview": "http://127.0.0.1:28880",
+  "productionPublished": false,
+  "limitations": [
+    "375px real browser acceptance unavailable",
+    "campus identity verification not integrated",
+    "password recovery not integrated",
+    "production review and deployment outside this task"
+  ],
+  "retainedFailures": [
+    "initial identity migration fixture",
+    "stale browser token",
+    "registration conflict schema and gateway trace",
+    "deleted image key preflight",
+    "gateway stale backend address",
+    "premature requests while watchers applied",
+    "local check with missing Docker socket environment"
+  ],
+  "deployment": {
+    "candidate": "f76760d5725d5a6b2819e38369635ba66474ce39",
+    "deviceConfigurationRestaged": false,
+    "exit": 0,
+    "productionPublished": false,
+    "sourceBuild": true,
+    "version": "v0.4.9-registration-test"
+  },
+  "runtimeVerification": {
+    "candidate": "f76760d5725d5a6b2819e38369635ba66474ce39",
+    "deviceHashesEqual": true,
+    "eightHealthy": true,
+    "sharedM1EndpointEqual": true,
+    "sixInfoSameCommit": true,
+    "verified": true,
+    "version": "v0.4.9-registration-test",
+    "watches": {
+      "d-space": {
+        "applyCommitMatches": true,
+        "ownTokensEqual": true,
+        "unitActive": true
+      },
+      "m1-seat": {
+        "applyCommitMatches": true,
+        "ownTokensEqual": true,
+        "unitActive": true
+      },
+      "m2-room": {
+        "applyCommitMatches": true,
+        "ownTokensEqual": true,
+        "unitActive": true
+      },
+      "m3-ticket": {
+        "applyCommitMatches": true,
+        "ownTokensEqual": true,
+        "unitActive": true
+      }
+    }
+  },
+  "registrationAcceptance": {
+    "candidate": "f76760d5725d5a6b2819e38369635ba66474ce39",
+    "verified": true,
+    "viaWebGateway": true,
+    "sameReceipt": true,
+    "onlyStudent": true,
+    "departmentUnverified": true,
+    "adminPrivilegesDenied": true,
+    "observations": [
+      {
+        "path": "/auth/register",
+        "status": 201,
+        "schemaValid": true
+      },
+      {
+        "path": "/auth/register",
+        "status": 201,
+        "schemaValid": true
+      },
+      {
+        "path": "/auth/register",
+        "status": 409,
+        "schemaValid": true
+      },
+      {
+        "path": "/auth/register",
+        "status": 409,
+        "schemaValid": true
+      },
+      {
+        "path": "/auth/register",
+        "status": 400,
+        "schemaValid": true
+      },
+      {
+        "path": "/auth/login",
+        "status": 200,
+        "schemaValid": true
+      },
+      {
+        "path": "/me",
+        "status": 200,
+        "schemaValid": true
+      },
+      {
+        "path": "/authorize",
+        "status": 200,
+        "schemaValid": true
+      },
+      {
+        "path": "/authorize",
+        "status": 200,
+        "schemaValid": true
+      },
+      {
+        "path": "/authorize",
+        "status": 200,
+        "schemaValid": true
+      },
+      {
+        "path": "/authorize",
+        "status": 200,
+        "schemaValid": true
+      }
+    ],
+    "testAccountRetained": true,
+    "secretsPrinted": false
+  },
+  "contract": {
+    "candidate": "f76760d5725d5a6b2819e38369635ba66474ce39",
+    "schemaCases": 23,
+    "success": 9,
+    "authenticatedErrors": 7,
+    "anonymousErrors": 7,
+    "ctExit": 0,
+    "smokeRoutes": 82,
+    "smokeUnverified": 55
+  },
+  "remotePublished": false
+}
