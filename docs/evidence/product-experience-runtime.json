@@ -1,0 +1,128 @@
+{
+  "recordDate": "2026-11-27",
+  "deliveryReviewDate": "2026-11-28",
+  "environment": "test",
+  "deliveryBranch": "feature/REQ-M1-013-product-experience",
+  "baselineMain": "1e51e670b0f3e5d00d5048a39f9f8137ad2cd808",
+  "runtime": {
+    "version": "v0.4.11-product-test",
+    "commit": "d2b525e56e4453ddd3c9f62469e067c932f578fa",
+    "sourceDirectory": "/opt/csp-source/product-v0411-d2b525e",
+    "publicURL": "http://123.249.117.84",
+    "sourceBuildExit": 0,
+    "deviceConfigurationRestaged": false,
+    "productionPublished": false,
+    "testTagPublished": false,
+    "eightHealthy": true,
+    "sixInfoSameCommit": true,
+    "fourWatchApplyCommitsMatch": true,
+    "fourWatchOwnTokensMatch": true,
+    "fourWatchUnitsActive": true,
+    "deviceHashesEqual": true,
+    "sharedM1EndpointEqual": true,
+    "postAcceptanceIndependentVerification": true
+  },
+  "localValidation": {
+    "javaCommand": "make it",
+    "ordinaryJavaTests": 1104,
+    "integrationTests": 6,
+    "total": 1110,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "javaExit": 0,
+    "modules": {
+      "d-identity": 257,
+      "d-space": 153,
+      "d-notify": 168,
+      "m1-seatOrdinary": 204,
+      "m1-seatIntegration": 6,
+      "m2-room": 98,
+      "m3-ticket": 224
+    },
+    "staticCheckPassed": true,
+    "branchCommitCheckPassed": true,
+    "webBehaviorCheckPassed": true,
+    "typeCheckPassed": true,
+    "webBuildPassed": true,
+    "wholeMakeVerifyPassed": false,
+    "verificationStagesExecutedSeparately": true,
+    "fullHistoryPublicationCheckExecuted": false
+  },
+  "webEntry": {
+    "loginRegisterHomeAndSelectedBusinessRoutesHttp": 200,
+    "mainJsAndCssMatchBuiltBytes": true,
+    "unknownApi": {
+      "http": 404,
+      "code": "API_NOT_FOUND"
+    },
+    "anonymousM2V2List": {
+      "http": 401,
+      "code": "UNAUTHENTICATED"
+    },
+    "realBrowserAcceptance": false,
+    "mobile375Acceptance": false
+  },
+  "sameWebGatewayBusiness": {
+    "verified": true,
+    "m2Chain": true,
+    "m3Chain": true,
+    "previewAndParticipantNamesVerified": true,
+    "ordinaryStudentDirectoryAccessDenied": true,
+    "independentM2SourcePreservedAfterM3Release": true,
+    "expectedLogNotifications": 3,
+    "workflowExpectedStatusObservations": 85,
+    "observationsAreNotIndependentTests": true,
+    "ownedRoomId": 13,
+    "ownedBookingIds": [31, 32, 33, 34],
+    "ownedTicketIds": [15],
+    "ownedBusinessRecordsTerminal": true,
+    "roomAndFiveSeatsSoftDeletedViaPublicApi": true,
+    "originalGlobalRulesRestoredAndReadBack": true,
+    "ownActiveRoomSources": 0,
+    "cleanupVerified": true,
+    "retainedConfiguration": {
+      "roomDurationMinutes": 120,
+      "version": 1,
+      "legacyFlowBindingRetained": true,
+      "reason": "当前无删除配置或流程的公开API，未手工改库"
+    }
+  },
+  "cloudContractValidation": {
+    "makeCtExit": 0,
+    "bodyCases": 28,
+    "successBodies": 14,
+    "errorBodies": 14,
+    "errors": 0,
+    "unsupported": 0,
+    "verified": true,
+    "anonymousSmokeIsNotBusinessAcceptance": true
+  },
+  "ucg": {
+    "mode": "Quick",
+    "executed": true,
+    "findings": [],
+    "rulesStatus": "unconfirmed",
+    "manifestAvailable": false,
+    "passed": false
+  },
+  "retainedFailures": [
+    "本地50秒SSH等待超时；只读核实服务器终态成功，未重部署",
+    "首轮网关业务工具遗漏配置路径initialize后缀，失败后资源清理成功；修正并补工具验证后第二轮通过",
+    "契约工具首次登录遗漏幂等键，未进入计划或业务写入",
+    "契约工具计划origin与契约登记主机名不符，严格拒绝；按契约修正",
+    "旧空间列表不支持page，负page仍200；改为契约定义的非法active参数，独立28项复验通过",
+    "恢复摘要中的旧Python虚拟环境已不存在；定位并复用当前注册工具环境"
+  ],
+  "remaining": [
+    "375px真实浏览器及完整用户操作走查",
+    "GAP-006维修对既有预约的权益与违约策略",
+    "受控沟通方式",
+    "校园身份核验、统一身份接入和自助密码找回",
+    "用户关闭网站后的真实外部主动提醒",
+    "GitHub管理授权、runner注册、保护规则和Environment",
+    "可信生产CI、人工批准、生产发布及回滚验收",
+    "课程人工评审与材料",
+    "DSH附加项待go/no-go"
+  ]
+}
