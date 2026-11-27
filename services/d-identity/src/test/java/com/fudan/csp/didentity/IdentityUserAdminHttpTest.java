@@ -59,6 +59,26 @@ class IdentityUserAdminHttpTest {
                 .andExpect(jsonPath("$.permissions").value(org.hamcrest.Matchers.hasItem("SEAT_BOOK")));
         assertSecretsAbsent();
     }
+    @Test void req_d_006_eligiblePeopleExposeOnlyCurrentNamesAndPurposeScopedAccess() throws Exception {
+        String admin=admin();
+        long id=created(admin,"eligible.approver",List.of(role("SYSTEM_ADMIN")));
+        String path=ROOT+"/people/eligible";
+        String response=mvc.perform(get(path).header("Authorization",admin)
+                .param("permission","ROOM_BOOKING_APPROVE").param("size","100"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode page=json.readTree(response);
+        assertThat(page.path("total").asInt()).isGreaterThanOrEqualTo(2);
+        assertThat(response).doesNotContain("password","username","roleIds","permissions","phone","email");
+        assertThat(page.path("items")).anySatisfy(row -> assertThat(row.path("id").asLong()).isEqualTo(id));
+        mvc.perform(get(path).header("Authorization",login("demo.student","Demo#2026"))
+                .param("permission","ROOM_BOOKING_APPROVE")).andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization",admin).param("permission","IDENTITY_MANAGE"))
+                .andExpect(status().isBadRequest());
+        write("PUT","/admin/users/"+id,admin,"disable-eligible",update("停用审批人",false)).andExpect(status().isOk());
+        String after=mvc.perform(get(path).header("Authorization",admin).param("permission","ROOM_BOOKING_APPROVE")
+                .param("q","停用审批人")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(after).path("total").asInt()).isZero();
+    }
 
     @Test
     void req_d_006_updateProfilePasswordAndEnabledStateUsesCurrentData() throws Exception {
