@@ -1497,6 +1497,7 @@ components:
           description: 写回 M1 所用的幂等键，形如 `M3_MAINTENANCE:5521:block`
 
     TicketDetail:
+      description: 相关方或当前管理权限可查看；rating存在时返回已保存评分，未评分时省略，不公开幂等键或评价人凭据。
       type: object
       required: [ticketId, ticketNo, status, roomId, category, description, reporterId, createdAt]
       properties:
