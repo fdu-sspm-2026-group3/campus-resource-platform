@@ -53,6 +53,42 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /people/labels:
+    get:
+      operationId: servicePersonLabels
+      summary: 为已校验业务关系的可信服务解析当前显示姓名
+      description: |
+        仅当前注册的m2-room或m3-ticket服务可调用，JWT service、当前绑定、
+        X-Caller-Service须一致且当前具有IDENTITY_AUTHORIZE_ANY。
+        普通管理员也不能调用；服务须先校验业务记录可见范围，只解析记录内编号。
+        每批最多32个唯一正整数，禁用/删除/服务账号及未知人员不返回。
+        只返回id/displayName，不返回联系方式、院系、学号或权限；不是历史姓名快照。
+      parameters:
+        - {name: ids, in: query, required: true, schema: {type: string, maxLength: 639, pattern: '^[1-9][0-9]*(,[1-9][0-9]*){0,31}$'}}
+        - {name: X-Caller-Service, in: header, required: true, schema: {type: string, enum: [m2-room, m3-ticket]}}
+      responses:
+        '200':
+          description: 当前可核实的最小姓名列表
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 32
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, displayName]
+                      properties:
+                        id: {type: integer, minimum: 1}
+                        displayName: {type: string}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
   /people/eligible:
     get:
       operationId: eligiblePeople
