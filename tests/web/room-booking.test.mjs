@@ -111,3 +111,21 @@ test('req_m2_007_detail_failure_clears_previous_record_instead_of_showing_anothe
   assert.deepEqual(model.records.value, [])
   assert.ok(model.error.value.includes('无权查看'))
 })
+test('req_m2_007_cancel202_keeps_saved_result_and_refreshes_actual_progress', async () => {
+  const model = await state()
+  const writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') {
+      writes.push(options.headers['Idempotency-Key'])
+      return json({ code: 'DOWNSTREAM_SYNC_PENDING', message: '释放待确认',
+        details: { bookingId: 19, status: 'CANCELLED', syncStatus: 'PENDING' } }, 202)
+    }
+    return json({ items: [{ ...booking, status: 'CANCELLED', syncStatus: 'PENDING' }],
+      total: 1, page: 1, pageSize: 20 })
+  }
+  await model.cancel(booking)
+  assert.equal(model.error.value, '')
+  assert.match(model.notice.value, /已保存.*同步/)
+  assert.equal(model.items.value[0].syncStatus, 'PENDING')
+  assert.equal(writes.length, 1)
+})
