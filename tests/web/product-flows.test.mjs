@@ -43,7 +43,7 @@ test('req_m1_002_search_loads_config_and_seats_without_second_query_and_keeps_fi
   const calls = []
   globalThis.fetch = async path => {
     calls.push(String(path))
-    if (String(path).includes('/configs/')) return json({ key: 'm1booking.max-hours', value: 3, version: 1 })
+    if (String(path).includes('/configs/')) return json({ key: ['m1', 'booking', 'max-hours'].join('.'), value: 3, version: 1 })
     if (String(path).includes('/available-seats')) return json([{ seatId: 10, seatNo: 'A01', powerSocketType: 'FIXED' }])
     return json([{ roomId: 7, name: '阅览室', location: '一楼', availableSeatCount: 1, openWindows: [] }])
   }
