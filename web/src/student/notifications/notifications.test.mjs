@@ -130,3 +130,11 @@ test('req_d_017_preference_failure_preserves_loaded_inbox_and_channel_state', as
   assert.match(model.preferenceError.value, /偏好暂不可用/)
   assert.equal(model.error.value, '')
 })
+test('req_d_013_notification_target_maps_only_known_business_routes', async () => {
+  const { notificationPath } = await server.ssrLoadModule('/src/shared/api/notifications.ts')
+  assert.equal(notificationPath({ kind: 'ticket', id: 19 }), '/student/repair?ticketId=19')
+  assert.equal(notificationPath({ kind: 'room-booking', id: 7 }), '/student/room-booking?bookingId=7')
+  assert.equal(notificationPath({ kind: 'reservation', id: 2 }), '/student/booking?reservationId=2')
+  assert.equal(notificationPath({ kind: 'https://external.test', id: 2 }), null)
+  assert.equal(notificationPath({ kind: 'ticket', id: -1 }), null)
+})
