@@ -222,6 +222,41 @@ security:
 #   例：/api/m3/v1/tickets  →  /tickets
 # ==============================================================================
 paths:
+  /tickets/{id}/participants:
+    get:
+      operationId: ticketParticipants
+      summary: 核实可见工单的当前相关方姓名
+      description: |
+        与工单详情相同的当前在线授权和相关方范围，普通非相关方403。
+        只解析当前上报人和处理人，调用人不能指定人员；只返回当前姓名，
+        不是历史快照或维修资格证明。身份姓名服务故障仍200，namesAvailable=false。
+      parameters: [{name: id, in: path, required: true, schema: {type: integer, minimum: 1}}]
+      responses:
+        '200':
+          description: 当前核实的最小姓名列表
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, namesAvailable]
+                properties:
+                  namesAvailable: {type: boolean}
+                  items:
+                    type: array
+                    maxItems: 2
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, displayName]
+                      properties:
+                        id: {type: integer, minimum: 1}
+                        displayName: {type: string}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+        '404': {description: RESOURCE_NOT_FOUND}
+        '503': {description: UPSTREAM_UNAVAILABLE，当前在线授权不可用}
   /repairers:
     get:
       operationId: listRepairers
