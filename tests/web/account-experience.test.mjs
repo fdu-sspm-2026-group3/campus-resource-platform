@@ -156,3 +156,21 @@ test('req_d_019_avatar_preview_keeps_decoded_image_source_until_user_applies_cro
     URL.createObjectURL = create; URL.revokeObjectURL = revoke
   }
 })
+test('req_d_019_favorite_retry_uses_same_write_key_after_lost_response', async () => {
+  const { identitySession } = await server.ssrLoadModule('/src/shared/auth/session.ts')
+  const { ownProfileCache } = await server.ssrLoadModule('/src/shared/account/profile.ts')
+  const { favoriteRoom } = await server.ssrLoadModule('/src/shared/account/preferences.ts')
+  identitySession.profile.value = { id: 2 }
+  ownProfileCache.value = own()
+  const keys = []
+  globalThis.fetch = async (_, options) => {
+    keys.push(options.headers['Idempotency-Key'])
+    if (keys.length === 1) throw new Error('lost favorite reply')
+    return json({ ...own('原昵称', 1), preferences: { ...own().preferences, favoriteRoomIds: [7] } })
+  }
+  try {
+    await assert.rejects(favoriteRoom(7))
+    assert.equal(await favoriteRoom(7), true)
+    assert.equal(new Set(keys).size, 1)
+  } finally { identitySession.profile.value = null; ownProfileCache.value = null }
+})
