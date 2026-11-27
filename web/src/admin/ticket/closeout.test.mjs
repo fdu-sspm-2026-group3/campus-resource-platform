@@ -42,6 +42,13 @@ test('req_m3_002_real_vue_management_exposes_coverage_and_recovery_without_role_
   assert.ok(!limited.includes('维修服务覆盖'))
   assert.ok(!limited.includes('集中审计待发'))
 })
+test('req_m3_002_coverage_uses_people_and_named_room_choices', async () => {
+  session.profile.value = profile(['TICKET_MANAGE'])
+  const html = await renderToString(createSSRApp(Page))
+  assert.ok(html.includes('搜索姓名'))
+  assert.ok(html.includes('选择服务教室'))
+  assert.ok(!html.includes('教室 ID（逗号分隔）'))
+})
 test('req_m3_002_coverage_save_preserves_same_intent_key_and_changes_rotate_it', async () => {
   const state = await model()
   const writes = []
