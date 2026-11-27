@@ -15,6 +15,14 @@ const getModel = async () => (await server.ssrLoadModule('/src/admin/operations/
 const report = { version: 'v1', timezone: 'Asia/Shanghai', from: '2026-11-25', to: '2026-11-26',
   rooms: [{ roomId: 7, openSeatHours: 0, reservedSeatHours: 0, utilizationRate: null,
     completedReservations: 4, activeSeatCount: 0, turnoverRate: null, violationCount: 6, peakHours: [] }] }
+test('req_m1_011_statistics_defaults_to_seven_campus_days', async () => {
+  session.profile.value = profile(['STATISTICS_READ'])
+  const model = await getModel()
+  assert.match(model.statisticsFilter.from, /^\d{4}-\d{2}-\d{2}$/)
+  assert.match(model.statisticsFilter.to, /^\d{4}-\d{2}-\d{2}$/)
+  assert.equal((Date.parse(model.statisticsFilter.to) - Date.parse(model.statisticsFilter.from)) / 86400000, 7)
+  model.dispose()
+})
 test('req_m1_011_actual_vue_form_submits_contract_dates_and_preserves_null_rates', async () => {
   session.profile.value = profile(['STATISTICS_READ'])
   const Page = (await server.ssrLoadModule('/src/admin/operations/Statistics.vue')).default
