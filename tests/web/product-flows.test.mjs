@@ -118,3 +118,35 @@ test('req_m1_002_saved_search_restores_all_filters_and_rejects_wrong_config_key'
     assert.ok(model.error.value)
   } finally { model.dispose(); Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: saved }) }
 })
+test('req_m1_002_search_discards_rooms_returned_after_actor_change', { timeout: 3000 }, async () => {
+  const session = (await server.ssrLoadModule('/src/shared/auth/session.ts')).identitySession
+  session.profile.value = { id: 3, permissions: ['SEAT_BOOK'] }
+  const { useSeatSearch } = await server.ssrLoadModule('/src/student/seat/search-model.ts')
+  const model = useSeatSearch()
+  model.maxHours.value = 3
+  let release
+  let requests = 0
+  globalThis.fetch = async () => ++requests === 1
+    ? new Promise(resolve => { release = resolve }) : json([])
+  const pending = model.findRooms()
+  session.profile.value = { id: 4, permissions: ['SEAT_BOOK'] }
+  release(json([{ roomId: 7, name: '旧账号查询', availableSeatCount: 1 }]))
+  await pending
+  assert.equal(model.rooms.value, null)
+  assert.equal(model.loading.value, false)
+  model.dispose()
+})
+test('req_m1_006_write_discards_old_session_result_and_preserves_new_attempt', { timeout: 3000 }, async () => {
+  const { useSeatWrite, setStudentToken } = await server.ssrLoadModule('/src/student/seat/seatApi.ts')
+  setStudentToken('first-synthetic-token')
+  const model = useSeatWrite()
+  let release
+  globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+  const pending = model.run('/checkins', { reservationId: 7, code: 'abcdef123456' })
+  setStudentToken('second-synthetic-token')
+  release(json({ checkedInAt: '2026-11-27T01:00:00Z' }))
+  assert.equal(await pending, undefined)
+  assert.equal(model.pending.value, false)
+  assert.equal(model.error.value, '')
+  model.dispose()
+})

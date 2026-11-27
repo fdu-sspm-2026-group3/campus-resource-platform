@@ -13,6 +13,28 @@ before(async () => {
 afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
 after(async () => { await server?.close(); if (storage) Object.defineProperty(globalThis, 'localStorage', storage); else delete globalThis.localStorage })
 const settle = async () => { await new Promise(r => setTimeout(r, 5)); await nextTick() }
+test('req_m1_006_checkin_discards_old_actor_booking_choices', async () => {
+  session.profile.value = profile(['SEAT_CHECKIN'])
+  const Page = (await server.ssrLoadModule('/src/student/checkin/SeatCheckin.vue')).default
+  const { defineComponent, h, provide, reactive } = require('vue')
+  const { pathToFileURL } = await import('node:url'), { dirname } = await import('node:path')
+  const router = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const Host = defineComponent({ setup() {
+    provide(router.routeLocationKey, reactive({ query: {} })); return {}
+  }, render: () => h(Page) })
+  let release
+  globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+  const view = mount(Host, null)
+  try {
+    await settle()
+    session.profile.value = { ...profile(['SEAT_CHECKIN']), id: 99 }
+    release(json({ items: [{ reservationId: 7, roomName: '旧账号签到预约', seatNo: 'A01',
+      timeFrom: '2026-11-27T01:00:00Z', timeTo: '2026-11-27T02:00:00Z',
+      checkinDeadline: '2026-11-27T01:15:00Z', status: 'RESERVED' }] }))
+    await settle()
+    assert.ok(!view.text().includes('旧账号签到预约'))
+  } finally { view.app.unmount() }
+})
 test('req_m1_009_booking_history_discards_old_login_response', async () => {
   session.profile.value = profile(['SEAT_BOOK'])
   const Page = (await server.ssrLoadModule('/src/student/booking/BookingHistory.vue')).default
