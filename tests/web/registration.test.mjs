@@ -18,7 +18,11 @@ before(async () => {
     value: { getItem: () => null, setItem() {}, removeItem() {} } })
   server = await createServer({ root: resolve('web'), server: { middlewareMode: true, hmr: false }, appType: 'custom' })
 })
-afterEach(() => { globalThis.fetch = originalFetch })
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+    value: { getItem: () => null, setItem() {}, removeItem() {} } })
+})
 after(async () => {
   await server?.close()
   if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage)
@@ -81,4 +85,20 @@ test('req_d_018_network_retry_reuses_intent_and_success_clears_passwords', async
   assert.deepEqual(Object.keys(bodies[0]).sort(), ['displayName', 'password', 'username'])
   assert.equal(state.form.password, '')
   assert.equal(state.form.confirmPassword, '')
+})
+test('req_d_018_public_registration_omits_stale_session_without_clearing_it', async () => {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true,
+    value: { getItem: () => 'expired-session', setItem() {}, removeItem() { assert.fail('注册不能清除既有会话') } } })
+  const { useRegistration } = await server.ssrLoadModule('/src/shared/auth/registration.ts')
+  const state = useRegistration()
+  Object.assign(state.form, { username: 'new_user', displayName: '新用户',
+    password: 'Register-Test#2026', confirmPassword: 'Register-Test#2026' })
+  globalThis.fetch = async (_, options) => {
+    if (options.headers.Authorization) return new Response(JSON.stringify({
+      code: 'UNAUTHENTICATED', message: '旧凭证无效',
+    }), { status: 401 })
+    return new Response(JSON.stringify({ id: 4, username: 'new_user', displayName: '新用户' }), { status: 201 })
+  }
+  assert.equal((await state.submit())?.username, 'new_user')
+  assert.equal(localStorage.getItem('csp.token'), 'expired-session')
 })
