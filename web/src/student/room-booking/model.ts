@@ -59,7 +59,7 @@ export function useRoomBooking() {
   async function loadRooms() {
     const id = actor()
     try {
-      const result = await http.get<Room[]>('/api/d/space/v2/rooms')
+      const result = await http.get<Room[]>('/api/d/space/v2/consumer/rooms?active=true')
       if (current(id)) { rooms.value = result.filter(r => r.active); roomError.value = '' }
     } catch (failure) { if (current(id)) roomError.value = '教室加载失败：' + describe(failure) }
   }

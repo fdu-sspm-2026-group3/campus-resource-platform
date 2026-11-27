@@ -2,7 +2,7 @@
 /**
  * 学生报修页（G3-33）
  *
- * Owner: G3（P6）｜ 路由: /student/repair
+ * 归属: G3（P6）｜ 路由: /student/repair
  * 后端：m3-ticket `POST /api/m3/v1/tickets`（契约 reportTicket）
  *
  * 上报表单与相关工单工作区复用当前会话；工作区只展示后端裁剪的结果，
@@ -102,7 +102,7 @@ async function loadRooms() {
   loadingRooms.value = true
   roomsError.value = ''
   try {
-    const result = await http.get<RoomOption[]>('/api/d/space/v1/rooms?active=true')
+    const result = await http.get<RoomOption[]>('/api/d/space/v2/consumer/rooms?active=true')
     if (version !== roomsVersion || !signedIn.value) return
     rooms.value = result
     if (roomId.value !== '') await loadSeats()
@@ -125,7 +125,7 @@ async function loadSeats(preserveSelection = true) {
   loadingSeats.value = true
   try {
     const result = await http.get<SeatOption[]>(
-      `/api/d/space/v1/rooms/${selectedRoom}/seats?active=true`,
+      `/api/d/space/v2/consumer/rooms/${selectedRoom}/seats?active=true`,
     )
     if (version !== seatsVersion || selectedRoom !== roomId.value || !signedIn.value) return
     seats.value = result

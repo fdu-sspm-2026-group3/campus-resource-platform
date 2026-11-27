@@ -3,6 +3,7 @@ import { identitySession } from '@/shared/auth/session'
 import { newRequestKey } from '@/shared/api/request-key'
 import { notificationsApi, describeNotificationError } from '@/shared/api/notifications'
 import type { InboxMessage, NotifyChannel, ChannelInfo } from '@/shared/api/notifications'
+import { notificationsChanged } from '@/shared/notifications/changed'
 
 export function useNotifications() {
   const items = ref<InboxMessage[]>([])
@@ -69,6 +70,7 @@ export function useNotifications() {
       items.value = items.value.map(row => row.messageId === item.messageId ? { ...row, readAt: receipt.readAt } : row)
       unreadCount.value = Math.max(0, unreadCount.value - 1)
       notice.value = '通知已标记为已读。'
+      notificationsChanged()
       if (unreadOnly.value) { items.value = items.value.filter(row => row.messageId !== item.messageId); total.value-- }
     } catch (failure) {
       if (userId() === user && run === generation) error.value = describeNotificationError(failure)
