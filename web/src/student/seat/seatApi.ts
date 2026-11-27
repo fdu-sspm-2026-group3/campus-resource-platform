@@ -134,3 +134,16 @@ export function futureStart(day: string, hour: number): Date {
 export function formatTime(value: string) { return shanghaiTime.format(new Date(value)) }
 export function formatRange(from: string, to: string) { return formatTime(from) + ' 至 ' + formatTime(to) }
 export const hours = Array.from({ length: 24 }, (_, hour) => hour)
+
+export function checkinState(booking: Pick<Booking, 'status' | 'timeFrom' | 'checkinDeadline'>, now = Date.now()) {
+  if (booking.status !== 'RESERVED') return 'done'
+  if (now < Date.parse(booking.timeFrom)) return 'before'
+  return now < Date.parse(booking.checkinDeadline) ? 'open' : 'expired'
+}
+export const checkinLabels = { before: '还未到签到时间', open: '现在可以签到', expired: '签到窗口已结束', done: '无需签到' }
+export function nextHour(now = Date.now()) {
+  const start = new Date((Math.floor(now / 3600_000) + 1) * 3600_000)
+  return { date: localDay(start), hour: Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23',
+  }).format(start)) }
+}

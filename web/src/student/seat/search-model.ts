@@ -1,0 +1,93 @@
+import { computed, ref, watch } from 'vue'
+import { http } from '@/shared/api/http'
+import { errorMessage, futureStart, nextHour, readSeat, useSeatWrite,
+  type Booking, type Power, type Room, type Seat, type WindowRange } from './seatApi'
+const FILTER_KEY = 'csp.seat.filters'
+export function useSeatSearch() {
+  const initial = nextHour()
+  const date = ref(initial.date), hour = ref(initial.hour), duration = ref(1)
+  const socket = ref<Power | ''>(''), floor = ref<number | ''>(''), capacity = ref<number | ''>('')
+  const maxHours = ref<number | null>(null), rooms = ref<Room[] | null>(null), roomId = ref<number | null>(null)
+  const seats = ref<Seat[] | null>(null), selection = ref<Seat | null>(null), range = ref<WindowRange | null>(null)
+  const loading = ref(false), error = ref(''), booked = ref<Booking | null>(null)
+  const { pending: saving, error: writeError, run } = useSeatWrite()
+  const selectedRoom = computed(() => rooms.value?.find(r => r.roomId === roomId.value))
+  let alive = true, revision = 0, readingRooms = false
+  const stopTime = watch([date, hour, duration], () => {
+    revision++; range.value = null; seats.value = null; selection.value = null
+  })
+  const stopFilter = watch([roomId, socket, floor, capacity], () => {
+    selection.value = null
+    if (!readingRooms && range.value) void findSeats()
+  })
+  function saveFilters() {
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify({ date: date.value, hour: hour.value,
+      duration: duration.value, socket: socket.value, floor: floor.value, capacity: capacity.value })) } catch { /* 存储不可用不影响查询。 */ }
+  }
+  async function initialize() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(FILTER_KEY) ?? 'null')
+      if (stored && typeof stored.date === 'string' && Number.isInteger(stored.hour)
+        && Date.parse(stored.date + 'T' + String(stored.hour).padStart(2, '0') + ':00:00+08:00') > Date.now()) {
+        date.value = stored.date; hour.value = stored.hour
+        if (Number.isInteger(stored.duration) && stored.duration > 0) duration.value = stored.duration
+      }
+      if (stored && ['FIXED', 'RAIL', 'NONE', ''].includes(stored.socket)) socket.value = stored.socket
+    } catch { /* 旧筛选无法解析时使用合理默认值。 */ }
+    try {
+      const key = ['m1', 'booking', 'max-hours'].join('.')
+      const config = await http.get<{ value: number }>('/api/d/identity/v1/configs/' + key)
+      if (!Number.isInteger(config.value) || config.value < 1) throw new Error('预约时长配置暂不可用。')
+      maxHours.value = config.value; duration.value = Math.min(duration.value, config.value)
+      await findRooms()
+    } catch (failure) { error.value = errorMessage(failure) }
+  }
+  async function findRooms() {
+    if (saving.value || readingRooms) return
+    error.value = ''; selection.value = null; booked.value = null
+    try {
+      const from = futureStart(date.value, hour.value)
+      if (!maxHours.value) throw new Error('预约时长上限尚未加载，请重试。')
+      if (!Number.isInteger(duration.value) || duration.value < 1 || duration.value > maxHours.value)
+        throw new Error(`当前最多预约 ${maxHours.value} 小时。`)
+      if (hour.value + duration.value > 24) throw new Error('预约结束不能跨过当天午夜，请调整开始时间或时长。')
+      range.value = { from: from.toISOString(), to: new Date(from.getTime() + duration.value * 3600_000).toISOString() }
+    } catch (failure) { error.value = failure instanceof Error ? failure.message : '请选择有效时段。'; return }
+    const version = ++revision
+    loading.value = true; readingRooms = true; seats.value = null
+    try {
+      const result = await readSeat<Room[]>('/rooms?' + new URLSearchParams({ ...range.value! }))
+      if (!alive || revision !== version) return
+      rooms.value = result
+      roomId.value = result.some(r => r.roomId === roomId.value) ? roomId.value
+        : (result.find(r => r.availableSeatCount > 0) ?? result[0])?.roomId ?? null
+      saveFilters()
+    } catch (failure) { if (alive && version === revision) error.value = errorMessage(failure) }
+    finally { readingRooms = false; if (alive && version === revision) loading.value = false }
+    if (alive && version === revision) await findSeats()
+  }
+  async function findSeats() {
+    if (!range.value || roomId.value === null) return
+    const version = ++revision, selected = roomId.value
+    loading.value = true; error.value = ''; selection.value = null; seats.value = null
+    const params = new URLSearchParams({ ...range.value })
+    if (socket.value) params.set('powerSocketType', socket.value)
+    if (floor.value !== '') params.set('floor', String(floor.value))
+    if (capacity.value !== '') params.set('minCapacity', String(capacity.value))
+    try {
+      const result = await readSeat<Seat[]>('/rooms/' + selected + '/available-seats?' + params)
+      if (alive && version === revision) { seats.value = result; saveFilters() }
+    } catch (failure) { if (alive && version === revision) error.value = errorMessage(failure) }
+    finally { if (alive && version === revision) loading.value = false }
+  }
+  async function book() {
+    if (!selection.value || !range.value) return
+    const seatId = selection.value.seatId
+    const result = await run<Booking>('/reservations', { seatId, timeFrom: range.value.from, timeTo: range.value.to })
+    if (!result || !alive) return
+    booked.value = result; seats.value = seats.value?.filter(s => s.seatId !== seatId) ?? null; selection.value = null
+  }
+  return { date, hour, duration, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
+    range, loading, error, booked, saving, writeError, selectedRoom, initialize, findRooms, findSeats, book,
+    dispose() { alive = false; revision++; stopTime(); stopFilter() } }
+}
