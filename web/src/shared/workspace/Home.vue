@@ -4,13 +4,13 @@ import { useRoute } from 'vue-router'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { mayVisit, workspaces } from '@/shared/auth/policy'
-import { formatRange, formatTime, type BookingPage } from '@/student/seat/seatApi'
+import { checkinState, checkinLabels, formatRange, formatTime, type BookingPage } from '@/student/seat/seatApi'
 import { statusLabel, currentChain, type Booking as Application } from '@/student/room-booking/types'
 import { statusLabels, type FaultCategory } from '@/student/repair/repairApi'
 const route = useRoute()
 const profile = identitySession.profile
-const view = computed(() => workspaces(profile.value!).find(v => v.key === route.query.view)
-  ?? workspaces(profile.value!)[0]!)
+const view = computed(() => profile.value ? (workspaces(profile.value).find(v => v.key === route.query.view)
+  ?? workspaces(profile.value)[0]!) : { key: 'personal', label: '我的日常' })
 type Task = { key: string; title: string; body: string; deadline?: string; path: string; action: string }
 const tasks = ref<Task[]>([]), errors = ref<string[]>([]), loading = ref(false)
 const links = [
@@ -24,7 +24,14 @@ const links = [
   { path: '/admin/operations/statistics', title: '运营概览', body: '了解预约利用与高峰时段。' },
   { path: '/admin/identity', title: '账号与配置', body: '核验院系、维护权限与系统参数。' },
 ]
-const available = computed(() => profile.value ? links.filter(l => mayVisit(profile.value!, l.path)) : [])
+const viewPaths: Record<string, string[]> = {
+  personal: ['/student/seat', '/student/booking', '/student/room-booking', '/student/repair'],
+  approval: ['/admin/room', '/student/room-booking'],
+  repair: ['/student/repair'],
+  management: ['/admin/ticket', '/admin/seat', '/admin/operations/statistics', '/admin/identity', '/admin/room'],
+}
+const available = computed(() => profile.value
+  ? links.filter(l => viewPaths[view.value.key]?.includes(l.path) && mayVisit(profile.value!, l.path)) : [])
 let generation = 0, alive = true
 async function load() {
   const p = profile.value, run = ++generation
@@ -33,16 +40,17 @@ async function load() {
   const has = (code: string) => p.permissions.includes(code)
   const queries: { label: string; get: () => Promise<Task[]> }[] = []
   if (has('SEAT_BOOK') && view.value.key === 'personal') queries.push({ label: '当前预约', get: async () => {
-    const from = new Date().toISOString()
-    const result = await http.get<BookingPage>('/api/m1/v1/reservations?' + new URLSearchParams({ from, size: '100' }))
+    const now = Date.now(), from = new Date(now).toISOString(), to = new Date(now + 30 * 86400000).toISOString()
+    const result = await http.get<BookingPage>('/api/m1/v1/reservations?' + new URLSearchParams({ from, to, size: '100' }))
     return result.items.filter(b => ['RESERVED', 'CHECKED_IN'].includes(b.status)).sort((a, b) => a.timeFrom.localeCompare(b.timeFrom)).slice(0, 3).map(b => ({
       key: 'seat' + b.reservationId, title: b.roomName + ' · ' + b.seatNo, body: formatRange(b.timeFrom, b.timeTo),
-      deadline: b.status === 'RESERVED' ? '签到截止 ' + formatTime(b.checkinDeadline) : '已签到，安心使用',
-      path: b.status === 'RESERVED' ? '/student/checkin?reservationId=' + b.reservationId : '/student/booking?reservationId=' + b.reservationId,
-      action: b.status === 'RESERVED' ? '查看签到' : '查看预约',
+      deadline: b.status === 'RESERVED' ? checkinLabels[checkinState(b, now)] + ' · 截止 ' + formatTime(b.checkinDeadline) : '已签到，安心使用',
+      path: b.status === 'RESERVED' && checkinState(b, now) === 'open'
+        ? '/student/checkin?reservationId=' + b.reservationId : '/student/booking?reservationId=' + b.reservationId,
+      action: b.status === 'RESERVED' && checkinState(b, now) === 'open' ? '立即签到' : '查看预约',
     }))
   } })
-  if (has('ROOM_BOOKING_APPROVE') || has('ROOM_BOOKING_SUBMIT')) queries.push({ label: '教室申请', get: async () => {
+  if (view.value.key === 'approval' && has('ROOM_BOOKING_APPROVE') || view.value.key === 'personal' && has('ROOM_BOOKING_SUBMIT')) queries.push({ label: '教室申请', get: async () => {
     const params = new URLSearchParams({ page: '1', pageSize: '100' })
     const approval = view.value.key === 'approval'
     if (approval) params.set('pendingForMe', 'true')
@@ -58,7 +66,7 @@ async function load() {
         action: approval ? '处理审批' : '查看进度',
       }))
   } })
-  if (has('TICKET_READ')) queries.push({ label: '工单待办', get: async () => {
+  if (has('TICKET_READ') && ['personal', 'repair'].includes(view.value.key)) queries.push({ label: '工单待办', get: async () => {
     type Ticket = { ticketId: number; ticketNo: string; status: keyof typeof statusLabels; description: string; category: FaultCategory }
     const result = await http.get<{ items: Ticket[] }>('/api/m3/v1/tickets?page=0&size=100&ownScope=' + (view.value.key === 'repair' ? 'assigned' : 'reported'))
     return result.items.filter(t => view.value.key === 'repair'
