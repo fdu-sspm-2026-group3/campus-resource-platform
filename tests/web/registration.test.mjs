@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 const require = createRequire(resolve('web/package.json'))
 const { createSSRApp } = require('vue')
 const { renderToString } = require('@vue/server-renderer')
-const { createRouter, createMemoryHistory } = require('vue-router')
+const { createRouter, createMemoryHistory } = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
 const { createServer } = await import(pathToFileURL(resolve(dirname(require.resolve('vite/package.json')), 'dist/node/index.js')).href)
 let server
 const originalFetch = globalThis.fetch
