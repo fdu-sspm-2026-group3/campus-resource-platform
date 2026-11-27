@@ -75,6 +75,23 @@ async function load() {
         path: '/student/repair?ticketId=' + t.ticketId, action: t.status === 'COMPLETED' ? '验收或返修' : '处理维修',
       }))
   } })
+  if (view.value.key === 'management') {
+    if (has('TICKET_MANAGE')) queries.push({ label: '待派单', get: async () => {
+      const result = await http.get<{ total: number }>('/api/m3/v1/tickets?status=REPORTED&page=0&size=1')
+      return result.total ? [{ key: 'dispatch', title: '待派单', body: `${result.total} 张工单等待安排处理人`,
+        path: '/admin/ticket', action: '安排维修人员' }] : []
+    } })
+    if (has('TICKET_MANAGE')) queries.push({ label: '工单同步', get: async () => {
+      const result = await http.get<{ total: number }>('/api/m3/v1/outbox')
+      return result.total ? [{ key: 'ticket-sync', title: '工单同步', body: `${result.total} 条外发记录待确认或处理`,
+        path: '/admin/ticket', action: '查看同步详情' }] : []
+    } })
+    if (has('IDENTITY_MANAGE')) queries.push({ label: '申请同步', get: async () => {
+      const result = await http.get<{ items: unknown[] }>('/api/m2/v2/compensations')
+      return result.items.length ? [{ key: 'room-sync', title: '申请同步', body: `当前返回 ${result.items.length} 条待处理记录`,
+        path: '/admin/room', action: '查看申请同步' }] : []
+    } })
+  }
   const results = await Promise.allSettled(queries.map(q => q.get()))
   if (!alive || run !== generation || p.id !== profile.value?.id) return
   results.forEach((r, i) => {
