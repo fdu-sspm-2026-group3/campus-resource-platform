@@ -76,6 +76,18 @@ class InboxTest {
         ID.identityStatus.set(503);
         assertThat(call(HttpMethod.GET, "/inbox", 31, null).getStatusCode().value()).isEqualTo(503);
     }
+    @Test void req_d_013_businessTargetUsesTrustedSourceAndKnownKeyWithoutParsingBody() {
+        String id=create("m1:reservation:901:remind-before",List.of(41),false);
+        jdbc.update("UPDATE notify_message SET template_code='SEAT_REMIND_BEFORE_DEADLINE' WHERE message_id=?",id);
+        var items=(List<Map>)call(HttpMethod.GET,"/inbox",41,null).getBody().get("items");
+        assertThat(items.get(0).get("businessTarget")).isEqualTo(Map.of("kind","reservation","id",901));
+        jdbc.update("UPDATE notify_message SET source_service='m3-ticket' WHERE message_id=?",id);
+        items=(List<Map>)call(HttpMethod.GET,"/inbox",41,null).getBody().get("items");
+        assertThat(items.get(0).get("businessTarget")).isNull();
+        jdbc.update("UPDATE notify_message SET source_service='m1-seat',biz_key='m1:reservation:0:remind-before' WHERE message_id=?",id);
+        items=(List<Map>)call(HttpMethod.GET,"/inbox",41,null).getBody().get("items");
+        assertThat(items.get(0).get("businessTarget")).isNull();
+    }
     private String create(String key, List<Integer> recipients, boolean scheduled) {
         jdbc.update("INSERT INTO notify_template(code,name,subject,body,variables) "
                 + "VALUES ('INBOX_TEST','测试','提醒','通知正文','[]') ON CONFLICT (code) DO NOTHING");
