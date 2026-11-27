@@ -150,3 +150,10 @@ test('req_m1_006_write_discards_old_session_result_and_preserves_new_attempt', {
   assert.equal(model.error.value, '')
   model.dispose()
 })
+test('req_d_017_notification_targets_follow_current_work_capabilities', async () => {
+  const { notificationPath } = await server.ssrLoadModule('/src/shared/api/notifications.ts')
+  assert.equal(notificationPath({ kind: 'room-booking', id: 7 }, ['ROOM_BOOKING_APPROVE']), '/admin/room?bookingId=7')
+  assert.equal(notificationPath({ kind: 'room-booking', id: 7 }, ['ROOM_BOOKING_SUBMIT']), '/student/room-booking?bookingId=7')
+  assert.equal(notificationPath({ kind: 'ticket', id: 8 }, ['TICKET_MANAGE']), '/admin/ticket?ticketId=8')
+  assert.equal(notificationPath({ kind: 'ticket', id: 8 }, ['TICKET_REPAIR']), '/student/repair?ticketId=8')
+})

@@ -13,6 +13,35 @@ before(async () => {
 afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
 after(async () => { await server?.close(); if (storage) Object.defineProperty(globalThis, 'localStorage', storage); else delete globalThis.localStorage })
 const settle = async () => { await new Promise(r => setTimeout(r, 5)); await nextTick() }
+test('req_m2_003_related_names_use_one_business_query_and_clear_old_actor', async () => {
+  session.profile.value = profile(['ROOM_BOOKING_SUBMIT'])
+  const Context = (await server.ssrLoadModule('/src/shared/components/BusinessPeople.vue')).default
+  const Label = (await server.ssrLoadModule('/src/shared/components/PersonLabel.vue')).default
+  const { defineComponent, h } = require('vue'), calls = []
+  const Host = defineComponent({ render: () => h(Context, { kind: 'room-booking', recordId: 7 }, {
+    default: () => [h(Label, { personId: 8, permission: 'ROOM_BOOKING_APPROVE' }),
+      h(Label, { personId: 9, permission: 'ROOM_BOOKING_APPROVE' })],
+  }) })
+  globalThis.fetch = async path => {
+    calls.push(String(path))
+    return json({ namesAvailable: true, items: [{ id: 8, displayName: '当前审批老师' }, { id: 9, displayName: '第二级老师' }] })
+  }
+  const view = mount(Host, null)
+  try {
+    await settle()
+    assert.ok(view.text().includes('当前审批老师'))
+    assert.ok(view.text().includes('第二级老师'))
+    assert.deepEqual(calls, ['/api/m2/v2/room-bookings/7/participants'])
+    let release
+    globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+    session.profile.value = { ...profile(['ROOM_BOOKING_SUBMIT']), id: 99 }; await settle()
+    assert.ok(!view.text().includes('当前审批老师'))
+    session.profile.value = null
+    release(json({ namesAvailable: true, items: [{ id: 8, displayName: '旧账号姓名' }] }))
+    await settle()
+    assert.ok(!view.text().includes('旧账号姓名'))
+  } finally { view.app.unmount() }
+})
 test('req_m1_006_checkin_discards_old_actor_booking_choices', async () => {
   session.profile.value = profile(['SEAT_CHECKIN'])
   const Page = (await server.ssrLoadModule('/src/student/checkin/SeatCheckin.vue')).default
