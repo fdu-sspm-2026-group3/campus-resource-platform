@@ -24,7 +24,7 @@ public class SeatExpiryRepository {
                 WHERE b.status='RESERVED' AND b.time_from<=?
                 AND (CASE WHEN d.deadline IS NOT NULL THEN
                   CASE WHEN pg_input_is_valid(d.deadline,'timestamp with time zone')
-                    THEN LEAST(CAST(d.deadline AS timestamptz),b.time_to)<=? ELSE true END
+                    THEN LEAST(CAST(d.deadline AS timestamptz),b.time_to)<=? ELSE false END
                   ELSE CAST(? AS integer) IS NOT NULL AND (b.time_from<=? OR b.time_to<=?) END)
                 ORDER BY b.time_from,b.id LIMIT 100
                 """,(r,n)->new Candidate(r.getLong(1),r.getLong(2),r.getLong(3)),Timestamp.from(now),

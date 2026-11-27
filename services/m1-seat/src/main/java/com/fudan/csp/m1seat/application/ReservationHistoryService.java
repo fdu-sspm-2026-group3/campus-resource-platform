@@ -56,7 +56,7 @@ public class ReservationHistoryService {
     }
 
     private List<Reservation> views(List<ReservationHistoryRepository.Row> rows, Jwt jwt, String trace) {
-        // Resolve legacy display fields after the local read transaction has completed.
+        // 本地只读事务结束后解析遗留展示字段，不改写历史回执。
         Map<Long, DspaceSearchClient.Room> rooms = new HashMap<>();
         Map<Long, DspaceSearchClient.LocatedSeat> seats = new HashMap<>();
         Integer legacyWindow = null;
@@ -71,14 +71,18 @@ public class ReservationHistoryService {
                 }
                 result.add(new Reservation(row.id(), row.seat(), row.room(), room.name(), seat.number(),
                         seat.socket(), row.from(), row.to(), row.status(),
-                        row.from().plusSeconds(legacyWindow * 60L), row.checkedInAt()));
+                        earlier(row.from().plusSeconds(legacyWindow * 60L), row.to()), row.checkedInAt()));
             } else {
                 result.add(new Reservation(row.id(), row.seat(), row.room(), snapshot.roomName(), snapshot.seatNo(),
                         snapshot.powerSocketType(), row.from(), row.to(), row.status(),
-                        snapshot.checkinDeadline(), row.checkedInAt()));
+                        earlier(snapshot.checkinDeadline(), row.to()), row.checkedInAt()));
             }
         }
         return List.copyOf(result);
+    }
+
+    private static Instant earlier(Instant deadline, Instant end) {
+        return deadline.isBefore(end) ? deadline : end;
     }
 
     private DspaceSearchClient.Seat legacySeat(Map<Long, DspaceSearchClient.LocatedSeat> seats,
