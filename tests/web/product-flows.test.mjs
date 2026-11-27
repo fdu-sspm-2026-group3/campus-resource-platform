@@ -102,3 +102,19 @@ test('req_d_013_global_unread_ignores_old_actor_and_preserves_unknown_failure', 
   assert.equal(model.unavailable.value, true)
   model.dispose()
 })
+test('req_m1_002_saved_search_restores_all_filters_and_rejects_wrong_config_key', async () => {
+  const saved = globalThis.localStorage
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: () => JSON.stringify({ socket: 'RAIL', floor: 3, capacity: 20 }), setItem() {},
+  } })
+  const { useSeatSearch } = await server.ssrLoadModule('/src/student/seat/search-model.ts')
+  const model = useSeatSearch()
+  globalThis.fetch = async () => json({ key: 'wrong', value: 3, version: 1 })
+  try {
+    await model.initialize()
+    assert.equal(model.floor.value, 3)
+    assert.equal(model.capacity.value, 20)
+    assert.equal(model.maxHours.value, null)
+    assert.ok(model.error.value)
+  } finally { model.dispose(); Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: saved }) }
+})
