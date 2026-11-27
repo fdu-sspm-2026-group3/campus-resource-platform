@@ -9,10 +9,10 @@ function addDay() {
 <template>
   <fieldset :disabled="disabled" class="rules">
     <legend>开放时间规则</legend>
-    <p>周一为 1，周日为 7。空时段表示关闭；日期例外覆盖当天周规则。结束时间可填写 24:00。</p>
+    <p>空时段表示关闭；日期例外覆盖当天周规则。结束时间可填写 24:00。</p>
     <h3>每周开放</h3>
     <div v-for="(day, index) in rules.weeklyOpenWindows" :key="index" class="rule">
-      <label>星期 <select v-model.number="day.dayOfWeek"><option v-for="number in 7" :key="number" :value="number">{{ number }}</option></select></label>
+      <label>星期 <select v-model.number="day.dayOfWeek"><option v-for="(label, index) in ['周一','周二','周三','周四','周五','周六','周日']" :key="index" :value="index + 1">{{ label }}</option></select></label>
       <button type="button" @click="rules.weeklyOpenWindows.splice(index, 1)">删除星期</button>
       <div v-for="(window, position) in day.windows" :key="position" class="window">
         <label>开始 <input v-model="window.from" placeholder="08:00" aria-label="周规则开始" /></label>

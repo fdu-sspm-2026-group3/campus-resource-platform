@@ -4,8 +4,14 @@ import { useSeatOperations } from './model'
 import { rate } from '@/shared/api/seat-operations'
 import './operations.css'
 import RoomChoice from '@/shared/components/RoomChoice.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
 const model = useSeatOperations()
 const { statistics, statisticsFilter: filter, loading, error, canStatistics } = model
+function chooseDays(days: number) {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  filter.to = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10)
+  filter.from = new Date(Date.parse(filter.to) - days * 86400000).toISOString().slice(0, 10)
+}
 onBeforeUnmount(model.dispose)
 </script>
 <template>
@@ -15,6 +21,8 @@ onBeforeUnmount(model.dispose)
     <template v-else>
       <p>上海日期：开始日包含，结束日不包含。统计使用查询时的在用空间和计划开放窗口。</p>
       <form class="m1-filters" @submit.prevent="model.loadStatistics">
+        <div class="m1-quick-ranges"><button type="button" class="csp-btn" @click="chooseDays(1)">今日</button>
+          <button type="button" class="csp-btn" @click="chooseDays(7)">近7天</button></div>
         <label>开始日期<input v-model="filter.from" type="date" required /></label>
         <label>结束日期（不含）<input v-model="filter.to" type="date" required /></label>
         <label>教室（留空查询全部）<RoomChoice v-model="filter.roomId" /></label>
@@ -26,7 +34,7 @@ onBeforeUnmount(model.dispose)
         <p>{{ statistics.from }} 至 {{ statistics.to }}（不含） · {{ statistics.timezone }}</p>
         <p v-if="!statistics.rooms.length">暂无未注销教室。</p>
         <article v-for="room in statistics.rooms" :key="room.roomId" class="csp-card">
-          <h2>教室 #{{ room.roomId }}</h2>
+          <h3><RoomLabel :room-id="room.roomId" /></h3>
           <dl class="m1-metrics">
             <div><dt>预约利用率</dt><dd>{{ rate(room.utilizationRate, true) }}</dd></div>
             <div><dt>开放座位小时</dt><dd>{{ room.openSeatHours }}</dd></div>
