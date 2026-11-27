@@ -72,6 +72,23 @@ class TicketQueryHttpTest {
     }
 
     @Test
+    void req_m3_010_ownAssignedAndReportedAreFilteredBeforePagination() throws Exception {
+        long assigned=seedTicket("DISPATCHED", OTHER_REPORTER, REPORTER);
+        long reported=seedTicket("DISPATCHED", REPORTER, ASSIGNEE);
+        mvc.perform(get("/api/m3/v1/tickets").param("ownScope","assigned").param("size","1")
+                        .header("Authorization","Bearer "+HTTP.token(String.valueOf(REPORTER))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].ticketId").value(assigned));
+        mvc.perform(get("/api/m3/v1/tickets").param("ownScope","reported")
+                        .header("Authorization","Bearer "+HTTP.token(String.valueOf(REPORTER))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].ticketId").value(reported));
+        mvc.perform(get("/api/m3/v1/tickets").param("ownScope","others")
+                        .header("Authorization","Bearer "+HTTP.token(String.valueOf(REPORTER))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void req_m3_010_listOnlyShowsTicketsRelatedToViewer() throws Exception {
         long mine = seedTicket("REPORTED", REPORTER, null);
         long assigned = seedTicket("DISPATCHED", OTHER_REPORTER, ASSIGNEE);
