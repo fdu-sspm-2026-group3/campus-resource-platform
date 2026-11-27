@@ -21,13 +21,15 @@ public class CheckinService {
     private final CheckinRepository repository;
     private final BookingConfigClient config;
     private final Clock clock;
+    private final ReservationDeadlineRepository deadlines;
     private final ReservationAuditRepository audit;
     private final Map<Long,String> devices;
     private final SecureRandom random=new SecureRandom();
     public CheckinService(CheckinRepository repository,BookingConfigClient config,Clock clock,ObjectMapper json,
-            @Value("${m1.checkin.device-hashes:{}}") String hashes,ReservationAuditRepository audit) {
+            @Value("${m1.checkin.device-hashes:{}}") String hashes,ReservationAuditRepository audit, ReservationDeadlineRepository deadlines) {
         this.repository=repository; this.config=config; this.clock=clock;
         this.audit=audit;
+        this.deadlines=deadlines;
         try {
             Map<Long,String> parsed=hashes.isBlank()?Map.of():json.readValue(hashes,new TypeReference<Map<Long,String>>() {});
             if(parsed==null || parsed.entrySet().stream().anyMatch(e->e.getKey()<1 || e.getValue()==null
@@ -73,8 +75,9 @@ public class CheckinService {
         Instant now=clock.instant();
         if(!b.status().equals("CHECKED_IN")) {
             if(!b.status().equals("RESERVED") || now.isBefore(b.from())) throw failure(409,"CONFLICT");
-            long minutes=config.positiveInteger("m1.checkin.window-minutes",jwt,trace);
-            if(!now.isBefore(b.from().plusSeconds(minutes*60)) || !now.isBefore(b.to())) throw failure(409,"CHECKIN_WINDOW_EXPIRED");
+            Instant deadline=deadlines.saved(b).orElseGet(() -> b.from().plusSeconds(
+                    config.positiveInteger("m1.checkin.window-minutes",jwt,trace)*60L));
+            if(!now.isBefore(deadline) || !now.isBefore(b.to())) throw failure(409,"CHECKIN_WINDOW_EXPIRED");
         }
         long room=repository.codeRoom(code,now.atZone(ZONE).toLocalDate()).orElseThrow(()->failure(409,"CHECKIN_CODE_INVALID"));
         if(room!=b.room()) throw failure(409,"CHECKIN_CODE_ROOM_MISMATCH");
