@@ -70,6 +70,11 @@ class IdentityUserAdminHttpTest {
         assertThat(page.path("total").asInt()).isGreaterThanOrEqualTo(2);
         assertThat(response).doesNotContain("password","username","roleIds","permissions","phone","email");
         assertThat(page.path("items")).anySatisfy(row -> assertThat(row.path("id").asLong()).isEqualTo(id));
+        String selected=mvc.perform(get(path).header("Authorization",admin)
+                .param("permission","ROOM_BOOKING_APPROVE").param("personId",String.valueOf(id)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(selected).path("total").asInt()).isEqualTo(1);
+        assertThat(json.readTree(selected).path("items").get(0).path("id").asLong()).isEqualTo(id);
         mvc.perform(get(path).header("Authorization",login("demo.student","Demo#2026"))
                 .param("permission","ROOM_BOOKING_APPROVE")).andExpect(status().isForbidden());
         mvc.perform(get(path).header("Authorization",admin).param("permission","IDENTITY_MANAGE"))
