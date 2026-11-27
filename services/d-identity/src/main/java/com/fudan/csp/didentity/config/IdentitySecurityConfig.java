@@ -50,6 +50,7 @@ public class IdentitySecurityConfig {
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/v3/api-docs/**",
                                 "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/d/identity/v1/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/d/identity/v1/auth/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/d/identity/v1/.well-known/jwks.json").permitAll()
                         .requestMatchers("/api/d/identity/v1/**").authenticated()
                         .anyRequest().denyAll())
