@@ -4,6 +4,8 @@ import { useTicketCloseout } from './closeout'
 import { categoryLabels, type FaultCategory } from './ticketAdminApi'
 import PersonPicker from '@/shared/components/PersonPicker.vue'
 import RoomPicker from '@/shared/components/RoomPicker.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
+import PersonLabel from '@/shared/components/PersonLabel.vue'
 const model = useTicketCloseout()
 const { canManage, coverages, audits, userId, roomIds, categories, enabled, busy, error, notice } = model
 const allCategories = Object.keys(categoryLabels) as FaultCategory[]
@@ -28,8 +30,9 @@ onMounted(() => { void model.loadCoverage(); void model.loadAudit() })
     </div>
     <ul>
       <li v-for="row in coverages" :key="row.userId">
-        用户 {{ row.userId }} · {{ row.enabled ? '启用' : '停用' }} ·
-        {{ row.categories.map(c => categoryLabels[c]).join('、') }} · 教室 {{ row.roomIds.join('、') }}
+        <PersonLabel :person-id="row.userId" permission="TICKET_REPAIR" /> · {{ row.enabled ? '启用' : '停用' }} ·
+        {{ row.categories.map(c => categoryLabels[c]).join('、') }} ·
+        <span v-for="room in row.roomIds" :key="room"><RoomLabel :room-id="room" /> </span>
         <button class="ta__link" @click="model.edit(row)">编辑</button>
       </li>
     </ul>

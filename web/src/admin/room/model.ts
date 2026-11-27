@@ -79,7 +79,7 @@ export function useRoomApproval() {
     }
     const body = { approverId: targetApprover.value, reason: transferReason.value.trim() }
     if (!Number.isSafeInteger(body.approverId) || body.approverId < 1 || Array.from(body.reason).length < 5) {
-      error.value = '请输入真实目标用户 ID 和至少五字的理由。'; return
+      error.value = '请选择当前合格审批人，并填写至少五字的理由。'; return
     }
     const id = actor(), action = takeover ? 'takeover' : 'transfer'
     busy.value = true; error.value = ''; notice.value = ''
