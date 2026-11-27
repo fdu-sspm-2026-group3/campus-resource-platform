@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useSpaceManagement } from './model'
 import OpeningRulesEditor from './OpeningRulesEditor.vue'
 import RoomLaunchPanel from './RoomLaunchPanel.vue'
+import DepartmentPicker from '@/shared/components/DepartmentPicker.vue'
 const state = useSpaceManagement()
 const { canManage, rooms, seats, selected, form, editing, seatId, seatForm, batch, reason, error, notice,
   busy, loading, readiness, deleteConfirmed, seatDeleteConfirmed } = state
@@ -45,12 +46,13 @@ const steps = [{ key: 'basic', label: '基础信息' }, { key: 'opening', label:
           <legend>基础信息</legend>
           <label>名称 <input v-model="form.name" required maxlength="100" /></label>
           <label>位置 <input v-model="form.location" required maxlength="255" /></label>
-          <label>教室类型 <input v-model="form.roomType" maxlength="40" pattern="[A-Z][A-Z0-9_]{0,39}" placeholder="GENERAL / LAB" :required="!selected" /></label>
+          <label>教室类型 <input v-model="form.roomType" list="csp-room-types" maxlength="40" pattern="[A-Z][A-Z0-9_]{0,39}" placeholder="选择或填写类型" :required="!selected" />
+            <datalist id="csp-room-types"><option value="GENERAL">普通教室</option><option value="LAB">实验室</option><option value="SEMINAR">讨论室</option></datalist></label>
           <p>审批规则按类型匹配。新教室默认为 GENERAL；可输入1–40字大写标识。</p>
           <label>容量 <input v-model.number="form.capacity" type="number" min="1" required /></label>
           <label>楼层 <input v-model.number="form.floor" type="number" min="1" placeholder="未知可留空" /></label>
           <label>可见范围 <select v-model="form.visibility"><option value="CAMPUS">全校可见</option><option value="DEPARTMENT">所属院系</option></select></label>
-          <label>院系 ID <input v-model.number="form.departmentId" type="number" min="1" placeholder="校级留空" /></label>
+          <label>所属院系 <DepartmentPicker v-model="form.departmentId" /></label>
         </fieldset>
         <div v-show="step === 'opening'"><OpeningRulesEditor :rules="form" :disabled="busy || loading" /></div>
         <button v-if="step === 'basic' || step === 'opening'" type="submit" :disabled="busy || loading">{{ busy ? '提交中…' : '保存教室与开放安排' }}</button>
