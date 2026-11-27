@@ -57,14 +57,26 @@ class ReservationReminderTest {
         dispatch(); assertThat(HTTP.bodies).containsKey(key(id,"before")); assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace"));
         var message=HTTP.bodies.get(key(id,"before"));
         assertThat(Instant.parse(message.path("scheduledAt").asText())).isEqualTo(NOW.minusSeconds(900));
-        assertThat(message.path("templateCode").asText()).isEqualTo("SEAT_REMIND_BEFORE");
-        assertThat(message.path("variables").fieldNames()).toIterable().containsExactlyInAnyOrder("roomName","seatNo","timeFrom","timeTo");
+        assertThat(message.path("templateCode").asText()).isEqualTo("SEAT_REMIND_BEFORE_DEADLINE");
+        assertThat(message.path("variables").fieldNames()).toIterable().containsExactlyInAnyOrder("roomName","seatNo","timeFrom","timeTo","checkinDeadline");
+        assertThat(OffsetDateTime.parse(message.path("variables").path("checkinDeadline").asText()).toInstant())
+                .isEqualTo(NOW.plusSeconds(900));
         assertThat(HTTP.notifyBearer).isEqualTo("Bearer fixture-notify-token"); assertThat(HTTP.notifyCaller).isEqualTo("m1-seat");
     }
     @Test void req_m1_007_graceOnlyAtDueAndBeforeCurrentDeadline() throws Exception {
         long id=booking("grace"); dispatch(); clock.time.set(NOW.plusSeconds(599)); dispatch();
         assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace")); clock.time.set(NOW.plusSeconds(600)); dispatch(); dispatch();
-        assertThat(HTTP.bodies).hasSize(2); assertThat(HTTP.bodies.get(key(id,"grace")).path("templateCode").asText()).isEqualTo("SEAT_REMIND_GRACE");
+        assertThat(HTTP.bodies).hasSize(2); assertThat(HTTP.bodies.get(key(id,"grace")).path("templateCode").asText()).isEqualTo("SEAT_REMIND_GRACE_DEADLINE");
+    }
+    @Test void req_m1_007_customDeadlineRemainsOriginalAfterWindowConfigChanges() throws Exception {
+        HTTP.window=20; long id=booking("custom-deadline");
+        HTTP.window=30; clock.time.set(NOW.plusSeconds(600)); dispatch();
+        assertThat(HTTP.bodies.get(key(id,"grace")).path("variables").path("checkinDeadline").isTextual()).isTrue();
+        assertThat(OffsetDateTime.parse(HTTP.bodies.get(key(id,"grace")).path("variables")
+                .path("checkinDeadline").asText()).toInstant()).isEqualTo(NOW.plusSeconds(1200));
+        var replay=JSON.readTree(create("custom-deadline",101).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(OffsetDateTime.parse(replay.path("checkinDeadline").asText()).toInstant()).isEqualTo(NOW.plusSeconds(1200));
     }
     @Test void req_x_008_notificationOutageDoesNotRollbackBookingAndRecovers() throws Exception {
         HTTP.notifyStatus=503; long id=booking("outage"); dispatch(); assertThat(HTTP.bodies).isEmpty();
