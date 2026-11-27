@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SERVICES = ("d-identity", "d-space", "d-notify", "m1-seat", "m2-room", "m3-ticket")
 PATHS = ("/api/d/identity/v1/auth/register", "/api/d/space/v1/rooms",
          "/api/d/notify/v1/inbox", "/api/m1/v1/rooms", "/api/m2/v1/room-bookings",
-         "/api/m3/v1/tickets", "/api/d/space/v2/rooms")
+         "/api/m3/v1/tickets", "/api/d/space/v2/rooms",
+         "/api/m2/v2/room-bookings", "/api/m2/v2/approval-rules")
 
 
 class GatewayDnsTest(unittest.TestCase):
@@ -66,6 +67,12 @@ class GatewayDnsTest(unittest.TestCase):
                     time.sleep(.2)
                 for path in PATHS:
                     self.assertEqual("OLD", response(path))
+                missing = docker("exec", gateway, "curl", "-sS", "--max-time", "2",
+                                 "-w", "\n%{http_code}", "http://127.0.0.1/api/unknown/v1/items")
+                body, code = missing.rsplit("\n", 1)
+                self.assertEqual("404", code, "未知 API 不能返回 SPA 的 200 HTML")
+                self.assertEqual("API_NOT_FOUND", json.loads(body)["code"])
+                self.assertTrue(json.loads(body)["traceId"])
                 docker("rm", "-f", old)
                 names.remove(old)
                 backend(trap, old_ip, configs["TRAP"])
