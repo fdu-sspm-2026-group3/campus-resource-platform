@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { useRoute } from 'vue-router'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
+import { downloadBooking } from '@/shared/calendar/booking'
 import {
   errorMessage, formatRange, formatTime, futureStart, hours, localDay, readSeat, statusLabels, useSeatWrite,
   checkinState, checkinLabels, nextHour, type Booking, type BookingPage,
@@ -128,6 +129,7 @@ onBeforeUnmount(() => { alive = false; listVersion++; detailVersion++; clearInte
         <p>{{ formatRange(booking.timeFrom, booking.timeTo) }} · {{ statusLabels[booking.status] }}</p>
         <p v-if="booking.status === 'RESERVED'"><strong>{{ checkinLabels[checkinState(booking, now)] }}</strong> · 截止 {{ formatTime(booking.checkinDeadline) }}</p>
         <div class="m1-actions">
+          <button class="m1-button m1-secondary" type="button" @click="downloadBooking(booking)">导出到日历</button>
           <button class="m1-button m1-secondary" type="button" :disabled="loadingDetail || saving"
             @click="showDetail(booking)">查看详情</button>
           <RouterLink v-if="booking.status === 'RESERVED' && checkinState(booking, now) !== 'expired'"

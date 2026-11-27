@@ -1,6 +1,8 @@
 import { computed, ref, watch } from 'vue'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
+import { loadOwnPreferences, favoriteRoom } from '@/shared/account/preferences'
+import { ownProfileCache } from '@/shared/account/profile'
 import { errorMessage, futureStart, nextHour, readSeat, useSeatWrite,
   type Booking, type Power, type Room, type Seat, type WindowRange } from './seatApi'
 const FILTER_KEY = 'csp.seat.filters'
@@ -13,6 +15,14 @@ export function useSeatSearch() {
   const loading = ref(false), error = ref(''), booked = ref<Booking | null>(null)
   const { pending: saving, error: writeError, run } = useSeatWrite()
   const selectedRoom = computed(() => rooms.value?.find(r => r.roomId === roomId.value))
+  const roomQuery = ref(''), favoritesOnly = ref(false), favoriteBusy = ref(false)
+  const favorites = computed(() => {
+    const own = ownProfileCache.value
+    return own && own.id === actor ? own.preferences.favoriteRoomIds : []
+  })
+  const filteredRooms = computed(() => (rooms.value ?? []).filter(room =>
+    (!favoritesOnly.value || favorites.value.includes(room.roomId))
+    && `${room.name} ${room.location}`.toLowerCase().includes(roomQuery.value.trim().toLowerCase())))
   const actor = identitySession.profile.value?.id
   const filterKey = FILTER_KEY + ':' + (actor ?? 'anonymous')
   const currentActor = () => actor === identitySession.profile.value?.id
@@ -34,6 +44,11 @@ export function useSeatSearch() {
       duration: duration.value, socket: socket.value, floor: floor.value, capacity: capacity.value })) } catch { /* 存储不可用不影响查询。 */ }
   }
   async function initialize() {
+    const preference = await loadOwnPreferences()
+    if (preference && currentActor()) {
+      socket.value = preference.preferences.powerSocketType as Power | ''
+      roomId.value = preference.preferences.preferredRoomId
+    }
     try {
       const stored = JSON.parse(localStorage.getItem(filterKey) ?? 'null')
       if (stored && typeof stored.date === 'string' && Number.isInteger(stored.hour)
@@ -100,7 +115,19 @@ export function useSeatSearch() {
     if (!result || !alive || !currentActor()) return
     booked.value = result; seats.value = seats.value?.filter(s => s.seatId !== seatId) ?? null; selection.value = null
   }
+  function clearFilters() {
+    roomQuery.value = ''; favoritesOnly.value = false; socket.value = ''; floor.value = ''; capacity.value = ''
+    saveFilters()
+  }
+  async function toggleFavorite() {
+    if (roomId.value === null || favoriteBusy.value) return
+    favoriteBusy.value = true
+    try { await favoriteRoom(roomId.value) }
+    catch (failure) { error.value = errorMessage(failure) }
+    finally { favoriteBusy.value = false }
+  }
   return { date, hour, duration, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
     range, loading, error, booked, saving, writeError, selectedRoom, initialize, findRooms, findSeats, book,
+    roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy, toggleFavorite, clearFilters,
     dispose() { alive = false; revision++; stopTime(); stopFilter(); stopActor() } }
 }

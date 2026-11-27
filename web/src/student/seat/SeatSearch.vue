@@ -5,6 +5,7 @@ import { useSeatSearch } from './search-model'
 const model = useSeatSearch()
 const { date, hour, duration, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
   range, loading, error, booked, saving, writeError, selectedRoom } = model
+const { roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy } = model
 const { findRooms, findSeats, book } = model
 onMounted(() => void model.initialize())
 onBeforeUnmount(model.dispose)
@@ -30,6 +31,7 @@ onBeforeUnmount(model.dispose)
     </form>
     <p v-if="loading" class="m1-muted" role="status">正在查询…</p>
     <p v-if="error" class="m1-error" role="alert">{{ error }}</p>
+    <button v-if="error && !loading" class="csp-btn" @click="model.initialize">重新查询</button>
   </section>
 
   <section v-if="rooms" class="m1-panel">
@@ -37,15 +39,21 @@ onBeforeUnmount(model.dispose)
     <p v-if="!rooms.length">没有可见的在用教室。</p>
     <form v-else class="m1-form" @submit.prevent="findSeats">
       <fieldset :disabled="loading || saving">
+        <label>搜索教室<input v-model="roomQuery" type="search" placeholder="教室名称、楼栋或位置" /></label>
+        <label><input v-model="favoritesOnly" type="checkbox" />只看收藏教室</label>
+        <button type="button" class="csp-btn" @click="model.clearFilters">清除筛选</button>
+        <p v-if="!filteredRooms.length">没有匹配的教室，可清除筛选或调整时段。</p>
         <label>教室
           <select v-model="roomId" name="roomId">
-            <option v-for="room in rooms" :key="room.roomId" :value="room.roomId">
+            <option v-for="room in filteredRooms" :key="room.roomId" :value="room.roomId">
               {{ room.name }} · {{ room.availableSeatCount }} 个可用座位
             </option>
           </select>
         </label>
         <template v-if="selectedRoom">
           <p>{{ selectedRoom.location }}</p>
+          <button type="button" class="csp-btn" :disabled="favoriteBusy" :aria-busy="favoriteBusy" @click="model.toggleFavorite">
+            {{ favorites.includes(selectedRoom.roomId) ? '取消收藏教室' : '收藏教室' }}</button>
           <p v-if="!selectedRoom.openWindows.length" class="m1-muted">所选日期无开放时段。</p>
           <p v-for="window in selectedRoom.openWindows" :key="window.from" class="m1-muted">
             开放 {{ formatRange(window.from, window.to) }}
@@ -71,7 +79,7 @@ onBeforeUnmount(model.dispose)
     <p v-if="booked" class="m1-success" role="status">
       预约成功：{{ booked.roomName }} {{ booked.seatNo }}。<RouterLink to="/student/booking">查看我的安排</RouterLink><br />签到截止 {{ formatTime(booked.checkinDeadline) }}，请到教室输入屏幕签到码。
     </p>
-    <p v-if="seats && !seats.length">没有符合条件的剩余座位。</p>
+    <p v-if="seats && !seats.length">没有符合条件的剩余座位。<button class="csp-btn" @click="model.clearFilters">清除插座等筛选</button>也可换教室或时段。</p>
     <ul v-else-if="seats" class="m1-list m1-seat-grid">
       <li v-for="seat in seats" :key="seat.seatId">
         <h3>{{ seat.seatNo }}</h3>
