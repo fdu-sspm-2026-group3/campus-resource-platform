@@ -4,10 +4,12 @@ const props = defineProps<{ modelValue: string | null }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string | null] }>()
 const error = ref(''), source = ref<HTMLImageElement | null>(null), zoom = ref(1), x = ref(50), y = ref(50)
 let revision = 0
-onBeforeUnmount(() => { revision++ })
+let sourceURL = ''
+function releaseSource() { if (sourceURL) URL.revokeObjectURL(sourceURL); sourceURL = ''; source.value = null }
+onBeforeUnmount(() => { revision++; releaseSource() })
 async function choose(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0], run = ++revision
-  error.value = ''; source.value = null
+  error.value = ''; releaseSource()
   if (!file) return
   if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 2 * 1024 * 1024) {
     error.value = '请选择不超过2MB的PNG或JPEG图片。'; return
@@ -16,9 +18,9 @@ async function choose(event: Event) {
   try {
     image.src = url; await image.decode()
     if (run !== revision) return
-    source.value = image; zoom.value = 1; x.value = y.value = 50
+    sourceURL = url; source.value = image; zoom.value = 1; x.value = y.value = 50
   } catch { error.value = '图片无法读取，请换一张。' }
-  finally { URL.revokeObjectURL(url) }
+  finally { if (sourceURL !== url) URL.revokeObjectURL(url) }
 }
 function crop() {
   const image = source.value
@@ -32,7 +34,7 @@ function crop() {
       (image.naturalHeight - edge) * y.value / 100, edge, edge, 0, 0, 256, 256)
     const result = canvas.toDataURL('image/jpeg', .82)
     if (result.length > 136560) throw new Error()
-    emit('update:modelValue', result); source.value = null; error.value = ''
+    emit('update:modelValue', result); releaseSource(); error.value = ''
   } catch { error.value = '裁剪失败或图片仍过大，请换一张图片。' }
 }
 </script>
