@@ -47,6 +47,14 @@ test('req_d_007_vue_has_real_management_and_role_names_do_not_grant_write', asyn
   session.profile.value = { ...session.profile.value, roles: ['SYSTEM_ADMIN'] }
   assert.ok((await renderToString(createSSRApp(Page))).includes('没有空间管理权限'))
 })
+test('req_d_007_management_exposes_room_launch_steps', async () => {
+  await model()
+  const html = await renderToString(createSSRApp(Page))
+  assert.ok(html.includes('上线配置清单'))
+  assert.ok(html.includes('基础信息'))
+  assert.ok(html.includes('开放安排'))
+  assert.ok(html.includes('申请配置'))
+})
 test('req_d_007_create_and_update_send_real_v2_nullable_department_and_all_rules', async () => {
   const state = await model(), writes = []
   globalThis.fetch = async (path, options = {}) => {
