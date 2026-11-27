@@ -14,7 +14,7 @@
  * 不做开工/完工/验收：那是维修人员与上报人的动作，管理员代点会让
  * "谁验收的"这条审计失去意义（REQ-M3-009 要求时间线能还原操作人）。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import CandidatePanel from './CandidatePanel.vue'
 import PersonPicker from '@/shared/components/PersonPicker.vue'
@@ -45,14 +45,17 @@ const error = ref('')
 
 /** 版本号：快速连点两张单时，丢掉先返回的慢响应。 */
 let version = 0
+let alive = true
+onBeforeUnmount(() => { alive = false; version++ })
 
 async function load() {
-  const current = ++version
+  const current = ++version, actor = identitySession.profile.value?.id
+  detail.value = null; timeline.value = null
   loading.value = true
   error.value = ''
   try {
     const [row, records] = await Promise.all([getTicket(props.ticketId), getTimeline(props.ticketId)])
-    if (current !== version) {
+    if (!alive || current !== version || actor !== identitySession.profile.value?.id) {
       return
     }
     detail.value = row
@@ -63,20 +66,20 @@ async function load() {
     dispatchError.value = ''
     dispatchDone.value = ''
   } catch (e) {
-    if (current !== version) {
+    if (!alive || current !== version || actor !== identitySession.profile.value?.id) {
       return
     }
     detail.value = null
     timeline.value = null
     error.value = describe(e)
   } finally {
-    if (current === version) {
+    if (alive && current === version && actor === identitySession.profile.value?.id) {
       loading.value = false
     }
   }
 }
 
-watch(() => props.ticketId, load, { immediate: true })
+watch(() => [props.ticketId, identitySession.profile.value?.id], load, { immediate: true })
 
 // ---------------------------------------------------------------- 派单 / 改派
 
