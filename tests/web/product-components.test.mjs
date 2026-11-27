@@ -249,6 +249,23 @@ test('req_m2_006_rule_editor_adds_and_edits_real_nodes_without_json_entry', asyn
     assert.equal(JSON.parse(value.value).rules[0].nodes.length, 1)
   } finally { view.app.unmount() }
 })
+test('req_m2_006_rule_editor_explains_overlapping_same_priority_before_save', async () => {
+  session.profile.value = profile(['IDENTITY_MANAGE'])
+  const Page = (await server.ssrLoadModule('/src/admin/room/RuleEditor.vue')).default
+  const { defineComponent, h } = require('vue')
+  const rule = { roomType: 'ANY', purpose: 'ANY', priority: 1, minMinutes: 60, maxMinutes: 120,
+    nodes: [{ approverId: 8, timeoutMinutes: 60 }] }
+  const Host = defineComponent({ render: () => h(Page, { disabled: false,
+    modelValue: JSON.stringify({ rules: [rule, { ...rule, roomType: 'GENERAL', minMinutes: 120, maxMinutes: 180 }] }) }) })
+  globalThis.fetch = async () => json({ items: [], total: 0 })
+  const view = mount(Host, null)
+  try {
+    await settle()
+    assert.ok(view.text().includes('规则 1 与规则 2 在相同优先级下可能同时匹配'))
+    assert.ok(view.text().includes('不限教室类型'))
+    assert.ok(view.text().includes('不限用途'))
+  } finally { view.app.unmount() }
+})
 test('req_d_006_person_picker_search_keeps_selected_name_and_ignores_other_actor', async () => {
   session.profile.value = profile(['ROOM_BOOKING_APPROVE'])
   const Page = (await server.ssrLoadModule('/src/shared/components/PersonPicker.vue')).default
