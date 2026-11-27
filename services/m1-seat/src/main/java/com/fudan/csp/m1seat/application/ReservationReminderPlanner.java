@@ -17,9 +17,10 @@ public class ReservationReminderPlanner {
             Instant due=kind.equals("BEFORE")?b.timeFrom().minusSeconds(before*60L):b.timeFrom().plusSeconds(grace*60L);
             String key="m1:reservation:"+b.reservationId()+":remind-"+kind.toLowerCase(Locale.ROOT);
             try {
-                String body=json.writeValueAsString(Map.of("bizKey",key,"templateCode","SEAT_REMIND_"+kind,"channel","AUTO",
+                String body=json.writeValueAsString(Map.of("bizKey",key,"templateCode","SEAT_REMIND_"+kind+"_DEADLINE","channel","AUTO",
                         "recipients",List.of(Map.of("userId",user)),"variables",Map.of("roomName",b.roomName(),"seatNo",b.seatNo(),
-                                "timeFrom",local(b.timeFrom()),"timeTo",local(b.timeTo())),"scheduledAt",due.toString()));
+                                "timeFrom",local(b.timeFrom()),"timeTo",local(b.timeTo()),
+                                "checkinDeadline",local(b.checkinDeadline())),"scheduledAt",due.toString()));
                 repository.plan(b.reservationId(),kind,body,due,now);
             } catch(com.fasterxml.jackson.core.JsonProcessingException e) {throw new IllegalStateException("提醒载荷无法保存",e);}
         }
