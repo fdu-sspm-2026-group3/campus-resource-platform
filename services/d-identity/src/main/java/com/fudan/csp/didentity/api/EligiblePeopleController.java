@@ -13,7 +13,7 @@ public class EligiblePeopleController {
     @GetMapping("/api/d/identity/v1/people/eligible")
     public Map<String,Object> list(@AuthenticationPrincipal Jwt jwt, @RequestParam String permission,
             @RequestParam(defaultValue="") String q, @RequestParam(defaultValue="0") int page,
-            @RequestParam(defaultValue="20") int size) {
-        return people.list(IdentityPrincipal.subjectId(jwt),permission,q,page,size);
+            @RequestParam(defaultValue="20") int size, @RequestParam(required=false) Long personId) {
+        return people.list(IdentityPrincipal.subjectId(jwt),permission,q,page,size,personId);
     }
 }
