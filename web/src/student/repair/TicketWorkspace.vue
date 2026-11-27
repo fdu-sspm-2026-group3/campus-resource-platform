@@ -48,6 +48,11 @@ defineExpose({ refresh: model.load })
         <p>{{ statusLabels[detail.status] }} · 教室 {{ detail.roomId }}</p>
         <p>{{ detail.description }}</p>
         <p v-if="detail.repairNote">维修说明：{{ detail.repairNote }}</p>
+        <div v-if="detail.rating" class="csp-callout">
+          <strong>已评价 · {{ detail.rating.score }} 星</strong>
+          <p>{{ detail.rating.comment || '未填写文字评价' }}</p>
+          <p>{{ new Date(detail.rating.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) }}</p>
+        </div>
         <p>座位下架确认：{{ detail.roomBlockActive ? '已确认生效' : '本地未标记生效' }}。同步结果以刷新后的状态为准。</p>
         <fieldset :disabled="busy">
           <template v-if="model.can('start')"><label>接单备注（可选）<input v-model="note" maxlength="500" /></label>

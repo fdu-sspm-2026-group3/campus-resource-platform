@@ -17,6 +17,7 @@ export interface Ticket {
   roomBlockActive: boolean
   repairNote?: string | null
   createdAt: string
+  rating?: { score: number; comment?: string | null; createdAt: string }
 }
 export interface Record {
   occurredAt: string
@@ -53,7 +54,7 @@ export function useTicketWorkflow() {
     }
     if (!permission('TICKET_REPORT') || row.reporterId !== actor()) return false
     if (action === 'accept' || action === 'reject') return row.status === 'COMPLETED'
-    if (action === 'rating') return row.status === 'ACCEPTED'
+    if (action === 'rating') return row.status === 'ACCEPTED' && !row.rating
     return row.status === 'REPORTED' || row.status === 'DISPATCHED'
   }
   async function load() {
