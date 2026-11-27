@@ -2,6 +2,7 @@ package com.fudan.csp.m3ticket;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -89,6 +90,18 @@ class TicketRatingHttpTest {
                 "SELECT score, comment, rated_by FROM ticket_ratings WHERE ticket_id = ?", id);
         assertThat(row.get("score")).isEqualTo(5);
         assertThat(row.get("rated_by")).isEqualTo(REPORTER);
+    }
+    @Test void req_m3_006_detailReadsOriginalRatingAndKeepsRelatedPartyBoundary() throws Exception {
+        long id=seedTicket("ACCEPTED");
+        var first=TicketFixture.JSON.readTree(rate(id,"readback",String.valueOf(REPORTER),body(4,"处理及时"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("rating");
+        String detail=mvc.perform(get("/api/m3/v1/tickets/{id}",id).header("Authorization","Bearer "+HTTP.token(""+REPORTER)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rating.score").value(4))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(TicketFixture.JSON.readTree(detail).path("rating")).isEqualTo(first);
+        assertThat(detail).doesNotContain("idempotencyKey","requestFingerprint","ratedBy");
+        mvc.perform(get("/api/m3/v1/tickets/{id}",id).header("Authorization","Bearer "+HTTP.token(""+OTHER)))
+                .andExpect(status().isForbidden());
     }
 
     @Test
