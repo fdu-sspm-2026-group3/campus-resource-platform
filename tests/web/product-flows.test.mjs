@@ -68,3 +68,16 @@ test('req_m1_003_search_rejects_configured_duration_before_business_read', async
   assert.match(model.error.value, /3/)
   model.dispose()
 })
+test('req_m1_013_repair_uses_one_session_and_accessible_detail_dialog', async () => {
+  const session = (await server.ssrLoadModule('/src/shared/auth/session.ts')).identitySession
+  session.profile.value = { id: 3, displayName: '测试', roles: [], permissions: ['TICKET_READ','TICKET_REPAIR'] }
+  const Page = (await server.ssrLoadModule('/src/student/repair/Index.vue')).default
+  const html = await renderToString(createSSRApp(Page))
+  assert.ok(!html.includes('退出登录'))
+  assert.ok(!html.includes('学生登录'))
+  const Dialog = (await server.ssrLoadModule('/src/shared/components/DetailDialog.vue')).default
+  const rendered = await renderToString(createSSRApp(Dialog, { title: '申请详情' }))
+  assert.match(rendered, /<dialog/)
+  assert.match(rendered, /aria-label="申请详情"/)
+  assert.match(rendered, /关闭详情/)
+})
