@@ -64,6 +64,7 @@ paths:
         学号、角色或权限集合；q按显示名称搜索，最多50字，分页0起、size1–100。
         结果是当前选择辅助，实际审批/派单继续重新校验目标资格。
       parameters:
+        - {name: personId, in: query, description: 仅在同一目的和当前资格范围查询已选人员，不放宽可见范围, schema: {type: integer, minimum: 1}}
         - {name: permission, in: query, required: true, schema: {type: string, enum: [ROOM_BOOKING_APPROVE, TICKET_REPAIR]}}
         - {name: q, in: query, schema: {type: string, maxLength: 50}}
         - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
