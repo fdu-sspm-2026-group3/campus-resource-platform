@@ -7,6 +7,7 @@ import { mayVisit, workspaces } from '@/shared/auth/policy'
 import { checkinState, checkinLabels, formatRange, formatTime, type BookingPage } from '@/student/seat/seatApi'
 import { statusLabel, currentChain, type Booking as Application } from '@/student/room-booking/types'
 import { statusLabels, type FaultCategory } from '@/student/repair/repairApi'
+import { deadlineLabel } from './deadline'
 const route = useRoute()
 const profile = identitySession.profile
 const view = computed(() => profile.value ? (workspaces(profile.value).find(v => v.key === route.query.view)
@@ -61,7 +62,7 @@ async function load() {
       : b.status.startsWith('PENDING_L') || b.status.startsWith('CANCEL_PENDING') || b.syncStatus === 'PENDING').slice(0, 5).map(b => ({
         key: 'room' + b.bookingId, title: b.purpose, body: statusLabel(b.status),
         deadline: currentChain(b).find(n => n.level === b.currentLevel)?.deadlineAt
-          ? '当前节点截止 ' + formatTime(currentChain(b).find(n => n.level === b.currentLevel)!.deadlineAt!) : undefined,
+          ? '当前节点截止 ' + deadlineLabel(currentChain(b).find(n => n.level === b.currentLevel)!.deadlineAt!, now.value) : undefined,
         path: (approval ? '/admin/room' : '/student/room-booking') + '?bookingId=' + b.bookingId,
         action: approval ? '处理审批' : '查看进度',
       }))
