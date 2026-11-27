@@ -1,0 +1,59 @@
+{
+  "date": "2026-11-27",
+  "branch": "feature/REQ-D-018-self-registration-ui",
+  "runtimeVersion": "v0.4.10-http-test",
+  "runtimeCommit": "1b2541be376ba213cf482f48c8ce5fa385b49bed",
+  "equivalentProductTreeCommit": "8464708be8750b5511c27412ce10437cc2d6384a",
+  "publicOrigin": "http://123.249.117.84",
+  "deployExit": 0,
+  "eightHealthy": true,
+  "sixInfoSameCommit": true,
+  "fourWatchesCurrentCommitOwnTokenActive": true,
+  "deviceHashesEqual": true,
+  "sharedM1EndpointEqual": true,
+  "browser": {
+    "application": "Google Chrome",
+    "loginFormVisible": true,
+    "registrationFourFieldsVisible": true,
+    "loginToRegistrationClick": true,
+    "registrationToLoginClick": true,
+    "createdAccount": false,
+    "width375Accepted": false,
+    "fullAuthenticatedWorkflowAccepted": false
+  },
+  "publicHttp": {
+    "htmlAndAssetsMatchLocalBuild": true,
+    "jsAsset": "/assets/index-PcyO0UA0.js",
+    "cssAsset": "/assets/index-BwXjht9g.css",
+    "invalidRegistrationStatus": 400,
+    "existingStudentLoginStatus": 200,
+    "ownProfileStatus": 200,
+    "schemasValid": true,
+    "secretsPrinted": false
+  },
+  "validation": {
+    "originalRedExecutions": 17,
+    "originalRedFailures": 13,
+    "httpContextExecutions": 123,
+    "httpContextFailures": 0,
+    "includesRepeatedAuthCoverage": true,
+    "commitReplayAuthExecutions": 39,
+    "typeCheckPassed": true,
+    "buildPassed": true,
+    "staticChecksPassed": true,
+    "branchCommitChecksPassedAfterLocalReplay": true,
+    "javaRerunThisFix": false,
+    "singleFullVerifyPassed": false,
+    "ucgFindings": 0,
+    "ucgVerification": "not_applicable/unconfirmed",
+    "ucgManifest": false
+  },
+  "preservedFailures": [
+    "Original public response checks missed browser rendering failure.",
+    "Relative HTTP test preload broke typecheck under web; clean typecheck and build passed.",
+    "Unpublished commit crossed admin/shared scopes; unpublished commits were replayed with separate scopes.",
+    "Public verification initially used Python without yaml; existing dependency environment passed."
+  ],
+  "productionPublished": false,
+  "testTagPublished": false
+}
