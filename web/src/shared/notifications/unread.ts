@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { http } from '@/shared/api/http'
+import { notificationRevision } from './changed'
 export function useUnreadNotifications() {
   const count = ref<number | null>(null), unavailable = ref(false)
   let alive = true, revision = 0
@@ -18,5 +19,6 @@ export function useUnreadNotifications() {
       if (alive && run === revision && actor() === user) unavailable.value = true
     }
   }
-  return { count, unavailable, refresh, dispose() { alive = false; revision++; stop() } }
+  const stopChanged = watch(notificationRevision, () => void refresh())
+  return { count, unavailable, refresh, dispose() { alive = false; revision++; stop(); stopChanged() } }
 }
