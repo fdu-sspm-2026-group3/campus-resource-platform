@@ -5,6 +5,7 @@ import FormErrors from '@/shared/components/FormErrors.vue'
 import { useSessionDraft, beforeUnload } from '@/shared/forms/drafts'
 import { loadOwnPreferences } from '@/shared/account/preferences'
 import type { Booking } from './types'
+import { rememberList, restoreList, restoreScroll } from '@/shared/navigation/list-state'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import { useRoomBooking } from './model'
 import { campusTime, PAGE_SIZE, cancellable, statuses, statusLabel, syncLabels } from './types'
@@ -52,10 +53,17 @@ async function confirmCancellation() {
 }
 onBeforeRouteLeave(() => !draftDirty.value || window.confirm('申请有未提交内容。离开后可在当前会话恢复草稿，确认离开？'))
 onBeforeUnmount(() => { draft.dispose(); stopUnload() })
-onMounted(() => { void model.load(); void model.loadRooms(); openQuery() })
+onMounted(() => {
+  const state = restoreList('application')
+  if (state) { page.value = state.page; filter.value = state.filter }
+  void model.load().then(() => restoreScroll('application')); void model.loadRooms(); openQuery()
+})
 watch(() => route?.query.bookingId, openQuery)
 watch(() => [form.roomId, form.date], () => void model.loadWindows())
-onBeforeUnmount(model.dispose)
+onBeforeUnmount(() => {
+  rememberList('application', { page: page.value, filter: filter.value, scroll: typeof window === 'undefined' ? 0 : window.scrollY })
+  model.dispose()
+})
 function changePage(delta: number) { page.value += delta; void model.load() }
 function changeFilter() { page.value = 1; void model.load() }
 </script>

@@ -4,6 +4,7 @@ import { identitySession } from '@/shared/auth/session'
 import { useRoute } from 'vue-router'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import { downloadBooking } from '@/shared/calendar/booking'
+import { rememberList, restoreList, restoreScroll } from '@/shared/navigation/list-state'
 import {
   errorMessage, formatRange, formatTime, futureStart, hours, localDay, readSeat, statusLabels, useSeatWrite,
   checkinState, checkinLabels, nextHour, type Booking, type BookingPage,
@@ -107,12 +108,15 @@ async function confirm() {
 }
 
 onMounted(() => {
-  void load(0)
+  void load(restoreList('booking')?.page ?? 0).then(() => restoreScroll('booking'))
   const id = Number(route.query.reservationId)
   if (Number.isSafeInteger(id) && id > 0) void showDetail({ reservationId: id } as Booking)
   timer = setInterval(() => { now.value = Date.now() }, 1000)
 })
-onBeforeUnmount(() => { alive = false; listVersion++; detailVersion++; clearInterval(timer) })
+onBeforeUnmount(() => {
+  rememberList('booking', { page: page.value, filter: '', scroll: typeof window === 'undefined' ? 0 : window.scrollY })
+  alive = false; listVersion++; detailVersion++; clearInterval(timer)
+})
 </script>
 
 <template>

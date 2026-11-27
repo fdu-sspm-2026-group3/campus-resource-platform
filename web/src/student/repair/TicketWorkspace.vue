@@ -8,6 +8,7 @@ import BusinessPeople from '@/shared/components/BusinessPeople.vue'
 import { actionLabel } from '@/shared/workspace/labels'
 import { statusLabels, categoryLabels } from './repairApi'
 import { useTicketWorkflow } from './workflow'
+import { rememberList, restoreList, restoreScroll } from '@/shared/navigation/list-state'
 const model = useTicketWorkflow()
 const route = useRoute()
 const { items, total, page, filter, queue, detail, records, note, repairNote, reason, score, comment,
@@ -15,9 +16,16 @@ const { items, total, page, filter, queue, detail, records, note, repairNote, re
 function filterChanged() { page.value = 0; void model.load() }
 function move(delta: number) { page.value += delta; void model.load() }
 function openQuery() { const id = Number(route?.query.ticketId); if (Number.isSafeInteger(id) && id > 0) void model.open(id) }
-onMounted(() => { void model.load(); openQuery() })
+onMounted(() => {
+  const state = restoreList('ticket')
+  if (state) { page.value = state.page; filter.value = state.filter; if (state.queue) queue.value = state.queue }
+  void model.load().then(() => restoreScroll('ticket')); openQuery()
+})
 watch(() => route?.query.ticketId, openQuery)
-onBeforeUnmount(model.dispose)
+onBeforeUnmount(() => {
+  rememberList('ticket', { page: page.value, filter: filter.value, queue: queue.value, scroll: typeof window === 'undefined' ? 0 : window.scrollY })
+  model.dispose()
+})
 defineExpose({ refresh: model.load })
 </script>
 
@@ -27,7 +35,7 @@ defineExpose({ refresh: model.load })
       <h2>我的相关工单</h2>
       <button type="button" :disabled="loading || !readAllowed" @click="model.load()">刷新工单</button>
     </header>
-    <p v-if="!readAllowed">当前账号没有工单查看权限。</p>
+    <p v-if="!readAllowed">当前账号没有工单查看权限。<RouterLink to="/student/account">查看身份与权限帮助</RouterLink></p>
     <template v-else>
       <label>状态
         <select v-model="filter" @change="filterChanged">
@@ -41,7 +49,9 @@ defineExpose({ refresh: model.load })
       <p v-if="error" role="alert" class="repair__error">{{ error }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="loading">加载中…</p>
-      <p v-else-if="!items.length">没有相关工单。</p>
+      <p v-else-if="!items.length && !error">{{ filter ? '没有符合该状态的工单。' : '没有相关工单。可在上方上报，或切换工单范围。' }}
+        <button v-if="filter" @click="filter = ''; filterChanged()">清除状态筛选</button></p>
+      <button v-if="error && !loading" @click="model.load()">重试工单列表</button>
       <ul class="tw__list">
         <li v-for="item in items" :key="item.ticketId">
           <button type="button" @click="model.open(item.ticketId)">{{ item.ticketNo }} · {{ statusLabels[item.status] }}</button>
