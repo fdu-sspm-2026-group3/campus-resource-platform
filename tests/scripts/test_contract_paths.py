@@ -111,6 +111,7 @@ class ContractPathsTest(unittest.TestCase):
             (ROOT / "contracts/m2-room.v2.yaml").read_text(),
             {
                 ("PUT", "/approval-flows/{roomId}"),
+                ("GET", "/room-booking-preview"),
                 ("GET", "/approval-rules"), ("PUT", "/approval-rules"),
                 ("GET", "/compensations"), ("POST", "/compensations/{id}:retry"),
                 ("POST", "/room-bookings"), ("GET", "/room-bookings"),
