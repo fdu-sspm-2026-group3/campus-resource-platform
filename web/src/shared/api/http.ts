@@ -9,6 +9,8 @@
  *   - 错误响应统一结构 { code, message, traceId, details }
  */
 
+import { newRequestKey } from './request-key'
+
 export interface ApiErrorBody {
   code: string
   message: string
@@ -35,10 +37,7 @@ export class ApiError extends Error {
 const API_BASE = import.meta.env.VITE_API_BASE ?? ''
 
 function newRequestId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID()
-  }
-  return `req-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  return newRequestKey()
 }
 
 export interface RequestOptions {
