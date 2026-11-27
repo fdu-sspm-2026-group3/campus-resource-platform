@@ -53,6 +53,92 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /me/profile:
+    get:
+      tags: [Identity]
+      operationId: ownProfile
+      summary: 读取本人资料与使用偏好
+      description: |
+        主体仅来自JWT；只允许当前启用普通账号，拒绝服务账号。
+        ASSIGNED仅表示院系已登记。联系方式未验证且仅本人可见。
+        未保存资料时version为0；原/me字段不变。
+      responses:
+        '200':
+          description: 本人资料
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnProfile' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    put:
+      tags: [Identity]
+      operationId: updateOwnProfile
+      summary: 更新本人显示资料与偏好
+      description: |
+        不接受用户名、院系、角色、状态或目标账号字段。先校验当前启用普通身份，
+        再按主体/操作/键回放首次200；异体409，expectedVersion过期409 CONFLICT。
+        显示名称同步当前/me；历史快照不重写。资料/版本/回执/最小事件原子提交，
+        通用历史只记录字段名及版本，不保存联系方式或头像原值。
+        头像仅PNG/JPEG data URI，解码不超过100KiB、尺寸不超过256×256。
+        偏好不证明权限、资源存在或可用性，业务仍独立校验。
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OwnProfileUpdate' }
+      responses:
+        '200':
+          description: 首次更新结果或其原样回放
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /me/password:
+    post:
+      tags: [Identity]
+      operationId: changeOwnPassword
+      summary: 用当前密码修改本人密码
+      description: |
+        当前启用普通账号须验证当前密码；新密码至少12个Unicode字符且UTF-8不超过72字节。
+        哈希/受保护回执/最小事件原子提交；同键同体不再次改密，
+        回放也校验当前身份及回执绑定的新凭据。回执及历史不保存明文密码。
+        成功后当前网页退出重新登录；既有JWT按原TTL失效，不承诺跨服务即时撤销。
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, minLength: 1, maxLength: 72, writeOnly: true }
+                newPassword: { type: string, minLength: 12, maxLength: 72, writeOnly: true }
+      responses:
+        '200':
+          description: 当前网页应退出登录
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [changed, requiresLogin, existingSessionsExpireNormally]
+                properties:
+                  changed: { type: boolean, const: true }
+                  requiresLogin: { type: boolean, const: true }
+                  existingSessionsExpireNormally: { type: boolean, const: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/BadCredentials' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /people/labels:
     get:
       operationId: servicePersonLabels
@@ -806,6 +892,48 @@ components:
     ServiceVersion: { description: 当前服务版本, schema: { type: string }, example: d-identity/0.1.0 }
     ETag: { description: 带双引号的配置版本, schema: { type: string, pattern: '^"[1-9][0-9]*"$' }, example: '"3"' }
   schemas:
+    OwnPreferences:
+      type: object
+      additionalProperties: false
+      required: [defaultWorkspace, preferredRoomId, powerSocketType, favoriteRoomIds]
+      properties:
+        defaultWorkspace: { type: string, enum: [personal, approval, repair, management] }
+        preferredRoomId: { type: [integer, 'null'], minimum: 1 }
+        powerSocketType: { type: string, enum: ['', FIXED, RAIL, NONE] }
+        favoriteRoomIds:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items: { type: integer, minimum: 1 }
+    OwnProfile:
+      type: object
+      additionalProperties: false
+      required: [id, username, displayName, departmentId, departmentName, departmentStatus, phone, email, contactsVerified, avatar, preferences, version, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        username: { type: string }
+        displayName: { type: string }
+        departmentId: { type: [integer, 'null'] }
+        departmentName: { type: [string, 'null'] }
+        departmentStatus: { type: string, enum: [ASSIGNED, UNASSIGNED] }
+        phone: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
+        contactsVerified: { type: boolean, const: false }
+        avatar: { type: [string, 'null'], maxLength: 140000 }
+        preferences: { $ref: '#/components/schemas/OwnPreferences' }
+        version: { type: integer, minimum: 0 }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    OwnProfileUpdate:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, displayName, phone, email, avatar, preferences]
+      properties:
+        expectedVersion: { type: integer, minimum: 0 }
+        displayName: { type: string, minLength: 1, maxLength: 128 }
+        phone: { type: [string, 'null'], pattern: '^1[3-9][0-9]{9}$' }
+        email: { type: [string, 'null'], maxLength: 254, format: email }
+        avatar: { type: [string, 'null'], maxLength: 140000 }
+        preferences: { $ref: '#/components/schemas/OwnPreferences' }
     AdminIds:
       type: array
       uniqueItems: true
