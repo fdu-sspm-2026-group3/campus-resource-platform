@@ -9,7 +9,8 @@ export function useNotifications() {
   const total = ref(0), unreadCount = ref(0), page = ref(0)
   const unreadOnly = ref(false), loading = ref(false), saving = ref(false)
   const channels = ref<NotifyChannel[]>([]), available = ref<ChannelInfo[]>([])
-  const error = ref(''), notice = ref('')
+  const error = ref(''), notice = ref(''), preferenceError = ref(''), channelError = ref('')
+  const preferencesLoaded = ref(false)
   const reading = ref<string[]>([])
   let generation = 0
   let preferenceIntent: { order: string; key: string } | null = null
@@ -22,6 +23,7 @@ export function useNotifications() {
     items.value = []; total.value = 0; unreadCount.value = 0; page.value = 0
     channels.value = []; available.value = []; reading.value = []
     loading.value = false; saving.value = false; error.value = ''; notice.value = ''
+    preferenceError.value = ''; channelError.value = ''; preferencesLoaded.value = false
     readKeys.clear(); preferenceIntent = null
     readRequests.clear(); preferenceRequest = null
   }
@@ -29,23 +31,29 @@ export function useNotifications() {
   async function load() {
     const user = userId(), run = ++generation
     items.value = []; total.value = 0; unreadCount.value = 0; error.value = ''
+    preferenceError.value = ''; channelError.value = ''
     if (!user) { loading.value = false; return }
     loading.value = true
     try {
       const result = await notificationsApi.inbox(page.value, unreadOnly.value)
       if (run !== generation || userId() !== user) return
       items.value = result.items; total.value = result.total; unreadCount.value = result.unreadCount
-      const preferences = await notificationsApi.preferences()
-      if (run !== generation || userId() !== user) return
-      channels.value = preferences.channels
-      const config = await notificationsApi.channels()
-      if (run !== generation || userId() !== user) return
-      available.value = config
     } catch (failure) {
       if (run !== generation || userId() !== user) return
       items.value = []; total.value = 0; unreadCount.value = 0
       error.value = describeNotificationError(failure)
     } finally { if (run === generation) loading.value = false }
+    if (run !== generation || userId() !== user) return
+    // 辅助信息独立降级，偏好故障不能抹掉成功取得的业务通知。
+    const [preferences, config] = await Promise.allSettled([
+      notificationsApi.preferences(), notificationsApi.channels(),
+    ])
+    if (run !== generation || userId() !== user) return
+    if (preferences.status === 'fulfilled') {
+      channels.value = preferences.value.channels; preferencesLoaded.value = true
+    } else { preferenceError.value = describeNotificationError(preferences.reason); preferencesLoaded.value = false }
+    if (config.status === 'fulfilled') available.value = config.value
+    else { channelError.value = describeNotificationError(config.reason); available.value = [] }
   }
   async function read(item: InboxMessage) {
     const user = userId()
@@ -92,5 +100,6 @@ export function useNotifications() {
   function choosePage(value: number) { page.value = value; return load() }
   function filterUnread() { page.value = 0; return load() }
   return { items, total, unreadCount, page, unreadOnly, loading, saving, reading, channels, available,
+    preferenceError, channelError, preferencesLoaded,
     error, notice, load, read, savePreferences, choosePage, filterUnread }
 }
