@@ -64,6 +64,9 @@ paths:
       operationId: listVisibleStudyRooms
       summary: 查询当前学生可见自习室
       description: |
+    新预约的 BEFORE/GRACE 提醒分别使用 SEAT_REMIND_BEFORE_DEADLINE 与
+    SEAT_REMIND_GRACE_DEADLINE，变量 checkinDeadline 为预约持久化截止快照，
+    以北京时间呈现；提醒间隔不作为新的签到宽限。旧待发载荷不改写。
         REQ-M1-001。通过 JWT 中的院系识别本人，仅返回校级及本人院系的在用自习室，按教室 ID 升序。
         from/to 必须构成有效半开区间。开放时间取查询覆盖日期的规则，座位数按整个查询区间使用统一可预约判定。
         没有可用座位时仍返回该可见教室，计数为 0。缺少有效院系返回 403。
