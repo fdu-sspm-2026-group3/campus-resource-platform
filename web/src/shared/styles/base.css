@@ -139,3 +139,19 @@ input::placeholder, textarea::placeholder { color: #9caaa8; }
   .shell-workspaces { width: 100%; order: 3; padding-bottom: .5rem; }
   .shell-topbar { flex-wrap: wrap; height: auto; min-height: 64px; padding-top: .6rem; }
 }
+/* 高频动作统一触控尺寸；表格只在自身区域滚动，不撑开整个页面。 */
+.app-main button, .app-main .csp-btn { min-height: 44px; }
+.app-main input:not([type=checkbox]):not([type=radio]), .app-main select { min-height: 44px; }
+.app-main textarea { line-height: 1.65; }
+.app-main :is(.m1-panel, .m2-panel, .csp-card) > h2 { font-size: 1.2rem; }
+.m1-quick-ranges { display: flex; flex-wrap: wrap; gap: .5rem; grid-column: 1 / -1; }
+.app-main [role=status] { color: #45636a; }
+.app-main [role=alert] { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .shell-breadcrumb { display: none; }
+  .shell-workspaces a { min-height: 40px; display: inline-flex; align-items: center; }
+  .shell-page-heading p { font-size: 13px; }
+  .app-main :is(input, select, textarea) { font-size: 16px; }
+  .workspace-task .csp-btn { width: 100%; text-align: center; }
+  .csp-detail-dialog { padding: 1rem; }
+}
