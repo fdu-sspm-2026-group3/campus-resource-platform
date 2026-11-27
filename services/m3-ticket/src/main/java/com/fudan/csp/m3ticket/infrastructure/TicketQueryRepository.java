@@ -46,9 +46,17 @@ public class TicketQueryRepository {
      */
     public Page list(long viewerId, boolean admin, List<String> statuses, String category,
             Long assigneeId, Long reporterId, Instant from, Instant to, long offset, int limit) {
+        return list(viewerId, admin, statuses, category, assigneeId, reporterId, from, to, offset, limit, "related");
+    }
+    public Page list(long viewerId, boolean admin, List<String> statuses, String category,
+            Long assigneeId, Long reporterId, Instant from, Instant to, long offset, int limit, String ownScope) {
 
         StringBuilder where = new StringBuilder(" WHERE deleted_at IS NULL");
         MapSqlParameterSource params = new MapSqlParameterSource();
+        if (!"related".equals(ownScope)) {
+            where.append(" AND ").append("assigned".equals(ownScope) ? "assignee_id" : "reporter_id").append(" = :viewerId");
+            params.addValue("viewerId",viewerId);
+        }
 
         if (!admin) {
             // 上报人看自己报的，维修人员看派给自己的：一个 OR 覆盖两种角色，

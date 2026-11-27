@@ -21,19 +21,16 @@ import org.springframework.transaction.annotation.Transactional;
  * <ul>
  *   <li><b>可见范围</b>：列表按角色裁剪，详情与时间线要求"相关方"</li>
  *   <li><b>脱敏</b>：联系方式按 R-07 转成 {@code 138****0000}，原文不出库</li>
- *   <li><b>管理员判定</b>：仅认令牌里已签发的权限码，不认请求参数 ——
+ *   <li><b>管理员判定</b>：由当前在线授权结果决定，不认请求参数 ——
  *       否则任何人加个 {@code ?assigneeId=} 就能看到别人的工单</li>
  * </ul>
  *
- * <p>管理员当前靠 {@code permissions} 声明里的 {@code TICKET_MANAGE} 识别。
- * 该码尚未在 d-identity 登记（GAP-003 / docs/16 §5.1），因此<b>还没有人</b>是管理员：
- * 所有用户都只看到与自己相关的工单。这是有意选择的最小暴露 ——
- * 在权限码落地前放宽，等于把越权口子写进代码。</p>
+ * <p>本人队列在分页前收口；管理员选择本人队列也不扩大该队列范围。</p>
  */
 @Service
 public class TicketQueryService {
 
-    /** 管理员能力码：需 G2 在 d-identity 登记后才可能出现在令牌里。 */
+    /** 管理员能力码，身份层已登记，使用当前在线授权。 */
     public static final String ADMIN_PERMISSION = "TICKET_MANAGE";
 
     private final TicketQueryRepository repository;
@@ -47,6 +44,14 @@ public class TicketQueryService {
     @Transactional(readOnly = true)
     public PageView list(long viewerId, boolean admin, List<String> statuses, String category,
             Long assigneeId, Long reporterId, Instant from, Instant to, int page, int size) {
+        return list(viewerId, admin, statuses, category, assigneeId, reporterId, from, to, page, size, "related");
+    }
+    @Transactional(readOnly = true)
+    public PageView list(long viewerId, boolean admin, List<String> statuses, String category,
+            Long assigneeId, Long reporterId, Instant from, Instant to, int page, int size, String ownScope) {
+        if (!List.of("related","assigned","reported").contains(ownScope)) {
+            throw new InvalidArgumentException("本人队列范围无效", Map.of("field","ownScope"));
+        }
         if (page < 0) {
             throw new InvalidArgumentException("page 必须大于等于 0", Map.of("field", "page"));
         }
@@ -54,7 +59,7 @@ public class TicketQueryService {
             throw new InvalidArgumentException("size 必须在 1～100 之间", Map.of("field", "size"));
         }
         Page result = repository.list(viewerId, admin, statuses, category, assigneeId, reporterId,
-                from, to, (long) page * size, size);
+                from, to, (long) page * size, size, ownScope);
         return new PageView(result.items(), page, size, result.total());
     }
 
