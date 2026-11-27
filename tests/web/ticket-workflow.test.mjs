@@ -173,3 +173,17 @@ test('req_m3_010_detail_failure_clears_old_ticket_and_timeline', async () => {
   assert.equal(model.detail.value, null)
   assert.deepEqual(model.records.value, [])
 })
+test('req_m3_006_existing_rating_is_readonly_and_no_new_rating_sent', async () => {
+  const model = await state(['TICKET_READ', 'TICKET_REPORT'], 2)
+  let writes = 0
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') writes++
+    return path.includes('/timeline') ? json({ records: [] })
+      : json({ ...ticket, status: 'ACCEPTED', rating: { score: 4, comment: '处理及时', createdAt: ticket.createdAt } })
+  }
+  await model.open(19)
+  assert.equal(model.detail.value.rating.score, 4)
+  assert.equal(model.can('rating'), false)
+  await model.operate('rating')
+  assert.equal(writes, 0)
+})
