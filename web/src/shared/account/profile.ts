@@ -24,7 +24,7 @@ export function useOwnProfile() {
   function reset(value: OwnProfile | null) {
     current.value = value
     Object.assign(form, { displayName: value?.displayName ?? '', phone: value?.phone ?? '', email: value?.email ?? '',
-      avatar: value?.avatar ?? null, preferences: value ? structuredClone(value.preferences) : defaults() })
+      avatar: value?.avatar ?? null, preferences: value ? JSON.parse(JSON.stringify(value.preferences)) : defaults() })
     baseline = JSON.stringify(form)
   }
   const stop = watch([authGeneration, () => identitySession.profile.value?.id], (value, old) => {
