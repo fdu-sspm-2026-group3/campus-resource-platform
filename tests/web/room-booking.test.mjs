@@ -129,3 +129,20 @@ test('req_m2_007_cancel202_keeps_saved_result_and_refreshes_actual_progress', as
   assert.equal(model.items.value[0].syncStatus, 'PENDING')
   assert.equal(writes.length, 1)
 })
+test('req_m2_006_preview_uses_selected_interval_without_write_or_contact', async () => {
+  const model = await state(); fill(model)
+  const calls = []
+  globalThis.fetch = async (path, options = {}) => {
+    calls.push({ path: String(path), method: options.method })
+    return json({ roomId: 7, maxMinutes: 120, bookable: true,
+      approvalChain: [{ level: 1, approverId: 3, timeoutMinutes: 60 }] })
+  }
+  await model.checkPreview()
+  const url = new URL(calls[0].path, 'http://test')
+  assert.equal(url.pathname, '/api/m2/v2/room-booking-preview')
+  assert.equal(url.searchParams.get('roomId'), '7')
+  assert.equal(url.searchParams.get('contactPhone'), null)
+  assert.equal(model.preview.value.maxMinutes, 120)
+  assert.ok(calls.every(c => c.method !== 'POST'))
+  model.dispose()
+})
