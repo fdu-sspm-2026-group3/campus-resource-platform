@@ -109,7 +109,9 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
     get:
       operationId: listRoomBookingsV2
+      description: "pendingForMe=true 只返回当前节点指派给本人且仍待审批的申请；筛选先于分页计数，要求当前 ROOM_BOOKING_APPROVE 权限。"
       parameters:
+        - { name: pendingForMe, in: query, schema: { type: boolean, default: false } }
         - { name: applicantId, in: query, schema: { $ref: "#/components/schemas/Id" } }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
         - { name: from, in: query, schema: { type: string, format: date-time } }
