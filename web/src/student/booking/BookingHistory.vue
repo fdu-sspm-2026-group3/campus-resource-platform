@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import DetailDialog from '@/shared/components/DetailDialog.vue'
 import {
   errorMessage, formatRange, formatTime, futureStart, hours, localDay, readSeat, statusLabels, useSeatWrite,
   checkinState, checkinLabels, nextHour, type Booking, type BookingPage,
@@ -132,14 +133,13 @@ onBeforeUnmount(() => clearInterval(timer))
     </div>
   </section>
 
-  <section v-if="detail" class="m1-panel csp-detail-overlay" role="dialog" aria-modal="true" aria-label="预约详情" tabindex="-1" @keydown.esc="detail = null">
-    <h2>预约详情 <button class="m1-button m1-secondary" @click="detail = null">关闭</button></h2>
+  <DetailDialog v-if="detail" title="预约详情" @close="detail = null">
     <p>{{ detail.roomName }} · {{ detail.seatNo }} · {{ statusLabels[detail.status] }}</p>
     <p>{{ formatRange(detail.timeFrom, detail.timeTo) }}</p>
     <p v-if="detail.checkedInAt">签到时间 {{ formatTime(detail.checkedInAt) }}</p>
     <p v-if="detail.status === 'RESERVED'">签到截止：<strong>{{ formatTime(detail.checkinDeadline) }}</strong></p>
     <button class="m1-button" type="button" :disabled="saving" @click="select('reuse', detail)">再次预约</button>
-  </section>
+  </DetailDialog>
 
   <section v-if="action" class="m1-panel">
     <h2>{{ action.type === 'cancel' ? '取消这笔预约？' : '选择新的开始时间' }}</h2>

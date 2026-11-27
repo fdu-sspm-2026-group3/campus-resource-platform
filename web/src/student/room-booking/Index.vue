@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount } from 'vue'
+import { onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import DetailDialog from '@/shared/components/DetailDialog.vue'
 import { useRoomBooking } from './model'
 import { campusTime, PAGE_SIZE, cancellable, statuses, statusLabel, syncLabels } from './types'
 import Detail from './Detail.vue'
 import './booking.css'
 const model = useRoomBooking()
+const route = useRoute()
+function openQuery() { const id = Number(route?.query.bookingId); if (Number.isSafeInteger(id) && id > 0) void model.open(id) }
 const { form, rooms, selectedRoom, preview, previewError, previewBusy,
   items, total, page, filter, detail, records, busy, loading, error, notice, roomError, canSubmit } = model
 const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'))
-onMounted(() => { void model.load(); void model.loadRooms() })
+onMounted(() => { void model.load(); void model.loadRooms(); openQuery() })
+watch(() => route?.query.bookingId, openQuery)
 onBeforeUnmount(model.dispose)
 function changePage(delta: number) { page.value += delta; void model.load() }
 function changeFilter() { page.value = 1; void model.load() }
@@ -61,6 +66,8 @@ function changeFilter() { page.value = 1; void model.load() }
       <div class="m2-actions"><button class="csp-btn" :disabled="loading || page === 1" @click="changePage(-1)">上一页</button>
         <span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="csp-btn" :disabled="loading || page * PAGE_SIZE >= total" @click="changePage(1)">下一页</button></div>
     </section>
-    <Detail v-if="detail" :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
+    <DetailDialog v-if="detail" title="教室申请进度" @close="detail = null">
+      <Detail :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
+    </DetailDialog>
   </section>
 </template>

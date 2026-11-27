@@ -2,6 +2,7 @@
 import { onMounted } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { useNotifications } from './model'
+import { notificationPath } from '@/shared/api/notifications'
 import './notifications.css'
 const { items, total, unreadCount, page, unreadOnly, loading, saving, reading, channels, available,
   error, notice, preferenceError, channelError, preferencesLoaded, load, read, savePreferences, choosePage, filterUnread } = useNotifications()
@@ -34,6 +35,7 @@ onMounted(() => { void load() })
             {{ item.channel === 'EMAIL' ? '邮件' : '站内通知' }}
           </p>
           <p v-if="item.status === 'FAILED'">外部渠道投递未成功，你仍可在此查看通知。</p>
+          <RouterLink v-if="notificationPath(item.businessTarget)" :to="notificationPath(item.businessTarget)!" class="csp-btn csp-btn-primary">查看相关业务 →</RouterLink>
           <button v-if="!item.readAt" type="button" :disabled="reading.includes(item.messageId)"
             @click="read(item)">{{ reading.includes(item.messageId) ? '正在标记…' : '标记已读' }}</button>
         </article>

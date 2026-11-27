@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import DetailDialog from '@/shared/components/DetailDialog.vue'
 import { statusLabels, categoryLabels } from './repairApi'
 import { useTicketWorkflow } from './workflow'
 const model = useTicketWorkflow()
@@ -48,7 +49,7 @@ defineExpose({ refresh: model.load })
         <span>第 {{ page + 1 }} 页，共 {{ total }} 张</span>
         <button type="button" :disabled="loading || (page + 1) * model.pageSize >= total" @click="move(1)">下一页</button>
       </nav>
-      <section v-if="detail" class="tw__detail">
+      <DetailDialog v-if="detail" :title="detail.ticketNo" @close="detail = null">
         <header class="tw__head"><h3>{{ detail.ticketNo }}</h3>
           <button type="button" @click="model.open(detail.ticketId)">刷新详情</button>
         </header>
@@ -82,7 +83,7 @@ defineExpose({ refresh: model.load })
           {{ new Date(record.occurredAt).toLocaleString('zh-CN') }} · {{ record.action }}
           · {{ record.operatorId ? `操作人 ${record.operatorId}` : '系统' }} {{ record.note }}
         </li></ol>
-      </section>
+      </DetailDialog>
     </template>
   </section>
 </template>
