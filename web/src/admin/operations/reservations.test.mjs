@@ -24,16 +24,19 @@ async function view() {
   return mount(Page, 'web/src/admin/operations/Reservations.vue')
 }
 function fill(view, values = ['2026-11-26', '2026-11-27', '7', '101']) {
-  for (const [index, value] of values.entries()) view.all('input')[index].props['onUpdate:modelValue'](value)
+  for (const [index, value] of values.slice(0, 2).entries()) view.all('input')[index].props['onUpdate:modelValue'](value)
+  view.all('select')[0].props.onChange({ target: { selectedOptions: [{ value: values[2] }] } })
+  view.all('select')[1].props.onChange({ target: { value: values[3] } })
 }
 test('req_m1_011_actual_vue_schedule_submits_resources_and_paginates_without_people', async () => {
   const calls = []
   globalThis.fetch = async path => {
+    if (path.includes('/consumer/rooms')) return json(path.includes('/seats') ? [] : [])
     calls.push(path); return json(response(Number(new URL(path, 'http://test').searchParams.get('page'))))
   }
   const v = await view()
   try {
-    fill(v); v.find('select').props['onUpdate:modelValue']('RESERVED'); await nextTick()
+    fill(v); v.all('select')[2].props['onUpdate:modelValue']('RESERVED'); await nextTick()
     await v.find('form').props.onSubmit({ preventDefault() {} }); await nextTick()
     const query = new URL(calls[0], 'http://test')
     assert.equal(query.pathname, '/api/m1/v1/operations/reservations')
