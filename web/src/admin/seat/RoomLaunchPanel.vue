@@ -32,13 +32,14 @@ async function saveConfig() {
   busy.value = true; error.value = ''; notice.value = ''
   const body = { value: minutes.value }, actor = identitySession.profile.value?.id
   try {
-    await configIntent.run({ key, missing: missing.value, body }, idem => missing.value
-      ? http.post('/api/d/identity/v1/configs/' + key + ':initialize', body, { idempotencyKey: idem })
-      : http.put('/api/d/identity/v1/configs/' + key, body, { idempotencyKey: idem }))
+    const saved = await configIntent.run({ key, missing: missing.value, body }, idem => missing.value
+      ? http.post<{ value: number; version: number }>('/api/d/identity/v1/configs/' + key + ':initialize', body, { idempotencyKey: idem })
+      : http.put<{ value: number; version: number }>('/api/d/identity/v1/configs/' + key, body, { idempotencyKey: idem }))
     if (!alive || actor !== identitySession.profile.value?.id) return
+    config.value = saved; missing.value = false
     configIntent.reset(); notice.value = '时长已保存；审批流程仍需单独配置。'; await load()
-  } catch (e) { if (alive) error.value = e instanceof Error ? e.message : '保存失败' }
-  finally { if (alive) busy.value = false }
+  } catch (e) { if (alive && actor === identitySession.profile.value?.id) error.value = e instanceof Error ? e.message : '保存失败' }
+  finally { if (alive && actor === identitySession.profile.value?.id) busy.value = false }
 }
 async function saveFlow() {
   if (!canFlow.value || busy.value || approver.value < 1) return
@@ -48,8 +49,8 @@ async function saveFlow() {
     await flowIntent.run(body, idem => http.put('/api/m2/v2/approval-flows/' + props.room.roomId, body, { idempotencyKey: idem }))
     if (!alive || actor !== identitySession.profile.value?.id) return
     flowIntent.reset(); notice.value = '单级流程已保存。全局多级规则优先匹配，最终以申请预检为准。'
-  } catch (e) { if (alive) error.value = e instanceof Error ? e.message : '流程保存失败' }
-  finally { if (alive) busy.value = false }
+  } catch (e) { if (alive && actor === identitySession.profile.value?.id) error.value = e instanceof Error ? e.message : '流程保存失败' }
+  finally { if (alive && actor === identitySession.profile.value?.id) busy.value = false }
 }
 onMounted(() => void load())
 onBeforeUnmount(() => { alive = false })
