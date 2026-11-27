@@ -2,7 +2,7 @@ import { computed, reactive, ref } from 'vue'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { createIntent } from '@/admin/identity/intent'
-import { describe, PAGE_SIZE, cancellable, root, type Booking, type BookingPage, type TimelineRecord } from './types'
+import { describe, PAGE_SIZE, cancellable, root, type Booking, type BookingPage, type TimelineRecord, type SyncPending } from './types'
 
 export function useRoomBooking() {
   const form = reactive({ roomId: 0, date: '', fromHour: '09', toHour: '10', purpose: '', expectedAttendees: 1, contactPhone: '' })
@@ -72,11 +72,14 @@ export function useRoomBooking() {
     const id = actor(); busy.value = true; error.value = ''; notice.value = ''
     try {
       const result = await cancellation.run({ bookingId: booking.bookingId, status: booking.status }, key =>
-        http.post<Booking>(`${root}/room-bookings/${booking.bookingId}:cancel`, {}, { idempotencyKey: key }))
+        http.post<Booking | SyncPending>(`${root}/room-bookings/${booking.bookingId}:cancel`, {}, { idempotencyKey: key }))
       if (!current(id)) return
-      cancellation.reset(); notice.value = result.status.startsWith('CANCEL_PENDING_L')
-        ? `申请 #${booking.bookingId} 已提交撤销审批，原占用保留至末级通过。`
-        : `申请 #${booking.bookingId} 已撤销。`
+      cancellation.reset()
+      notice.value = 'code' in result && result.code === 'DOWNSTREAM_SYNC_PENDING'
+        ? `申请 #${booking.bookingId} 的撤销已保存，资源释放待同步确认，请稍后刷新。`
+        : 'status' in result && result.status.startsWith('CANCEL_PENDING_L')
+          ? `申请 #${booking.bookingId} 已提交撤销审批，原占用保留至末级通过。`
+          : `申请 #${booking.bookingId} 已撤销。`
       await load(); if (detail.value?.bookingId === booking.bookingId) await open(booking.bookingId)
     } catch (failure) { if (current(id)) error.value = describe(failure) }
     finally { if (current(id)) busy.value = false }
