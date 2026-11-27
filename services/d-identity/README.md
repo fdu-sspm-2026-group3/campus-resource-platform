@@ -17,7 +17,30 @@ P4提供方代码、网页、凭据生命周期和本机开发验收已完成；
 
 ## 本服务负责的接口
 
-登录 / me / JWKS / authorize / audit-events / configs
+注册 / 登录 / me / JWKS / authorize / audit-events / configs
+
+## 普通学生自主注册（REQ-D-018）
+
+`POST /api/d/identity/v1/auth/register` 是公开入口，必需 `Idempotency-Key`，
+正文只接受 `username`、`displayName`、`password`。账号为3–64位字母、数字、
+下划线或连字符，首位须为字母或数字；密码至少12字符，UTF-8不超过72字节。
+成功返回201和账号编号、账号名、显示名，不签发令牌；随后使用登录接口。
+
+新账号只绑定有效内置STUDENT，院系为空。教师、审批、维修及管理权限由管理员
+核实后维护，注册接口不接受角色或院系。学生角色配置异常时返回503并停止开通。
+账号、角色、最小注册历史和首次回执原子提交，同键重试返回首次结果；
+重放仍检查当前密码、启用及删除状态。重复或已删除账号名返回409。
+
+新增V7注册预算表，不修改旧迁移。默认每600秒连接来源20次、全局100次，
+可通过 `IDENTITY_REGISTRATION_SOURCE_LIMIT`、`IDENTITY_REGISTRATION_GLOBAL_LIMIT`、
+`IDENTITY_REGISTRATION_WINDOW_SECONDS` 配置。来源摘要使用独立HMAC保护，
+不保存明文IP；拒绝请求也计数。来源使用实际连接地址，不信任转发头，
+反向代理下同一代理共享来源预算，正式开放前应按流量配置。
+
+界面 `/register` 不携带浏览器旧令牌，保留已有会话；确认密码、稳定重试意图、
+成功清空口令均纳入身份网页门禁。真实PostgreSQL/HTTP测试10项通过，
+覆盖并发、原子回滚、权限注入、角色异常、重放及来源限流。邮箱验证、
+密码找回和学校统一身份认证没有接入供应方，本轮不宣称已核验校园身份。
 
 ## 查询当前账号（REQ-D-002）
 
