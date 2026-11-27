@@ -6,6 +6,7 @@ import { describe, PAGE_SIZE, cancellable, root, type Booking, type BookingPage,
 import { nextHour } from '@/student/seat/seatApi'
 type Room = { roomId: number; name: string; location: string; capacity?: number; visibility?: string; roomType?: string; active: boolean }
 type Preview = { roomId: number; maxMinutes: number; bookable: boolean; approvalChain: { level: number; approverId: number; timeoutMinutes: number }[] }
+type Opening = { roomId: number; date: string; available: boolean; windows: { from: string; to: string }[]; exceptionReason?: string | null }
 
 export function useRoomBooking() {
   const initial = nextHour()
@@ -15,6 +16,7 @@ export function useRoomBooking() {
   const items = ref<Booking[]>([]), rooms = ref<Room[]>([])
   const selectedRoom = computed(() => rooms.value.find(r => r.roomId === form.roomId))
   const preview = ref<Preview | null>(null), previewError = ref(''), previewBusy = ref(false)
+  const opening = ref<Opening | null>(null), openingError = ref(''), openingBusy = ref(false)
   const total = ref(0), page = ref(1), filter = ref('')
   const detail = ref<Booking | null>(null), records = ref<TimelineRecord[]>([])
   const busy = ref(false), loading = ref(false), error = ref(''), notice = ref(''), roomError = ref('')
@@ -23,7 +25,21 @@ export function useRoomBooking() {
   let alive = true, listVersion = 0, detailVersion = 0
   const actor = () => identitySession.profile.value?.id
   const current = (id: number | undefined) => alive && id !== undefined && id === actor()
-  let previewVersion = 0
+  let previewVersion = 0, openingVersion = 0
+  const stopOpening = watch(() => [form.roomId, form.date], () => {
+    openingVersion++; opening.value = null; openingError.value = ''; openingBusy.value = false
+  }, { flush: 'sync' })
+  async function loadWindows() {
+    const room = form.roomId, date = form.date, id = actor(), version = ++openingVersion
+    opening.value = null; openingError.value = ''
+    if (!room || !date) return
+    openingBusy.value = true
+    try {
+      const result = await http.get<Opening>(`/api/d/space/v2/consumer/rooms/${room}/open-windows?` + new URLSearchParams({ date }))
+      if (current(id) && version === openingVersion && room === form.roomId && date === form.date) opening.value = result
+    } catch (failure) { if (current(id) && version === openingVersion) openingError.value = describe(failure) }
+    finally { if (current(id) && version === openingVersion) openingBusy.value = false }
+  }
   const stopPreview = watch(() => [form.roomId, form.date, form.fromHour, form.toHour, form.purpose], () => {
     previewVersion++; preview.value = null; previewError.value = ''; previewBusy.value = false
   }, { flush: 'sync' })
@@ -80,7 +96,7 @@ export function useRoomBooking() {
       const result = await intent.run(body, key => http.post<Booking>(root + '/room-bookings', body, { idempotencyKey: key }))
       if (!current(id)) return
       intent.reset(); form.contactPhone = ''; notice.value = `申请 #${result.bookingId} 已提交，等待审批。`
-      page.value = 1; await load()
+      page.value = 1; await load(); await open(result.bookingId)
     } catch (failure) { if (current(id)) error.value = describe(failure) }
     finally { if (current(id)) busy.value = false }
   }
@@ -114,6 +130,7 @@ export function useRoomBooking() {
     finally { if (current(id)) busy.value = false }
   }
   return { form, rooms, selectedRoom, preview, previewError, previewBusy, checkPreview,
+    opening, openingError, openingBusy, loadWindows,
     items, total, page, filter, detail, records, busy, loading, error, notice, roomError, canSubmit,
-    load, loadRooms, submit, open, cancel, dispose() { alive = false; listVersion++; detailVersion++; previewVersion++; stopPreview() } }
+    load, loadRooms, submit, open, cancel, dispose() { alive = false; listVersion++; detailVersion++; previewVersion++; openingVersion++; stopPreview(); stopOpening() } }
 }

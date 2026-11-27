@@ -10,10 +10,12 @@ const model = useRoomBooking()
 const route = useRoute()
 function openQuery() { const id = Number(route?.query.bookingId); if (Number.isSafeInteger(id) && id > 0) void model.open(id) }
 const { form, rooms, selectedRoom, preview, previewError, previewBusy,
+  opening, openingError, openingBusy,
   items, total, page, filter, detail, records, busy, loading, error, notice, roomError, canSubmit } = model
 const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'))
 onMounted(() => { void model.load(); void model.loadRooms(); openQuery() })
 watch(() => route?.query.bookingId, openQuery)
+watch(() => [form.roomId, form.date], () => void model.loadWindows())
 onBeforeUnmount(model.dispose)
 function changePage(delta: number) { page.value += delta; void model.load() }
 function changeFilter() { page.value = 1; void model.load() }
@@ -39,6 +41,10 @@ function changeFilter() { page.value = 1; void model.load() }
         <div class="m2-wide csp-callout" v-if="selectedRoom">
           <strong>{{ selectedRoom.name }} · {{ selectedRoom.location }}</strong>
           <p>容量 {{ selectedRoom.capacity ?? '暂不可读' }} 人 · {{ selectedRoom.visibility === 'DEPARTMENT' ? '院系空间' : '校级空间' }} · {{ selectedRoom.roomType }}</p>
+          <p v-if="openingBusy" role="status">正在读取所选日期的开放安排…</p>
+          <p v-if="openingError" role="alert">{{ openingError }} <button type="button" @click="model.loadWindows">重试</button></p>
+          <p v-if="opening">当日计划开放：{{ opening.windows.length ? opening.windows.map(w => `${w.from}–${w.to}`).join('、') : '关闭' }}
+            <span v-if="opening.exceptionReason"> · {{ opening.exceptionReason }}</span>。实际冲突由预检与提交确认。</p>
           <button type="button" class="csp-btn" :disabled="previewBusy" @click="model.checkPreview">{{ previewBusy ? '检查中…' : '检查时段与审批流程' }}</button>
           <p v-if="previewError" role="alert">{{ previewError }}</p>
           <template v-if="preview"><p>当前时段可申请，最长 {{ preview.maxMinutes }} 分钟。预检不占用资源，提交时再次校验。</p>
