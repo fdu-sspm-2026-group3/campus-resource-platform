@@ -3,6 +3,8 @@ import { onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoomApproval } from './model'
 import { campusTime, PAGE_SIZE, pending, statuses, statusLabel, syncLabels } from '@/student/room-booking/types'
 import Detail from '@/student/room-booking/Detail.vue'
+import RuleEditor from './RuleEditor.vue'
+import PersonPicker from '@/shared/components/PersonPicker.vue'
 import '@/student/room-booking/booking.css'
 const model = useRoomApproval()
 const { items, total, page, filter, detail, records, reason, opinion, error, notice, busy, loading, allowed,
@@ -15,7 +17,7 @@ function changeFilter() { page.value = 1; void model.load() }
 </script>
 <template>
   <section class="m2-page">
-    <h1>教室申请审批</h1>
+    <h2>教室申请审批</h2>
     <p v-if="!allowed && !manager">当前账号没有教室审批权限。</p>
     <template v-if="allowed || manager">
       <p>列表仅包含当前账号可见的申请。打开详情后，当前指定审批人可通过或驳回。</p>
@@ -37,11 +39,10 @@ function changeFilter() { page.value = 1; void model.load() }
         <div class="m2-actions"><button class="csp-btn" :disabled="loading || page === 1" @click="changePage(-1)">上一页</button>
           <span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="csp-btn" :disabled="loading || page * PAGE_SIZE >= total" @click="changePage(1)">下一页</button></div>
       </section>
-      <section v-if="manager" class="m2-panel m2-form">
+      <details v-if="manager" class="m2-panel">
+        <summary>流程配置与异常处理</summary>
         <h2>审批规则 <span v-if="ruleVersion">版本 #{{ ruleVersion }}</span></h2>
-        <p>按类型、用途与分钟范围匹配；ANY 表示任意。priority 越大优先，最高优先级歧义拒绝。每条规则 1–8 级，须填真实审批用户 ID 与每级 timeoutMinutes。</p>
-        <p>格式：{"rules":[{"roomType":"ANY","purpose":"ANY","priority":1,"minMinutes":60,"maxMinutes":120,"nodes":[{"approverId":真实用户ID,"timeoutMinutes":60}]}]}</p>
-        <label class="m2-wide">有效规则<textarea v-model="ruleDraft" rows="12" :disabled="managementBusy" /></label>
+        <RuleEditor v-model="ruleDraft" :disabled="managementBusy" />
         <div class="m2-actions"><button class="csp-btn" :disabled="managementBusy" @click="model.saveRules">保存规则</button>
           <button class="csp-btn" :disabled="managementBusy" @click="model.loadManagement">刷新规则与队列</button></div>
         <h2>待补偿</h2>
@@ -53,7 +54,7 @@ function changeFilter() { page.value = 1; void model.load() }
         </li></ul>
         <label>接管申请 ID<input v-model.number="lookupId" type="number" min="1" /></label>
         <button class="csp-btn" :disabled="lookupId < 1 || busy" @click="model.open(lookupId)">查询申请</button>
-      </section>
+      </details>
       <Detail v-if="detail" :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
       <section v-if="detail && model.canOperate(detail)" class="m2-panel m2-form">
         <h2>处理申请 #{{ detail.bookingId }}</h2>
@@ -67,7 +68,7 @@ function changeFilter() { page.value = 1; void model.load() }
       <section v-if="detail && pending(detail) && (model.canOperate(detail) || manager)" class="m2-panel m2-form">
         <h2>转交当前节点</h2>
         <fieldset :disabled="busy">
-          <label>目标审批用户 ID<input v-model.number="targetApprover" type="number" min="1" /></label>
+          <label>目标审批人<PersonPicker v-model="targetApprover" permission="ROOM_BOOKING_APPROVE" /></label>
           <label>理由（至少五字）<textarea v-model="transferReason" /></label>
           <button v-if="model.canOperate(detail)" class="csp-btn" @click="model.transfer(detail, false)">转交</button>
           <button v-if="manager" class="csp-btn" @click="model.transfer(detail, true)">管理员接管指派</button>
