@@ -96,3 +96,43 @@ test('req_d_019_profile_discards_old_login_responses_and_private_form', async ()
   state.dispose()
   identitySession.profile.value = null
 })
+test('req_d_019_account_page_exposes_editable_details_security_and_preferences', async () => {
+  const { identitySession } = await server.ssrLoadModule('/src/shared/auth/session.ts')
+  identitySession.profile.value = { id: 2, username: 'fixture', displayName: '原昵称', roles: ['STUDENT'], permissions: ['SEAT_BOOK'] }
+  globalThis.fetch = async path => String(path).includes('/consumer/rooms') ? json([]) : json(own())
+  const Page = (await server.ssrLoadModule('/src/shared/workspace/Account.vue')).default
+  const view = mount(Page, resolve('web/src/shared/workspace/Account.vue'))
+  try {
+    await new Promise(resolve => setTimeout(resolve, 10)); await nextTick()
+    for (const label of ['保存资料', '取消修改', '修改密码', '默认工作台', '常用教室', '插座偏好', '未验证']) assert.ok(view.text().includes(label), label)
+    assert.ok(view.all('input').some(node => node.props.autocomplete === 'nickname'))
+    assert.ok(!view.all('select').some(node => node.props.name === 'role' || node.props.name === 'departmentId'))
+  } finally { view.app.unmount(); identitySession.profile.value = null }
+})
+test('req_m1_013_calendar_export_escapes_user_text_and_uses_actual_booking_times', async () => {
+  const { bookingCalendar } = await server.ssrLoadModule('/src/shared/calendar/booking.ts')
+  const calendar = bookingCalendar({ reservationId: 7, roomName: '教室;\n恶意标题', seatNo: 'A,01',
+    timeFrom: '2026-11-29T01:00:00Z', timeTo: '2026-11-29T02:00:00Z', status: 'RESERVED' })
+  assert.ok(calendar.includes('DTSTART:20261129T010000Z'))
+  assert.ok(calendar.includes('教室\\;\\n恶意标题'))
+  assert.equal(calendar.split('BEGIN:VEVENT').length, 2)
+  assert.throws(() => bookingCalendar({ reservationId: 7, timeFrom: 'invalid', timeTo: 'invalid' }))
+})
+test('req_m2_003_session_drafts_omit_contacts_and_are_cleared_on_actor_change', async () => {
+  const { useSessionDraft } = await server.ssrLoadModule('/src/shared/forms/drafts.ts')
+  const { identitySession } = await server.ssrLoadModule('/src/shared/auth/session.ts')
+  const { reactive } = await server.ssrLoadModule('/node_modules/vue/dist/vue.runtime.esm-bundler.js')
+  identitySession.profile.value = { id: 2 }
+  const form = reactive({ purpose: '社团讨论', contactPhone: '13800138000' })
+  const draft = useSessionDraft('fixture', form, ['purpose'])
+  form.purpose = '草稿内容'; await nextTick(); draft.dispose()
+  const fresh = reactive({ purpose: '', contactPhone: '' })
+  const restored = useSessionDraft('fixture', fresh, ['purpose'])
+  assert.equal(restored.available.value, true)
+  restored.restore()
+  assert.equal(fresh.purpose, '草稿内容'); assert.equal(fresh.contactPhone, '')
+  identitySession.profile.value = { id: 99 }
+  await nextTick()
+  assert.equal(restored.available.value, false)
+  restored.dispose(); identitySession.profile.value = null
+})
