@@ -70,6 +70,17 @@ class SeatExpiryTest {
                 Long.class,seat,Timestamp.from(start),Timestamp.from(start.plusSeconds(3600)),status);
     }
     String state(long id) {return jdbc.queryForObject("SELECT status FROM seat_reservation WHERE id=?",String.class,id);}
+    @Test void req_m1_006_savedDeadlineSurvivesCurrentConfigChangesAndOutage() throws Exception {
+        long id=reservation(NOW.minusSeconds(900),"RESERVED");
+        jdbc.update("INSERT INTO reservation_creation(user_id,idempotency_key,request_hash,response) VALUES (900,?,?,CAST(? AS jsonb))",
+                "expiry-deadline-"+id,"test",JSON.writeValueAsString(Map.of("reservationId",id,"checkinDeadline",NOW.plusSeconds(300).toString())));
+        run("seatExpiryWorker");
+        assertThat(state(id)).isEqualTo("RESERVED");
+        configStatus=503; clock.time.set(NOW.plusSeconds(300));
+        run("seatExpiryWorker");
+        assertThat(state(id)).isEqualTo("VIOLATED");
+        assertThat(count("seat_violation")).isEqualTo(1);
+    }
     int count(String table) {return jdbc.queryForObject("SELECT count(*) FROM "+table,Integer.class);}
     @Test void req_m1_006_exactDeadlineReleasesAndRecordsExactlyOnceAcrossRestartSweep() throws Exception {
         long id=reservation(NOW.minusSeconds(900),"RESERVED");
