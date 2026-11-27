@@ -98,6 +98,44 @@ class OwnProfileHttpTest {
         read(token).andExpect(status().isForbidden());
     }
 
+    @Test void req_d_019_avatarRequiresMatchingDecodedFormatAndLimitedDimensions() throws Exception {
+        String token=login("demo.student","Demo#2026");
+        var image=new java.awt.image.BufferedImage(64,64,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var bytes=new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image,"png",bytes);
+        String encoded=java.util.Base64.getEncoder().encodeToString(bytes.toByteArray());
+        var request=profile(0,"头像用户"); request.put("avatar","data:image/png;base64,"+encoded);
+        save(token,"avatar-ok",request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatar").value("data:image/png;base64,"+encoded));
+        request=profile(1,"头像用户"); request.put("avatar","data:image/jpeg;base64,"+encoded);
+        save(token,"mismatch",request).andExpect(status().isBadRequest());
+        bytes.reset();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(257,1,
+                java.awt.image.BufferedImage.TYPE_INT_RGB),"png",bytes);
+        request=profile(1,"头像用户"); request.put("avatar","data:image/png;base64,"+
+                java.util.Base64.getEncoder().encodeToString(bytes.toByteArray()));
+        save(token,"too-wide",request).andExpect(status().isBadRequest());
+        read(token).andExpect(jsonPath("$.version").value(1));
+    }
+
+    @Test
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void req_d_020_passwordChangeRollsBackWhenMinimalEventCannotPersist() throws Exception {
+        mvc.perform(post(BASE+"/auth/register").header("Idempotency-Key","rollback-user")
+                .contentType(MediaType.APPLICATION_JSON).content(json.createObjectNode()
+                        .put("username","rollback_user").put("password","Original#2026!")
+                        .put("displayName","事务验证用户").toString())).andExpect(status().isCreated());
+        String token=login("rollback_user","Original#2026!");
+        jdbc.execute("ALTER TABLE identity_change ADD CONSTRAINT own_event_failure CHECK(action <> 'CHANGE_PASSWORD')");
+        try {
+            change(token,"rollback",json.createObjectNode().put("currentPassword","Original#2026!")
+                    .put("newPassword","Updated#2026!")).andExpect(status().isServiceUnavailable());
+            loginResponse("rollback_user","Original#2026!","still-original").andExpect(status().isOk());
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM login_receipt WHERE scope=?",
+                    Long.class,"own:"+id("rollback_user")+":password")).isZero();
+        } finally { jdbc.execute("ALTER TABLE identity_change DROP CONSTRAINT own_event_failure"); }
+    }
+
     @Test void req_d_020_passwordChecksCurrentSecretAndKeepsReceiptSafe() throws Exception {
         String token=login("demo.student","Demo#2026");
         var request=json.createObjectNode().put("currentPassword","Demo#2026")
