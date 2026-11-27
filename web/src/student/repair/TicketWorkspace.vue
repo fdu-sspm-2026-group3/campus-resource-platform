@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { statusLabels, categoryLabels } from './repairApi'
 import { useTicketWorkflow } from './workflow'
 const model = useTicketWorkflow()
-const { items, total, page, filter, detail, records, note, repairNote, reason, score, comment,
+const route = useRoute()
+const { items, total, page, filter, queue, detail, records, note, repairNote, reason, score, comment,
   loading, busy, error, notice, readAllowed } = model
 function filterChanged() { page.value = 0; void model.load() }
 function move(delta: number) { page.value += delta; void model.load() }
-onMounted(() => { void model.load() })
+function openQuery() { const id = Number(route?.query.ticketId); if (Number.isSafeInteger(id) && id > 0) void model.open(id) }
+onMounted(() => { void model.load(); openQuery() })
+watch(() => route?.query.ticketId, openQuery)
 onBeforeUnmount(model.dispose)
 defineExpose({ refresh: model.load })
 </script>
@@ -26,6 +30,9 @@ defineExpose({ refresh: model.load })
           <option v-for="(label, value) in statusLabels" :key="value" :value="value">{{ label }}</option>
         </select>
       </label>
+      <label>工单范围<select v-model="queue" @change="filterChanged">
+        <option value="assigned">派给我的维修</option><option value="reported">我上报的故障</option>
+        <option value="related">全部相关工单</option></select></label>
       <p v-if="error" role="alert" class="repair__error">{{ error }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="loading">加载中…</p>
