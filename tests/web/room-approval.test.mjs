@@ -52,6 +52,14 @@ test('req_m2_003_only_current_designated_approver_can_send_actions', async () =>
   await model.operate(other, 'approve')
   assert.equal(writes, 0)
 })
+test('req_m2_007_approval_default_requests_server_pending_scope', async () => {
+  const model = await state()
+  let url
+  globalThis.fetch = async path => { url = String(path); return json({ items: [], total: 0 }) }
+  await model.load()
+  assert.equal(new URL(url, 'http://test').searchParams.get('pendingForMe'), 'true')
+  model.dispose()
+})
 test('req_m2_004_short_rejection_never_sent_and_valid_reason_is_preserved', async () => {
   const model = await state()
   const bodies = []
