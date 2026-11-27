@@ -32,8 +32,8 @@ P4提供方代码、网页、凭据生命周期和本机开发验收已完成；
 重放仍检查当前密码、启用及删除状态。重复或已删除账号名返回409。
 
 新增V7注册预算表，不修改旧迁移。默认每600秒连接来源20次、全局100次，
-可通过 `IDENTITY_REGISTRATION_SOURCE_LIMIT`、`IDENTITY_REGISTRATION_GLOBAL_LIMIT`、
-`IDENTITY_REGISTRATION_WINDOW_SECONDS` 配置。来源摘要使用独立HMAC保护，
+可通过 `D_IDENTITY_REGISTRATION_SOURCE_LIMIT`、`D_IDENTITY_REGISTRATION_GLOBAL_LIMIT`、
+`D_IDENTITY_REGISTRATION_WINDOW_SECONDS` 配置。来源摘要使用独立HMAC保护，
 不保存明文IP；拒绝请求也计数。来源使用实际连接地址，不信任转发头，
 反向代理下同一代理共享来源预算，正式开放前应按流量配置。
 
