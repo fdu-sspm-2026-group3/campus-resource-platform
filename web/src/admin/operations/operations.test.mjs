@@ -18,13 +18,19 @@ const report = { version: 'v1', timezone: 'Asia/Shanghai', from: '2026-11-25', t
 test('req_m1_011_statistics_today_shortcut_uses_one_campus_day', async () => {
   session.profile.value = profile(['STATISTICS_READ'])
   const Page = (await server.ssrLoadModule('/src/admin/operations/Statistics.vue')).default
-  globalThis.fetch = async path => path.includes('/consumer/rooms') ? json([]) : json(report)
+  const calls = []
+  globalThis.fetch = async path => {
+    if (path.includes('/consumer/rooms')) return json([])
+    calls.push(path); return json(report)
+  }
   const view = mount(Page, 'web/src/admin/operations/Statistics.vue')
   try {
     const button = view.find('button', '今日')
     assert.ok(button, '需要可直接使用的今日范围')
     button.props.onClick(); await nextTick()
-    const dates = view.all('input').slice(0, 2).map(input => input.props.value)
+    await view.find('form').props.onSubmit({ preventDefault() {} })
+    const query = new URL(calls[0], 'http://fixture')
+    const dates = [query.searchParams.get('from'), query.searchParams.get('to')]
     assert.equal((Date.parse(dates[1]) - Date.parse(dates[0])) / 86400000, 1)
   } finally { view.app.unmount() }
 })
