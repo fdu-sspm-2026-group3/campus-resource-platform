@@ -16,6 +16,47 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /room-booking-preview:
+    get:
+      operationId: previewRoomBookingV2
+      summary: 查看教室申请配置和当前时段可用性
+      description: |
+        调用人须当前ROOM_BOOKING_SUBMIT。只读、不写申请和副作用，使用已有M1
+        可用性与M2规则选择器，最终提交仍重新校验。返回当前时长及流程节点，
+        不返回审批人联系方式。缺少配置/规则或冲突使用现有错误码，不假定可申请。
+      parameters:
+        - {name: roomId, in: query, required: true, schema: {type: integer, minimum: 1}}
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: purpose, in: query, required: true, schema: {type: string, minLength: 1}}
+      responses:
+        '200':
+          description: 当前只读预检
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roomId, room, maxMinutes, approvalChain, bookable]
+                properties:
+                  roomId: {type: integer}
+                  room: {type: object, additionalProperties: true}
+                  maxMinutes: {type: integer, minimum: 60}
+                  bookable: {type: boolean}
+                  approvalChain:
+                    type: array
+                    items:
+                      type: object
+                      required: [level, approverId, timeoutMinutes]
+                      properties:
+                        level: {type: integer}
+                        approverId: {type: integer}
+                        timeoutMinutes: {type: integer}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+        '404': {description: RESOURCE_NOT_FOUND}
+        '409': {description: ROOM_TIME_CONFLICT或APPROVAL_RULE_AMBIGUOUS}
+        '503': {description: UPSTREAM_UNAVAILABLE}
   /approval-flows/{roomId}:
     parameters: [{ $ref: "#/components/parameters/RoomId" }]
     put:
