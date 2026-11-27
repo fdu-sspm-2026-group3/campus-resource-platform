@@ -1,20 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useSpaceManagement } from './model'
 import OpeningRulesEditor from './OpeningRulesEditor.vue'
 import RoomLaunchPanel from './RoomLaunchPanel.vue'
 const state = useSpaceManagement()
 const { canManage, rooms, seats, selected, form, editing, seatId, seatForm, batch, reason, error, notice,
-  busy, loading, deleteConfirmed, seatDeleteConfirmed } = state
+  busy, loading, readiness, deleteConfirmed, seatDeleteConfirmed } = state
 onMounted(state.refresh)
+onBeforeUnmount(state.dispose)
 const step = ref('basic')
 const steps = [{ key: 'basic', label: '基础信息' }, { key: 'opening', label: '开放安排' },
   { key: 'seats', label: '座位管理' }, { key: 'application', label: '申请配置' }]
-const readiness = computed(() => [
-  { label: '教室登记', done: Boolean(selected.value) },
-  { label: '计划开放窗口', done: form.weeklyOpenWindows.some(rule => rule.windows.length) },
-  { label: '至少一个启用座位', done: seats.value.some(seat => seat.active) },
-])
 </script>
 <template>
   <section class="csp-card space-admin">
