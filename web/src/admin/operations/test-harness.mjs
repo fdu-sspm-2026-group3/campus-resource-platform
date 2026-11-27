@@ -16,6 +16,7 @@ export function mount(Page, filename) {
   const { parse, compileScript, compileTemplate } = require('@vue/compiler-sfc')
   function compile(component, sourceFile) {
   if (component.render) return
+  if (!sourceFile) throw new Error('真实组件模板文件缺失')
   const { descriptor } = parse(readFileSync(sourceFile, 'utf8'))
   const script = compileScript(descriptor, { id: sourceFile })
   const compiled = compileTemplate({ source: descriptor.template.content, id: sourceFile, filename: sourceFile,

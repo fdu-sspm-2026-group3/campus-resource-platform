@@ -347,9 +347,9 @@ test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状�
 	@node --import ./tests/web/http-context.mjs --test tests/web/request-key.test.mjs tests/web/registration.test.mjs
 
 .PHONY: test-web-room-booking
- .PHONY: test-web-product
+.PHONY: test-web-product
 test-web-product: ## 验证任务流程、签到窗口与自动座位搜索
-	@node --test tests/web/product-flows.test.mjs
+	@node --test tests/web/product-flows.test.mjs tests/web/product-components.test.mjs
 
 test-web-room-booking: ## 验证教室申请审批页面的Vue行为与请求意图
 	@node --test tests/web/room-booking.test.mjs tests/web/room-approval.test.mjs \
@@ -364,7 +364,7 @@ test-web-notifications: ## 验证本人通知中心、渠道偏好和模板写�
 	@node --test web/src/student/notifications/notifications.test.mjs \
 	  web/src/admin/notify/template-idempotency.test.mjs
 
-check: test-web-room-booking test-web-ticket
+check: test-web-room-booking test-web-ticket test-web-product
 
 check-web: ## 检查前端 TypeScript 类型
 	@cd web && npm run type-check
