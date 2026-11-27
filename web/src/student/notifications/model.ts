@@ -1,5 +1,6 @@
 import { ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
+import { newRequestKey } from '@/shared/api/request-key'
 import { notificationsApi, describeNotificationError } from '@/shared/api/notifications'
 import type { InboxMessage, NotifyChannel, ChannelInfo } from '@/shared/api/notifications'
 
@@ -50,7 +51,7 @@ export function useNotifications() {
     const user = userId()
     if (!user || item.readAt || reading.value.includes(item.messageId)) return
     const run = generation
-    const key = readKeys.get(item.messageId) ?? crypto.randomUUID()
+    const key = readKeys.get(item.messageId) ?? newRequestKey()
     readKeys.set(item.messageId, key)
     readRequests.set(item.messageId, key)
     reading.value = [...reading.value, item.messageId]; error.value = ''
@@ -74,7 +75,7 @@ export function useNotifications() {
     const user = userId()
     if (!user || saving.value) return
     const order = [...channels.value], serialized = JSON.stringify(order), run = generation
-    if (preferenceIntent?.order !== serialized) preferenceIntent = { order: serialized, key: crypto.randomUUID() }
+    if (preferenceIntent?.order !== serialized) preferenceIntent = { order: serialized, key: newRequestKey() }
     const key = preferenceIntent.key
     preferenceRequest = key
     saving.value = true; error.value = ''
