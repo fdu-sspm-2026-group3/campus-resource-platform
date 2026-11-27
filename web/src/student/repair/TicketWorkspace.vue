@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import RoomLabel from '@/shared/components/RoomLabel.vue'
+import PersonLabel from '@/shared/components/PersonLabel.vue'
+import BusinessPeople from '@/shared/components/BusinessPeople.vue'
 import { actionLabel } from '@/shared/workspace/labels'
 import { statusLabels, categoryLabels } from './repairApi'
 import { useTicketWorkflow } from './workflow'
@@ -52,11 +54,14 @@ defineExpose({ refresh: model.load })
         <button type="button" :disabled="loading || (page + 1) * model.pageSize >= total" @click="move(1)">下一页</button>
       </nav>
       <DetailDialog v-if="detail" :title="detail.ticketNo" @close="detail = null">
+        <BusinessPeople kind="ticket" :record-id="detail.ticketId">
         <header class="tw__head"><h3>{{ detail.ticketNo }}</h3>
           <button type="button" @click="model.open(detail.ticketId)">刷新详情</button>
         </header>
         <p>{{ statusLabels[detail.status] }} · <RoomLabel :room-id="detail.roomId" /></p>
         <p>{{ detail.description }}</p>
+        <p>上报人：<PersonLabel :person-id="detail.reporterId" /> · 处理人：
+          <PersonLabel v-if="detail.assigneeId" :person-id="detail.assigneeId" /><span v-else>等待派单</span></p>
         <p v-if="detail.repairNote">维修说明：{{ detail.repairNote }}</p>
         <div v-if="detail.rating" class="csp-callout">
           <strong>已评价 · {{ detail.rating.score }} 星</strong>
@@ -83,8 +88,9 @@ defineExpose({ refresh: model.load })
         <h3>流转时间线</h3>
         <ol><li v-for="(record, index) in records" :key="index">
           {{ new Date(record.occurredAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) }} · {{ actionLabel(record.action) }}
-          · {{ record.operatorId ? `操作人 ${record.operatorId}` : '系统' }} {{ record.note }}
+          · <PersonLabel v-if="record.operatorId" :person-id="record.operatorId" /><span v-else>系统</span> {{ record.note }}
         </li></ol>
+        </BusinessPeople>
       </DetailDialog>
     </template>
   </section>
