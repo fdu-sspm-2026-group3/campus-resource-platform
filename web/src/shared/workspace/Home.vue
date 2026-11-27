@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { mayVisit, workspaces } from '@/shared/auth/policy'
-import { formatRange, formatTime, type Booking, type BookingPage } from '@/student/seat/seatApi'
+import { formatRange, formatTime, type BookingPage } from '@/student/seat/seatApi'
 import { statusLabel, currentChain, type Booking as Application } from '@/student/room-booking/types'
 import { statusLabels, type FaultCategory } from '@/student/repair/repairApi'
 const route = useRoute()
