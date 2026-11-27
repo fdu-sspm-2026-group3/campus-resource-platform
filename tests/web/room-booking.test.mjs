@@ -57,6 +57,18 @@ test('req_m2_002_application_room_choices_include_campus_consumer_resources', as
     assert.equal(paths[0], '/api/d/space/v2/consumer/rooms?active=true')
   } finally { model.dispose() }
 })
+test('req_m2_006_open_window_read_discards_old_room_and_date_response', async () => {
+  const model = await state()
+  let release
+  globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+  model.form.roomId = 7
+  const pending = model.loadWindows()
+  model.form.roomId = 8
+  release(json({ roomId: 7, date: model.form.date, available: true, windows: [{ from: '08:00', to: '22:00' }] }))
+  await pending
+  assert.equal(model.opening.value, null)
+  model.dispose()
+})
 
 test('req_m2_002_real_vue_exposes_application_form_and_history', async () => {
   session.profile.value = profile(['ROOM_BOOKING_SUBMIT'])

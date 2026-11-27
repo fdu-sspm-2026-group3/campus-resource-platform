@@ -15,6 +15,19 @@ const getModel = async () => (await server.ssrLoadModule('/src/admin/operations/
 const report = { version: 'v1', timezone: 'Asia/Shanghai', from: '2026-11-25', to: '2026-11-26',
   rooms: [{ roomId: 7, openSeatHours: 0, reservedSeatHours: 0, utilizationRate: null,
     completedReservations: 4, activeSeatCount: 0, turnoverRate: null, violationCount: 6, peakHours: [] }] }
+test('req_m1_011_statistics_today_shortcut_uses_one_campus_day', async () => {
+  session.profile.value = profile(['STATISTICS_READ'])
+  const Page = (await server.ssrLoadModule('/src/admin/operations/Statistics.vue')).default
+  globalThis.fetch = async path => path.includes('/consumer/rooms') ? json([]) : json(report)
+  const view = mount(Page, 'web/src/admin/operations/Statistics.vue')
+  try {
+    const button = view.find('button', '今日')
+    assert.ok(button, '需要可直接使用的今日范围')
+    button.props.onClick(); await nextTick()
+    const dates = view.all('input').slice(0, 2).map(input => input.props.value)
+    assert.equal((Date.parse(dates[1]) - Date.parse(dates[0])) / 86400000, 1)
+  } finally { view.app.unmount() }
+})
 test('req_m1_011_statistics_defaults_to_seven_campus_days', async () => {
   session.profile.value = profile(['STATISTICS_READ'])
   const model = await getModel()
