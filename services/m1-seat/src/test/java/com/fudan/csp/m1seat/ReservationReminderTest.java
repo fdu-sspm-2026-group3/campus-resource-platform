@@ -63,6 +63,13 @@ class ReservationReminderTest {
                 .isEqualTo(NOW.plusSeconds(900));
         assertThat(HTTP.notifyBearer).isEqualTo("Bearer fixture-notify-token"); assertThat(HTTP.notifyCaller).isEqualTo("m1-seat");
     }
+    @Test void req_m1_007_graceReminderUsesSavedDeadlineAfterConfigShortened() throws Exception {
+        HTTP.window=20; long id=booking("stable-grace");
+        HTTP.window=5; clock.time.set(NOW.plusSeconds(600)); dispatch();
+        assertThat(HTTP.bodies).containsKey(key(id,"grace"));
+        assertThat(OffsetDateTime.parse(HTTP.bodies.get(key(id,"grace")).path("variables")
+                .path("checkinDeadline").asText()).toInstant()).isEqualTo(NOW.plusSeconds(1200));
+    }
     @Test void req_m1_007_graceOnlyAtDueAndBeforeCurrentDeadline() throws Exception {
         long id=booking("grace"); dispatch(); clock.time.set(NOW.plusSeconds(599)); dispatch();
         assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace")); clock.time.set(NOW.plusSeconds(600)); dispatch(); dispatch();
