@@ -24,6 +24,7 @@ paths:
         调用人须当前ROOM_BOOKING_SUBMIT。只读、不写申请和副作用，使用已有M1
         可用性与M2规则选择器，最终提交仍重新校验。返回当前时长及流程节点，
         不返回审批人联系方式。缺少配置/规则或冲突使用现有错误码，不假定可申请。
+        起止时刻与正式提交一致，必须为上海时区整点且开始早于结束。
       parameters:
         - {name: roomId, in: query, required: true, schema: {type: integer, minimum: 1}}
         - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
