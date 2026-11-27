@@ -24,7 +24,7 @@ export function useRegistration() {
     try {
       const body = { username: form.username.trim(), displayName: form.displayName.trim(), password: form.password }
       const result = await intent.run(body, key =>
-        http.post<RegistrationResult>('/api/d/identity/v1/auth/register', body, { idempotencyKey: key }))
+        http.post<RegistrationResult>('/api/d/identity/v1/auth/register', body, { idempotencyKey: key, anonymous: true }))
       form.password = ''; form.confirmPassword = ''
       return result
     } catch (failure) {

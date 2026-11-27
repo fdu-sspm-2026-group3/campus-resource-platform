@@ -56,6 +56,8 @@ export interface RequestOptions {
   signal?: AbortSignal
   /** 超时毫秒数，默认 {@link DEFAULT_TIMEOUT_MS}；传 0 表示不限时 */
   timeoutMs?: number
+  /** 公开入口可省略存储中的会话凭证，不影响已有会话。 */
+  anonymous?: boolean
 }
 
 /** 默认超时：不设会让后端未启动时 `loading` 永远为 true，页面卡死在「加载中…」。 */
@@ -69,6 +71,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     headers = {},
     signal,
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    anonymous = false,
   } = options
 
   const isWrite = method !== 'GET'
@@ -96,7 +99,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     finalHeaders['Idempotency-Key'] = idempotencyKey
   }
 
-  const token = localStorage.getItem('csp.token')
+  const token = anonymous ? null : localStorage.getItem('csp.token')
   if (token) {
     finalHeaders['Authorization'] = `Bearer ${token}`
   }
