@@ -52,7 +52,7 @@ function logout() {
         <h2>把下一段时间，留给专注</h2>
         <p class="m1-heading-note">选择你的自习时段，找到一处安静的好位置。</p>
       </div>
-      <span class="m1-heading-decoration" aria-hidden="true">✦</span>
+      <div class="m1-heading-end"><span class="m1-heading-decoration" aria-hidden="true">✦</span><button v-if="signedIn" class="m1-button m1-secondary" @click="logout">退出登录</button></div>
     </header>
     <nav class="m1-tabs" aria-label="座位预约功能">
       <RouterLink to="/student/seat">搜索与预约</RouterLink>

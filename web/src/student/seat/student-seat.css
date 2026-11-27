@@ -88,6 +88,7 @@
 .m1-kicker { color: #709180; letter-spacing: 2px; font-size: 9px; margin-bottom: 10px !important; }
 .m1-heading-note { color: #739080; font-size: 12px; margin-top: 8px !important; }
 .m1-heading-decoration { font-size: 70px; line-height: 1; color: #b7cfc0; padding-inline: 20px; }
+.m1-heading-end { display: flex; align-items: center; gap: 12px; }
 .m1-panel h2 { font-size: 1.05rem; display: flex; align-items: center; gap: 9px; }
 .m1-step { font-size: 10px; color: #7e9b90; background: #edf5f0; border-radius: 6px; padding: 4px 7px; }
 .m1-seat-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
