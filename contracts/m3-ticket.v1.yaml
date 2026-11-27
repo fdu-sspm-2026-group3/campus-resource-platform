@@ -482,6 +482,10 @@ paths:
         分页用 `page`（从 0 开始）+ `size`（默认 20，上限 100）。
       x-required-permission: TICKET_READ
       parameters:
+        - name: ownScope
+          in: query
+          description: related 默认相关工单；assigned 只取指派本人；reported 只取本人上报。均在分页前强制当前主体，管理员也不例外。
+          schema: { type: string, enum: [related, assigned, reported], default: related }
         - $ref: '#/components/parameters/RequestId'
         - name: status
           in: query
