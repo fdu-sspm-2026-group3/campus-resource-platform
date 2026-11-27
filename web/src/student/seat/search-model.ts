@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { http } from '@/shared/api/http'
+import { identitySession } from '@/shared/auth/session'
 import { errorMessage, futureStart, nextHour, readSeat, useSeatWrite,
   type Booking, type Power, type Room, type Seat, type WindowRange } from './seatApi'
 const FILTER_KEY = 'csp.seat.filters'
@@ -12,38 +13,45 @@ export function useSeatSearch() {
   const loading = ref(false), error = ref(''), booked = ref<Booking | null>(null)
   const { pending: saving, error: writeError, run } = useSeatWrite()
   const selectedRoom = computed(() => rooms.value?.find(r => r.roomId === roomId.value))
+  const actor = identitySession.profile.value?.id
+  const filterKey = FILTER_KEY + ':' + (actor ?? 'anonymous')
+  const currentActor = () => actor === identitySession.profile.value?.id
   let alive = true, revision = 0, readingRooms = false
   const stopTime = watch([date, hour, duration], () => {
     revision++; range.value = null; seats.value = null; selection.value = null
-  })
+  }, { flush: 'sync' })
   const stopFilter = watch([roomId, socket, floor, capacity], () => {
     selection.value = null
     if (!readingRooms && range.value) void findSeats()
-  })
+  }, { flush: 'sync' })
   function saveFilters() {
-    try { localStorage.setItem(FILTER_KEY, JSON.stringify({ date: date.value, hour: hour.value,
+    try { localStorage.setItem(filterKey, JSON.stringify({ date: date.value, hour: hour.value,
       duration: duration.value, socket: socket.value, floor: floor.value, capacity: capacity.value })) } catch { /* 存储不可用不影响查询。 */ }
   }
   async function initialize() {
     try {
-      const stored = JSON.parse(localStorage.getItem(FILTER_KEY) ?? 'null')
+      const stored = JSON.parse(localStorage.getItem(filterKey) ?? 'null')
       if (stored && typeof stored.date === 'string' && Number.isInteger(stored.hour)
         && Date.parse(stored.date + 'T' + String(stored.hour).padStart(2, '0') + ':00:00+08:00') > Date.now()) {
         date.value = stored.date; hour.value = stored.hour
         if (Number.isInteger(stored.duration) && stored.duration > 0) duration.value = stored.duration
       }
       if (stored && ['FIXED', 'RAIL', 'NONE', ''].includes(stored.socket)) socket.value = stored.socket
+      if (stored && Number.isInteger(stored.floor) && stored.floor > 0) floor.value = stored.floor
+      if (stored && Number.isInteger(stored.capacity) && stored.capacity > 0) capacity.value = stored.capacity
     } catch { /* 旧筛选无法解析时使用合理默认值。 */ }
     try {
       const key = ['m1', 'booking', 'max-hours'].join('.')
-      const config = await http.get<{ value: number }>('/api/d/identity/v1/configs/' + key)
-      if (!Number.isInteger(config.value) || config.value < 1) throw new Error('预约时长配置暂不可用。')
+      const config = await http.get<{ key: string; value: number; version: number }>('/api/d/identity/v1/configs/' + key)
+      if (!alive || !currentActor()) return
+      if (config.key !== key || !Number.isInteger(config.version) || config.version < 1
+        || !Number.isInteger(config.value) || config.value < 1) throw new Error('预约时长配置暂不可用。')
       maxHours.value = config.value; duration.value = Math.min(duration.value, config.value)
       await findRooms()
-    } catch (failure) { error.value = errorMessage(failure) }
+    } catch (failure) { if (alive && currentActor()) error.value = errorMessage(failure) }
   }
   async function findRooms() {
-    if (saving.value || readingRooms) return
+    if (!alive || !currentActor() || saving.value || readingRooms) return
     error.value = ''; selection.value = null; booked.value = null
     try {
       const from = futureStart(date.value, hour.value)
