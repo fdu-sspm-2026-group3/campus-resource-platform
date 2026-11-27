@@ -16,13 +16,14 @@
  * 当前 TICKET_MANAGE 控制全量视图与待补偿，TICKET_DISPATCH 控制派单。
  * DEAD 只读展示，人工处置需要先判断根因。
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { authToken } from '@/shared/auth/token'
 import TicketDetailPanel from './TicketDetailPanel.vue'
 import TicketCloseoutPanel from './TicketCloseoutPanel.vue'
 import DeadRecoveryButton from './DeadRecoveryButton.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
 import {
   categoryLabels,
   describe,
@@ -62,9 +63,11 @@ const canManage = computed(() => identitySession.profile.value?.permissions.incl
 
 /** 请求版本：慢响应回来时如果已经是另一次查询，直接丢弃（避免旧结果覆盖新结果）。 */
 let listVersion = 0
+let alive = true, outboxVersion = 0
+onBeforeUnmount(() => { alive = false; listVersion++; outboxVersion++ })
 
 async function loadTickets() {
-  const version = ++listVersion
+  const version = ++listVersion, actor = identitySession.profile.value?.id
   loading.value = true
   listError.value = ''
   try {
@@ -74,13 +77,13 @@ async function loadTickets() {
       page: page.value,
       size,
     })
-    if (version !== listVersion) {
+    if (!alive || version !== listVersion || actor !== identitySession.profile.value?.id) {
       return
     }
     items.value = result.items
     total.value = result.total
   } catch (e) {
-    if (version !== listVersion) {
+    if (!alive || version !== listVersion || actor !== identitySession.profile.value?.id) {
       return
     }
     items.value = []
@@ -88,7 +91,7 @@ async function loadTickets() {
     listError.value = describe(e)
     recoverLogin(e)
   } finally {
-    if (version === listVersion) {
+    if (alive && version === listVersion && actor === identitySession.profile.value?.id) {
       loading.value = false
     }
   }
@@ -139,21 +142,24 @@ const outboxError = ref('')
 const outboxLoaded = ref(false)
 
 async function loadOutbox() {
+  const version = ++outboxVersion, actor = identitySession.profile.value?.id
   if (!canManage.value) { outbox.value = []; outboxTotal.value = 0; outboxLoading.value = false; return }
   outboxLoading.value = true
   outboxError.value = ''
   try {
     const result = await listOutbox()
+    if (!alive || version !== outboxVersion || actor !== identitySession.profile.value?.id || !canManage.value) return
     outbox.value = result.items
     outboxTotal.value = result.total
     outboxLoaded.value = true
   } catch (e) {
+    if (!alive || version !== outboxVersion || actor !== identitySession.profile.value?.id) return
     outbox.value = []
     outboxTotal.value = 0
     outboxError.value = describe(e)
     recoverLogin(e)
   } finally {
-    outboxLoading.value = false
+    if (alive && version === outboxVersion) outboxLoading.value = false
   }
 }
 
@@ -181,7 +187,7 @@ onMounted(() => {
   <section class="csp-card ta">
     <header class="ta__head">
       <div>
-        <h1 class="ta__title">工单管理与派单</h1>
+        <h2 class="ta__title">工单管理与派单</h2>
         <p class="ta__hint">
           管理员可查看全部工单、派单与改派，并查看外发失败后的待补偿记录。
           开工 / 完工 / 验收由维修人员与上报人操作，本页不代点。
@@ -253,7 +259,7 @@ onMounted(() => {
               </td>
               <td>{{ categoryLabels[item.category] }}</td>
               <td>
-                教室 {{ item.roomId }}<template v-if="item.seatId"> / 座位 {{ item.seatId }}</template>
+                <RoomLabel :room-id="item.roomId" /><template v-if="item.seatId"> / 座位 {{ item.seatId }}</template>
               </td>
               <td class="ta__ellipsis" :title="item.description">{{ item.description }}</td>
               <td class="ta__mono">{{ formatTime(item.createdAt) }}</td>

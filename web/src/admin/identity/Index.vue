@@ -33,7 +33,7 @@ onMounted(() => { if (!props.profile) void refreshProfile() })
 </script>
 <template>
   <section class="identity csp-card">
-    <div class="identity-head"><div><h1>身份与权限</h1><span v-if="current" class="muted">{{ current.displayName }} · {{ current.username }}</span></div><button @click="refreshProfile">刷新当前权限</button></div>
+    <div class="identity-head"><div><h2>身份与权限</h2><span v-if="current" class="muted">{{ current.displayName }} · {{ current.username }}</span></div><button @click="refreshProfile">刷新当前权限</button></div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="!tabs.length" role="status">当前账号没有身份管理权限。<router-link to="/login">切换登录账号</router-link></p>
     <template v-else>

@@ -19,16 +19,16 @@ async function submit(auto = false) {
     <button class="ta__button" :disabled="busy" @click="model.loadCandidates(ticketId)">刷新候选</button>
     <p class="ta__hint">候选已经按教室、类别和当前资格过滤；唯一候选可明确请求自动派单。</p>
     <div class="ta__form">
-      <label>维修候选
-        <select v-model="selectedCandidate">
-          <option value="">请选择人员</option>
-          <option v-for="row in candidates" :key="row.userId" :value="String(row.userId)">候选 {{ row.userId }}</option>
-        </select>
-      </label>
+      <fieldset><legend>选择维修候选</legend>
+        <label v-for="row in candidates" :key="row.userId">
+          <input v-model="selectedCandidate" type="radio" :value="String(row.userId)" :disabled="busy || !canDispatch" />
+          <PersonLabel :person-id="row.userId" permission="TICKET_REPAIR" />
+        </label>
+        <p v-if="!candidates.length">当前没有匹配人员，请检查维修范围或联系管理员。</p>
+      </fieldset>
       <button class="ta__button" :disabled="busy || !canDispatch || !selectedCandidate" @click="submit()">确认选择派单</button>
       <button class="ta__button" :disabled="busy || !canDispatch || candidates.length !== 1" @click="submit(true)">明确按唯一候选派单</button>
     </div>
-    <ul><li v-for="row in candidates" :key="row.userId"><PersonLabel :person-id="row.userId" permission="TICKET_REPAIR" /> · 候选 {{ row.userId }}</li></ul>
     <p v-if="error" class="ta__error">{{ error }}</p>
     <p v-if="notice" class="ta__ok">{{ notice }}</p>
   </section>
