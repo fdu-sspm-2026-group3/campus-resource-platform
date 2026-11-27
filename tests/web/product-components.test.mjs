@@ -13,6 +13,44 @@ before(async () => {
 afterEach(() => { globalThis.fetch = originalFetch; session.profile.value = null })
 after(async () => { await server?.close(); if (storage) Object.defineProperty(globalThis, 'localStorage', storage); else delete globalThis.localStorage })
 const settle = async () => { await new Promise(r => setTimeout(r, 5)); await nextTick() }
+test('req_m1_009_booking_history_discards_old_login_response', async () => {
+  session.profile.value = profile(['SEAT_BOOK'])
+  const Page = (await server.ssrLoadModule('/src/student/booking/BookingHistory.vue')).default
+  const { defineComponent, h, provide, reactive } = require('vue')
+  const { pathToFileURL } = await import('node:url'), { dirname } = await import('node:path')
+  const router = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const Host = defineComponent({ setup() {
+    provide(router.routeLocationKey, reactive({ query: {} })); return {}
+  }, render: () => h(Page) })
+  let release
+  globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+  const view = mount(Host, null)
+  try {
+    await settle()
+    session.profile.value = { ...profile(['SEAT_BOOK']), id: 99 }
+    release(json({ items: [{ reservationId: 7, roomName: '旧账号私人预约', seatNo: 'A01',
+      timeFrom: '2026-11-27T01:00:00Z', timeTo: '2026-11-27T02:00:00Z',
+      checkinDeadline: '2026-11-27T01:15:00Z', status: 'RESERVED' }], total: 1, page: 0, size: 20 }))
+    await settle()
+    assert.ok(!view.text().includes('旧账号私人预约'))
+  } finally { view.app.unmount() }
+})
+test('req_d_007_department_choice_uses_named_existing_directory_without_raw_id_entry', async () => {
+  session.profile.value = profile(['SPACE_ADMIN', 'IDENTITY_MANAGE'])
+  const Page = (await server.ssrLoadModule('/src/shared/components/DepartmentPicker.vue')).default
+  const { defineComponent, h } = require('vue'), selected = []
+  const Host = defineComponent({ render: () => h(Page, { modelValue: null,
+    'onUpdate:modelValue': value => selected.push(value) }) })
+  globalThis.fetch = async () => json({ items: [{ id: 8, code: 'CS', name: '计算机学院' }], total: 1, page: 0 })
+  const view = mount(Host, null)
+  try {
+    await settle()
+    assert.ok(view.text().includes('计算机学院'))
+    view.find('select').props.onChange({ target: { value: '8' } })
+    assert.deepEqual(selected, [8])
+    assert.equal(view.find('input'), undefined)
+  } finally { view.app.unmount() }
+})
 test('req_m1_013_management_home_exposes_dispatch_and_independent_sync_tasks', async () => {
   session.profile.value = profile(['TICKET_MANAGE', 'IDENTITY_MANAGE'])
   const Page = (await server.ssrLoadModule('/src/shared/workspace/Home.vue')).default
