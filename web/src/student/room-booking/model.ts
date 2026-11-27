@@ -1,12 +1,20 @@
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { createIntent } from '@/admin/identity/intent'
 import { describe, PAGE_SIZE, cancellable, root, type Booking, type BookingPage, type TimelineRecord, type SyncPending } from './types'
+import { nextHour } from '@/student/seat/seatApi'
+type Room = { roomId: number; name: string; location: string; capacity?: number; visibility?: string; roomType?: string; active: boolean }
+type Preview = { roomId: number; maxMinutes: number; bookable: boolean; approvalChain: { level: number; approverId: number; timeoutMinutes: number }[] }
 
 export function useRoomBooking() {
-  const form = reactive({ roomId: 0, date: '', fromHour: '09', toHour: '10', purpose: '', expectedAttendees: 1, contactPhone: '' })
-  const items = ref<Booking[]>([]), rooms = ref<{ roomId: number; name: string; location: string }[]>([])
+  const initial = nextHour()
+  const fromHour = Math.min(initial.hour, 22)
+  const form = reactive({ roomId: 0, date: initial.date, fromHour: String(fromHour).padStart(2,'0'),
+    toHour: String(fromHour + 1).padStart(2,'0'), purpose: '', expectedAttendees: 1, contactPhone: '' })
+  const items = ref<Booking[]>([]), rooms = ref<Room[]>([])
+  const selectedRoom = computed(() => rooms.value.find(r => r.roomId === form.roomId))
+  const preview = ref<Preview | null>(null), previewError = ref(''), previewBusy = ref(false)
   const total = ref(0), page = ref(1), filter = ref('')
   const detail = ref<Booking | null>(null), records = ref<TimelineRecord[]>([])
   const busy = ref(false), loading = ref(false), error = ref(''), notice = ref(''), roomError = ref('')
@@ -15,6 +23,24 @@ export function useRoomBooking() {
   let alive = true, listVersion = 0, detailVersion = 0
   const actor = () => identitySession.profile.value?.id
   const current = (id: number | undefined) => alive && id !== undefined && id === actor()
+  let previewVersion = 0
+  const stopPreview = watch(() => [form.roomId, form.date, form.fromHour, form.toHour, form.purpose], () => {
+    previewVersion++; preview.value = null; previewError.value = ''; previewBusy.value = false
+  }, { flush: 'sync' })
+  async function checkPreview() {
+    if (!canSubmit.value || !form.roomId || !form.date || !form.purpose.trim()) {
+      previewError.value = '请选择教室、时段并填写用途后预检。'; return
+    }
+    const id = actor(), version = ++previewVersion
+    previewBusy.value = true; previewError.value = ''; preview.value = null
+    try {
+      const query = new URLSearchParams({ roomId: String(form.roomId), from: `${form.date}T${form.fromHour}:00:00+08:00`,
+        to: `${form.date}T${form.toHour}:00:00+08:00`, purpose: form.purpose.trim() })
+      const result = await http.get<Preview>(root + '/room-booking-preview?' + query)
+      if (current(id) && version === previewVersion) preview.value = result
+    } catch (failure) { if (current(id) && version === previewVersion) previewError.value = describe(failure) }
+    finally { if (current(id) && version === previewVersion) previewBusy.value = false }
+  }
 
   async function load() {
     const id = actor(), version = ++listVersion
@@ -33,12 +59,15 @@ export function useRoomBooking() {
   async function loadRooms() {
     const id = actor()
     try {
-      const result = await http.get<typeof rooms.value>('/api/d/space/v1/rooms?active=true')
-      if (current(id)) { rooms.value = result; roomError.value = '' }
+      const result = await http.get<Room[]>('/api/d/space/v2/rooms')
+      if (current(id)) { rooms.value = result.filter(r => r.active); roomError.value = '' }
     } catch (failure) { if (current(id)) roomError.value = '教室加载失败：' + describe(failure) }
   }
   async function submit() {
     if (busy.value || !canSubmit.value) return
+    if (selectedRoom.value?.capacity && form.expectedAttendees > selectedRoom.value.capacity) {
+      error.value = '预计人数超过所选教室容量，请调整人数或更换教室。'; return
+    }
     if (!form.roomId || !form.date || !form.purpose.trim() || !form.contactPhone.trim()
         || !Number.isInteger(form.expectedAttendees) || form.expectedAttendees < 1
         || Number(form.fromHour) >= Number(form.toHour)) { error.value = '请填写完整申请，结束时间须晚于开始时间。'; return }
@@ -84,6 +113,7 @@ export function useRoomBooking() {
     } catch (failure) { if (current(id)) error.value = describe(failure) }
     finally { if (current(id)) busy.value = false }
   }
-  return { form, rooms, items, total, page, filter, detail, records, busy, loading, error, notice, roomError, canSubmit,
-    load, loadRooms, submit, open, cancel, dispose() { alive = false; listVersion++; detailVersion++ } }
+  return { form, rooms, selectedRoom, preview, previewError, previewBusy, checkPreview,
+    items, total, page, filter, detail, records, busy, loading, error, notice, roomError, canSubmit,
+    load, loadRooms, submit, open, cancel, dispose() { alive = false; listVersion++; detailVersion++; previewVersion++; stopPreview() } }
 }
