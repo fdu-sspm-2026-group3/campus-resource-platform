@@ -53,10 +53,11 @@ public class RoomBookingController {
     @GetMapping({"/api/m2/v1/room-bookings", "/api/m2/v2/room-bookings"})
     public JsonNode page(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request,
             @RequestParam(required = false) Long applicantId, @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "false") boolean pendingForMe,
             @RequestParam(required = false) Instant from, @RequestParam(required = false) Instant to,
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize) {
         return workflow.page(jwt, (String) request.getAttribute("traceId"), applicantId, status, from, to, page, pageSize,
-                request.getRequestURI().startsWith("/api/m2/v1/"));
+                request.getRequestURI().startsWith("/api/m2/v1/"), pendingForMe);
     }
 
     @GetMapping({"/api/m2/v1/room-bookings/{id}/timeline", "/api/m2/v2/room-bookings/{id}/timeline"})

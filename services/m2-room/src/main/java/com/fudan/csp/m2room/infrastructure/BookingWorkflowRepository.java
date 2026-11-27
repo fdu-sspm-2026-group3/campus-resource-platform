@@ -85,7 +85,7 @@ public class BookingWorkflowRepository {
         return body;
     }
 
-    /** Projection starts from the immutable submission response and contains no contact data. */
+    /** 从不可变的首次提交回执构建查询，不返回联系方式。 */
     public ObjectNode projection(long id) {
         var rows = jdbc.query("SELECT r.response_body::text,b.status,b.current_level FROM room_booking b"
                         + " JOIN booking_submission_receipt r ON r.booking_id=b.id WHERE b.id=? AND b.deleted_at IS NULL",
@@ -136,6 +136,11 @@ public class BookingWorkflowRepository {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public JsonNode page(long subject, boolean approverAllowed, Long applicant, String status, Instant from,
             Instant to, int page, int pageSize, boolean legacy) {
+        return page(subject, approverAllowed, applicant, status, from, to, page, pageSize, legacy, false);
+    }
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public JsonNode page(long subject, boolean approverAllowed, Long applicant, String status, Instant from,
+            Instant to, int page, int pageSize, boolean legacy, boolean pendingForMe) {
         if (page < 1 || pageSize < 1 || pageSize > 100 || applicant != null && applicant < 1
                 || from != null && to != null && !from.isBefore(to)
                 || status != null && !status.matches("PENDING_L[1-9][0-9]*|CANCEL_PENDING_L[1-8]|APPROVAL_PENDING_SYNC|APPROVED|REJECTED|EXPIRED|CANCELLED")) {
@@ -151,6 +156,15 @@ public class BookingWorkflowRepository {
                 + " AND c.assigned_approver_id=? AND c.deleted_at IS NULL)" : "") + ")";
         List<Object> args = new ArrayList<>(); args.add(subject);
         if (approverAllowed) { args.add(subject); args.add(subject); args.add(subject); }
+        if (pendingForMe) {
+            sql += " AND ((b.status LIKE 'PENDING_L%' AND EXISTS(SELECT 1 FROM approval_node n"
+                    + " WHERE n.booking_id=b.id AND n.level=b.current_level AND n.status='PENDING'"
+                    + " AND COALESCE(n.assigned_approver_id,n.approver_user_id)=? AND n.deleted_at IS NULL))"
+                    + " OR (b.status LIKE 'CANCEL_PENDING_L%' AND EXISTS(SELECT 1 FROM cancellation_node c"
+                    + " WHERE c.booking_id=b.id AND c.round=b.cancellation_round AND c.level=b.current_level"
+                    + " AND c.status='PENDING' AND c.assigned_approver_id=? AND c.deleted_at IS NULL)))";
+            args.add(subject); args.add(subject);
+        }
         if (applicant != null) { sql += " AND b.applicant_id=?"; args.add(applicant); }
         if (status != null) {
             String expression = legacy ? "CASE WHEN b.status='APPROVAL_PENDING_SYNC' THEN 'PENDING_L' ||"
@@ -195,6 +209,6 @@ public class BookingWorkflowRepository {
 
     private JsonNode parse(String value) {
         try { return json.readTree(value); }
-        catch (com.fasterxml.jackson.core.JsonProcessingException invalid) { throw new IllegalStateException("Invalid stored response"); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException invalid) { throw new IllegalStateException("持久化回执无法解析"); }
     }
 }
