@@ -1,3 +1,4 @@
+import { newRequestKey } from '@/shared/api/request-key'
 export interface DailyCode { roomId: number; date: string; code: string; expiresAt: string }
 export class DeviceFailure extends Error {
   constructor(readonly status: number) {
@@ -10,7 +11,7 @@ export async function fetchDailyCode(room: string, bearer: string, signal: Abort
   let response: Response
   try {
     response = await fetch(`${base}/api/m1/v1/rooms/${room}/checkin-code`, {
-      method: 'GET', headers: { Authorization: `Bearer ${bearer}`, 'X-Request-Id': crypto.randomUUID() },
+      method: 'GET', headers: { Authorization: `Bearer ${bearer}`, 'X-Request-Id': newRequestKey() },
       credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal,
     })
   } catch { throw new DeviceFailure(0) }
