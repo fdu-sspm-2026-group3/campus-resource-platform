@@ -7,8 +7,11 @@ import { mayVisit, workspaces } from '@/shared/auth/policy'
 import AppIcon from '@/shared/components/AppIcon.vue'
 import { useUnreadNotifications } from '@/shared/notifications/unread'
 import '@/shared/styles/shell.css'
+import { ownProfileCache } from '@/shared/account/profile'
+import { loadOwnPreferences } from '@/shared/account/preferences'
 const route = useRoute(), router = useRouter()
 const profile = identitySession.profile
+watch(() => profile.value?.id, value => { if (value) void loadOwnPreferences() }, { immediate: true })
 const unread = useUnreadNotifications()
 const { count: unreadCount, unavailable: unreadUnavailable } = unread
 let unreadTimer: ReturnType<typeof setInterval>
@@ -25,7 +28,7 @@ const workspace = computed(() => views.value.find(v => v.key === route.query.vie
   ?? (isAdmin.value ? views.value.find(v => v.key === 'management') ?? views.value.find(v => v.key === 'approval') : views.value[0]))
 const destinations = [
   { path: '/student/home', label: '工作台', icon: 'grid', description: '查看你的下一项任务，安排校园日常。' },
-  { path: '/student/account', label: '我的账号', icon: 'user', description: '查看账号、校园身份与使用范围。' },
+  { path: '/student/account', label: '个人中心', icon: 'user', description: '维护个人资料、账号安全与使用偏好。' },
   { path: '/student/seat', label: '座位预约', icon: 'grid', description: '给专注留一个好位置，按时段找到适合你的自习座位。' },
   { path: '/student/booking', label: '我的预约', icon: 'calendar', description: '查看预约安排、历史记录，管理下一次自习。' },
   { path: '/student/room-booking', label: '教室申请', icon: 'room', description: '从活动到小组讨论，为你的计划申请一间教室。' },
@@ -76,7 +79,7 @@ function logout() { identitySession.clear(); void router.push('/login') }
         </nav>
         <RouterLink v-if="profile" to="/student/notifications" class="shell-notifications" :title="unreadUnavailable ? '通知暂不可读，显示最近结果' : '查看我的通知'">
           <AppIcon name="bell" /><span>{{ unreadCount === null ? '通知' : `通知 ${unreadCount}` }}</span></RouterLink>
-        <div class="shell-account" v-if="profile"><span class="shell-avatar">{{ profile.displayName.slice(0, 1) }}</span><span>{{ profile.displayName }}</span><button @click="logout">退出</button></div>
+        <div class="shell-account" v-if="profile"><RouterLink to="/student/account" aria-label="打开个人中心" class="shell-profile-link"><img v-if="ownProfileCache?.id === profile.id && ownProfileCache.avatar" :src="ownProfileCache.avatar" class="shell-avatar" alt="" /><span v-else class="shell-avatar">{{ profile.displayName.slice(0, 1) }}</span><span>{{ profile.displayName }}</span></RouterLink><button @click="logout">退出</button></div>
         <RouterLink v-else to="/login" class="shell-login">登录 / 注册</RouterLink>
       </header>
       <main class="app-main">
