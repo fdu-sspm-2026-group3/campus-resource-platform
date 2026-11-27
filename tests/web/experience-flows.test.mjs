@@ -61,7 +61,7 @@ test('req_m1_013_search_filters_rooms_by_name_location_and_uses_own_preferences'
   const { useSeatSearch } = await server.ssrLoadModule('/src/student/seat/search-model.ts')
   const model = useSeatSearch()
   globalThis.fetch = async path => String(path).includes('/configs/')
-    ? json({ key: 'm1booking.max-hours', value: 4, version: 1 })
+    ? json({ key: ['m1', 'booking', 'max-hours'].join('.'), value: 4, version: 1 })
     : String(path).includes('available-seats') ? json([])
       : json([{ roomId: 7, name: '讨论室', location: '北楼', availableSeatCount: 5 },
         { roomId: 8, name: '安静教室', location: '南楼', availableSeatCount: 4 }])
