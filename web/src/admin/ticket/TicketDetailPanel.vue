@@ -20,6 +20,7 @@ import CandidatePanel from './CandidatePanel.vue'
 import PersonPicker from '@/shared/components/PersonPicker.vue'
 import RoomLabel from '@/shared/components/RoomLabel.vue'
 import PersonLabel from '@/shared/components/PersonLabel.vue'
+import BusinessPeople from '@/shared/components/BusinessPeople.vue'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import { actionLabel } from '@/shared/workspace/labels'
 import {
@@ -156,6 +157,7 @@ async function submit() {
     <p v-else-if="loading" class="ta__hint">加载中…</p>
 
     <template v-else-if="detail">
+      <BusinessPeople kind="ticket" :record-id="detail.ticketId">
       <dl class="ta__grid">
         <div><dt>工单号</dt><dd class="ta__mono">{{ detail.ticketNo }}</dd></div>
         <div><dt>状态</dt><dd>{{ statusLabels[detail.status] }}</dd></div>
@@ -166,7 +168,7 @@ async function submit() {
             <RoomLabel :room-id="detail.roomId" /><template v-if="detail.seatId"> / 座位 {{ detail.seatId }}</template>
           </dd>
         </div>
-        <div><dt>上报人</dt><dd class="ta__mono">{{ detail.reporterId }}</dd></div>
+        <div><dt>上报人</dt><dd><PersonLabel :person-id="detail.reporterId" /></dd></div>
         <div><dt>联系方式</dt><dd class="ta__mono">{{ detail.contactPhoneMasked }}</dd></div>
         <div><dt>处理人</dt><dd><PersonLabel v-if="detail.assigneeId" :person-id="detail.assigneeId" permission="TICKET_REPAIR" /><span v-else>未派单</span></dd></div>
         <div>
@@ -234,6 +236,7 @@ async function submit() {
           <li v-if="!(timeline?.records ?? []).length" class="ta__hint">暂无记录</li>
         </ol>
       </div>
+      </BusinessPeople>
     </template>
   </DetailDialog>
 </template>

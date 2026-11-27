@@ -17,6 +17,7 @@
  * DEAD 只读展示，人工处置需要先判断根因。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ApiError } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { authToken } from '@/shared/auth/token'
@@ -123,6 +124,12 @@ function goPage(next: number) {
 
 /** 只存 id，详情状态全在子组件内 —— 父组件不需要知道详情长什么样。 */
 const selectedId = ref<number | null>(null)
+const route = useRoute()
+function openQuery() {
+  const id = Number(route?.query.ticketId)
+  if (Number.isSafeInteger(id) && id > 0) selectedId.value = id
+}
+watch(() => route?.query.ticketId, openQuery)
 
 function closeDetail() {
   selectedId.value = null
@@ -176,6 +183,7 @@ function recoverLogin(e: unknown): boolean {
 }
 
 onMounted(() => {
+  openQuery()
   if (signedIn.value) {
     void loadTickets()
     if (canManage.value) void loadOutbox()
