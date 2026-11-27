@@ -20,7 +20,7 @@ export function mount(Page, filename) {
   const { descriptor } = parse(readFileSync(sourceFile, 'utf8'))
   const script = compileScript(descriptor, { id: sourceFile })
   const compiled = compileTemplate({ source: descriptor.template.content, id: sourceFile, filename: sourceFile,
-    compilerOptions: { bindingMetadata: script.bindings } })
+    compilerOptions: { bindingMetadata: script.bindings, hoistStatic: false } })
   if (compiled.errors.length) throw new Error(String(compiled.errors))
   const code = compiled.code.replace(/import \{([^}]+)\} from "vue"/g, (_, names) =>
     `const {${names.replaceAll(' as ', ': ')}} = Vue`).replace('export function render', 'function render')
