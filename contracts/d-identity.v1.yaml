@@ -53,6 +53,45 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /people/eligible:
+    get:
+      operationId: eligiblePeople
+      summary: 按审批或维修目的选择当前合格人员
+      description: |
+        permission只允许ROOM_BOOKING_APPROVE或TICKET_REPAIR；前者调用人须当前
+        ROOM_BOOKING_APPROVE或IDENTITY_MANAGE，后者须TICKET_DISPATCH或TICKET_MANAGE。
+        仅返回当前启用、非服务账号且具有目标权限的姓名与院系，不返回手机号、邮箱、
+        学号、角色或权限集合；q按显示名称搜索，最多50字，分页0起、size1–100。
+        结果是当前选择辅助，实际审批/派单继续重新校验目标资格。
+      parameters:
+        - {name: permission, in: query, required: true, schema: {type: string, enum: [ROOM_BOOKING_APPROVE, TICKET_REPAIR]}}
+        - {name: q, in: query, schema: {type: string, maxLength: 50}}
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: 当前合格的最小资料分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  total: {type: integer, minimum: 0}
+                  page: {type: integer, minimum: 0}
+                  size: {type: integer, minimum: 1}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, displayName]
+                      properties:
+                        id: {type: integer, minimum: 1}
+                        displayName: {type: string}
+                        departmentName: {type: [string, 'null']}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
   /admin/users:
     description: ADR-0011；仅当前 IDENTITY_MANAGE，普通账号资源不包含专用服务账号。
     get:
