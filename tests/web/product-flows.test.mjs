@@ -81,3 +81,24 @@ test('req_m1_013_repair_uses_one_session_and_accessible_detail_dialog', async ()
   assert.match(rendered, /aria-label="申请详情"/)
   assert.match(rendered, /关闭详情/)
 })
+test('req_d_013_global_unread_ignores_old_actor_and_preserves_unknown_failure', async () => {
+  const session = (await server.ssrLoadModule('/src/shared/auth/session.ts')).identitySession
+  session.profile.value = { id: 3, permissions: [] }
+  const { useUnreadNotifications } = await server.ssrLoadModule('/src/shared/notifications/unread.ts')
+  const model = useUnreadNotifications()
+  let release
+  globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+  const pending = model.refresh()
+  session.profile.value = { id: 4, permissions: [] }
+  release(json({ unreadCount: 9 }))
+  await pending
+  assert.equal(model.count.value, null)
+  globalThis.fetch = async () => json({ unreadCount: 2 })
+  await model.refresh()
+  assert.equal(model.count.value, 2)
+  globalThis.fetch = async () => { throw new Error('offline') }
+  await model.refresh()
+  assert.equal(model.count.value, 2)
+  assert.equal(model.unavailable.value, true)
+  model.dispose()
+})
