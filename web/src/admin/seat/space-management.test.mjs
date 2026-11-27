@@ -55,6 +55,31 @@ test('req_d_007_management_exposes_room_launch_steps', async () => {
   assert.ok(html.includes('开放安排'))
   assert.ok(html.includes('申请配置'))
 })
+test('req_d_007_readiness_uses_saved_windows_and_new_room_opens_its_configuration', async () => {
+  const state = await model()
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') return json(room, 201)
+    return reads(path)
+  }
+  state.newRoom()
+  Object.assign(state.form, { name: '校级教室', location: '图书馆' })
+  await state.saveRoom()
+  assert.equal(state.selected.value?.roomId, 7)
+  assert.equal(state.editing.value, true)
+  assert.equal(state.readiness.value.find(item => item.label === '计划开放窗口').done, false)
+  state.form.weeklyOpenWindows = [{ dayOfWeek: 1, windows: [{ from: '08:00', to: '22:00' }] }]
+  assert.equal(state.readiness.value.find(item => item.label === '计划开放窗口').done, false)
+})
+test('req_d_007_space_read_response_from_old_actor_does_not_populate_new_actor', async () => {
+  const state = await model()
+  let release
+  globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+  const pending = state.refresh()
+  session.profile.value = { ...session.profile.value, id: 99 }
+  release(json([room]))
+  await pending
+  assert.deepEqual(state.rooms.value, [])
+})
 test('req_d_007_create_and_update_send_real_v2_nullable_department_and_all_rules', async () => {
   const state = await model(), writes = []
   globalThis.fetch = async (path, options = {}) => {
