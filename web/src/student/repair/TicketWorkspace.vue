@@ -2,6 +2,8 @@
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
+import { actionLabel } from '@/shared/workspace/labels'
 import { statusLabels, categoryLabels } from './repairApi'
 import { useTicketWorkflow } from './workflow'
 const model = useTicketWorkflow()
@@ -41,7 +43,7 @@ defineExpose({ refresh: model.load })
       <ul class="tw__list">
         <li v-for="item in items" :key="item.ticketId">
           <button type="button" @click="model.open(item.ticketId)">{{ item.ticketNo }} · {{ statusLabels[item.status] }}</button>
-          <p>教室 {{ item.roomId }} · {{ categoryLabels[item.category] }} · {{ item.description }}</p>
+          <p><RoomLabel :room-id="item.roomId" /> · {{ categoryLabels[item.category] }} · {{ item.description }}</p>
         </li>
       </ul>
       <nav class="tw__head" aria-label="工单分页">
@@ -53,7 +55,7 @@ defineExpose({ refresh: model.load })
         <header class="tw__head"><h3>{{ detail.ticketNo }}</h3>
           <button type="button" @click="model.open(detail.ticketId)">刷新详情</button>
         </header>
-        <p>{{ statusLabels[detail.status] }} · 教室 {{ detail.roomId }}</p>
+        <p>{{ statusLabels[detail.status] }} · <RoomLabel :room-id="detail.roomId" /></p>
         <p>{{ detail.description }}</p>
         <p v-if="detail.repairNote">维修说明：{{ detail.repairNote }}</p>
         <div v-if="detail.rating" class="csp-callout">
@@ -80,7 +82,7 @@ defineExpose({ refresh: model.load })
         </fieldset>
         <h3>流转时间线</h3>
         <ol><li v-for="(record, index) in records" :key="index">
-          {{ new Date(record.occurredAt).toLocaleString('zh-CN') }} · {{ record.action }}
+          {{ new Date(record.occurredAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) }} · {{ actionLabel(record.action) }}
           · {{ record.operatorId ? `操作人 ${record.operatorId}` : '系统' }} {{ record.note }}
         </li></ol>
       </DetailDialog>
