@@ -37,9 +37,11 @@ public class TicketQueryService {
     public static final String ADMIN_PERMISSION = "TICKET_MANAGE";
 
     private final TicketQueryRepository repository;
+    private final com.fudan.csp.m3ticket.infrastructure.TicketRatingRepository ratings;
 
-    public TicketQueryService(TicketQueryRepository repository) {
+    public TicketQueryService(TicketQueryRepository repository, com.fudan.csp.m3ticket.infrastructure.TicketRatingRepository ratings) {
         this.repository = repository;
+        this.ratings = ratings;
     }
 
     @Transactional(readOnly = true)
@@ -64,7 +66,7 @@ public class TicketQueryService {
                 && (row.assigneeId() == null || row.assigneeId() != viewerId)) {
             throw new TicketAccessDeniedException(ticketId, viewerId);
         }
-        return new DetailView(row, maskPhone(row.contactPhone()));
+        return new DetailView(row, maskPhone(row.contactPhone()), ratings.findByTicket(ticketId).orElse(null));
     }
 
     @Transactional(readOnly = true)
@@ -98,7 +100,8 @@ public class TicketQueryService {
     }
 
     /** 详情；{@code maskedPhone} 是唯一对外可见的联系方式形式。 */
-    public record DetailView(DetailRow row, String maskedPhone) {
+    public record DetailView(DetailRow row, String maskedPhone,
+            com.fudan.csp.m3ticket.infrastructure.TicketRatingRepository.StoredRating rating) {
     }
 
     /** 时间线。 */

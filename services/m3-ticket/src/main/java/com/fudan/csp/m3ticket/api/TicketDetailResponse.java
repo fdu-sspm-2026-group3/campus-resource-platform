@@ -37,7 +37,9 @@ public record TicketDetailResponse(
         OffsetDateTime startedAt,
         OffsetDateTime completedAt,
         OffsetDateTime acceptedAt,
-        OffsetDateTime cancelledAt) {
+        OffsetDateTime cancelledAt,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        RatingResponse.Rating rating) {
 
     static TicketDetailResponse from(DetailView view) {
         DetailRow row = view.row();
@@ -46,7 +48,9 @@ public record TicketDetailResponse(
                 row.category(), row.description(), row.images(), row.reporterId(), view.maskedPhone(),
                 row.assigneeId(), row.repairNote(), row.roomBlockActive(),
                 at(row.createdAt()), at(row.dispatchedAt()), at(row.startedAt()),
-                at(row.completedAt()), at(row.acceptedAt()), at(row.cancelledAt()));
+                at(row.completedAt()), at(row.acceptedAt()), at(row.cancelledAt()),
+                view.rating() == null ? null : new RatingResponse.Rating(view.rating().score(),
+                        view.rating().comment(), at(view.rating().createdAt())));
     }
 
     private static OffsetDateTime at(Instant instant) {
