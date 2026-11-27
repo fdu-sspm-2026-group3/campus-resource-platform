@@ -7,3 +7,13 @@
 .m1-operations dd { margin: .2rem 0 .7rem; font-size: 1.1rem; }
 .m1-error { color: var(--csp-danger); }
 .m1-history { padding: 0; list-style: none; }
+.m1-operations { background: white; padding: 24px; border: 1px solid var(--csp-border); border-radius: 12px; }
+.m1-operations h1 { font-size: 19px; margin-top: 0; }
+.m1-operations input, .m1-operations select { border: 1px solid var(--csp-border); border-radius: 8px; min-height: 42px; padding: 9px 12px; background: #fbfcfb; }
+.m1-operations button { border: 1px solid var(--csp-border); border-radius: 8px; padding: 9px 14px; background: white; color: var(--csp-accent); cursor: pointer; }
+.m1-metrics > * { padding: 20px; border-radius: 10px; background: #f3f8f5; border: 1px solid #e1ece5; }
+.m1-metrics dd { font-size: 26px; color: #177c67; font-weight: 650; }
+.m1-operations table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.m1-operations th, .m1-operations td { padding: 12px; border-bottom: 1px solid var(--csp-border); text-align: left; }
+.m1-operations th { color: #71877f; background: #f7faf8; }
+@media (max-width: 480px) { .m1-operations { padding: 16px; } }
