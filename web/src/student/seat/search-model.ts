@@ -17,6 +17,11 @@ export function useSeatSearch() {
   const filterKey = FILTER_KEY + ':' + (actor ?? 'anonymous')
   const currentActor = () => actor === identitySession.profile.value?.id
   let alive = true, revision = 0, readingRooms = false
+  const stopActor = watch(() => identitySession.profile.value?.id, () => {
+    revision++; rooms.value = null; seats.value = null; selection.value = null
+    roomId.value = null; booked.value = null; range.value = null
+    loading.value = false; error.value = ''
+  }, { flush: 'sync' })
   const stopTime = watch([date, hour, duration], () => {
     revision++; range.value = null; seats.value = null; selection.value = null
   }, { flush: 'sync' })
@@ -65,17 +70,17 @@ export function useSeatSearch() {
     loading.value = true; readingRooms = true; seats.value = null
     try {
       const result = await readSeat<Room[]>('/rooms?' + new URLSearchParams({ ...range.value! }))
-      if (!alive || revision !== version) return
+      if (!alive || !currentActor() || revision !== version) return
       rooms.value = result
       roomId.value = result.some(r => r.roomId === roomId.value) ? roomId.value
         : (result.find(r => r.availableSeatCount > 0) ?? result[0])?.roomId ?? null
       saveFilters()
-    } catch (failure) { if (alive && version === revision) error.value = errorMessage(failure) }
-    finally { readingRooms = false; if (alive && version === revision) loading.value = false }
-    if (alive && version === revision) await findSeats()
+    } catch (failure) { if (alive && currentActor() && version === revision) error.value = errorMessage(failure) }
+    finally { readingRooms = false; if (alive && currentActor() && version === revision) loading.value = false }
+    if (alive && currentActor() && version === revision) await findSeats()
   }
   async function findSeats() {
-    if (!range.value || roomId.value === null) return
+    if (!alive || !currentActor() || !range.value || roomId.value === null) return
     const version = ++revision, selected = roomId.value
     loading.value = true; error.value = ''; selection.value = null; seats.value = null
     const params = new URLSearchParams({ ...range.value })
@@ -84,18 +89,18 @@ export function useSeatSearch() {
     if (capacity.value !== '') params.set('minCapacity', String(capacity.value))
     try {
       const result = await readSeat<Seat[]>('/rooms/' + selected + '/available-seats?' + params)
-      if (alive && version === revision) { seats.value = result; saveFilters() }
-    } catch (failure) { if (alive && version === revision) error.value = errorMessage(failure) }
-    finally { if (alive && version === revision) loading.value = false }
+      if (alive && currentActor() && version === revision) { seats.value = result; saveFilters() }
+    } catch (failure) { if (alive && currentActor() && version === revision) error.value = errorMessage(failure) }
+    finally { if (alive && currentActor() && version === revision) loading.value = false }
   }
   async function book() {
-    if (!selection.value || !range.value) return
+    if (!alive || !currentActor() || !selection.value || !range.value) return
     const seatId = selection.value.seatId
     const result = await run<Booking>('/reservations', { seatId, timeFrom: range.value.from, timeTo: range.value.to })
-    if (!result || !alive) return
+    if (!result || !alive || !currentActor()) return
     booked.value = result; seats.value = seats.value?.filter(s => s.seatId !== seatId) ?? null; selection.value = null
   }
   return { date, hour, duration, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
     range, loading, error, booked, saving, writeError, selectedRoom, initialize, findRooms, findSeats, book,
-    dispose() { alive = false; revision++; stopTime(); stopFilter() } }
+    dispose() { alive = false; revision++; stopTime(); stopFilter(); stopActor() } }
 }

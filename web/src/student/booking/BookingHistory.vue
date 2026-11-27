@@ -78,10 +78,11 @@ function select(type: 'cancel' | 'reuse', booking: Booking) {
 async function confirm() {
   const selected = action.value
   if (!selected) return
+  const user = actor()
   const id = selected.booking.reservationId
   if (selected.type === 'cancel') {
     const result = await run<Booking>('/reservations/' + id + ':cancel')
-    if (!result) return
+    if (!result || !current(user) || action.value !== selected) return
     const update = (item: Booking) => item.reservationId === id ? { ...item, status: result.status } : item
     items.value = items.value.map(update)
     if (detail.value) detail.value = update(detail.value)
@@ -95,7 +96,7 @@ async function confirm() {
       return
     }
     const result = await run<Booking>('/reservations:reuse', { reservationId: id, timeFrom })
-    if (!result) return
+    if (!result || !current(user) || action.value !== selected) return
     success.value = '再次预约成功：' + result.roomName + ' ' + result.seatNo
     action.value = null
     await load(0)

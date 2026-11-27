@@ -1,4 +1,4 @@
-import { computed, readonly, ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, readonly, ref, watch } from 'vue'
 import { authToken, authGeneration, setAuthToken } from '@/shared/auth/token'
 import { ApiError, http } from '@/shared/api/http'
 
@@ -84,8 +84,16 @@ export function useSeatWrite() {
   const pending = ref(false)
   const error = ref('')
   const attempts = new Map<string, string>()
+  let alive = true, version = 0
+  const stop = watch(authGeneration, () => {
+    version++; attempts.clear(); pending.value = false; error.value = ''
+  }, { flush: 'sync' })
+  const dispose = () => { alive = false; version++; stop(); attempts.clear() }
+  if (getCurrentScope()) onScopeDispose(dispose)
   async function run<T>(path: string, body?: unknown): Promise<T | undefined> {
-    if (pending.value) return undefined
+    if (!alive || pending.value) return undefined
+    const request = ++version, generation = authGeneration.value
+    const current = () => alive && version === request && generation === authGeneration.value
     const intent = JSON.stringify([path, body])
     const key = attempts.get(intent) ?? requestKey()
     attempts.set(intent, key)
@@ -94,17 +102,20 @@ export function useSeatWrite() {
     error.value = ''
     try {
       const result = await http.post<T>(base + path, body, { idempotencyKey: key })
+      if (!current()) return undefined
       attempts.delete(intent)
       return result
     } catch (failure) {
-      expireSession(failure, issuedToken)
-      error.value = errorMessage(failure)
+      if (current()) {
+        error.value = errorMessage(failure)
+        expireSession(failure, issuedToken)
+      }
       return undefined
     } finally {
-      pending.value = false
+      if (current()) pending.value = false
     }
   }
-  return { pending, error, run }
+  return { pending, error, run, dispose }
 }
 
 const shanghaiDate = new Intl.DateTimeFormat('en-CA', {

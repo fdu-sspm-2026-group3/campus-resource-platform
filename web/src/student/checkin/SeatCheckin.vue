@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { identitySession } from '@/shared/auth/session'
 import { useRoute } from 'vue-router'
 import {
   errorMessage, formatRange, formatTime, localDay, readSeat, startAt, useSeatWrite, checkinState, checkinLabels,
@@ -18,9 +19,18 @@ const now = ref(Date.now())
 const selected = computed(() => choices.value.find(b => b.reservationId === reservationId.value))
 const state = computed(() => selected.value ? checkinState(selected.value, now.value) : 'done')
 let timer: ReturnType<typeof setInterval>
+let alive = true, revision = 0
+const actor = () => identitySession.profile.value?.id
+const current = (id: number | undefined, version: number) => alive && id !== undefined
+  && actor() === id && version === revision
+watch(actor, () => {
+  revision++; choices.value = []; reservationId.value = null; code.value = ''
+  signedAt.value = ''; error.value = ''; loading.value = false
+}, { flush: 'sync' })
 
 async function load() {
   if (loading.value) return
+  const user = actor(), version = ++revision
   loading.value = true
   error.value = ''
   try {
@@ -28,20 +38,22 @@ async function load() {
     const end = new Date(today.getTime() + 24 * 3600_000)
     const params = new URLSearchParams({ from: today.toISOString(), to: end.toISOString(), size: '100' })
     const result = await readSeat<BookingPage>('/reservations?' + params)
+    if (!current(user, version)) return
     const options = result.items.filter(booking => booking.status === 'RESERVED')
     const value = route.query.reservationId
     const id = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : null
     if (id !== null && Number.isSafeInteger(id) && !options.some(booking => booking.reservationId === id)) {
       const detail = await readSeat<Booking>('/reservations/' + id)
+      if (!current(user, version)) return
       if (detail.status === 'RESERVED') options.unshift(detail)
     }
     choices.value = options
     reservationId.value = options.find(booking => booking.reservationId === id)?.reservationId
       ?? options[0]?.reservationId ?? null
   } catch (failure) {
-    error.value = errorMessage(failure)
+    if (current(user, version)) error.value = errorMessage(failure)
   } finally {
-    loading.value = false
+    if (current(user, version)) loading.value = false
   }
 }
 
@@ -49,10 +61,11 @@ async function checkin() {
   if (reservationId.value === null) return
   if (state.value !== 'open') { error.value = checkinLabels[state.value]; return }
   const id = reservationId.value
+  const user = actor(), version = revision
   const result = await run<{ checkedInAt: string }>('/checkins', {
     reservationId: id, code: code.value.trim().toLowerCase(),
   })
-  if (!result) return
+  if (!result || !current(user, version)) return
   signedAt.value = result.checkedInAt
   code.value = ''
   choices.value = choices.value.filter(booking => booking.reservationId !== id)
@@ -60,7 +73,7 @@ async function checkin() {
 }
 
 onMounted(() => { void load(); timer = setInterval(() => { now.value = Date.now() }, 1000) })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => { alive = false; revision++; clearInterval(timer) })
 </script>
 
 <template>
