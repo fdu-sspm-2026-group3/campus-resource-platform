@@ -136,6 +136,9 @@ class IdentitySeedGuardMigrationTest {
         try (var paths = Files.list(SQL)) {
             for (Path source : paths.filter(p -> p.toString().endsWith(".sql")).toList()) {
                 String filename = source.getFileName().toString();
+                // This suite replays the V5 -> V6 seed-guard change, including a synthetic V7
+                // Later product migrations have independent coverage and must not occupy that fixture slot.
+                if (filename.startsWith("V") && Integer.parseInt(filename.substring(1, filename.indexOf("__"))) > 6) continue;
                 if (!latest && filename.matches("V[6-9].*")) continue;
                 String contents = Files.readString(source);
                 if (filename.startsWith("R__")) contents += "\n-- " + name + "\n";
