@@ -16,6 +16,41 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /room-bookings/{id}/participants:
+    get:
+      operationId: roomBookingParticipantsV2
+      summary: 核实可见申请的当前相关方姓名
+      description: |
+        与详情相同的当前授权和关系边界；只解析申请人以及当前审批/撤销链
+        中原始或转交人员，调用人不能指定人员。姓名来自可信服务只读HTTP，
+        不是历史快照或当前资格证明。身份服务故障仍200，namesAvailable=false。
+      parameters: [{name: id, in: path, required: true, schema: {type: integer, minimum: 1}}]
+      responses:
+        '200':
+          description: 当前核实的姓名，缺失人员保留业务编号
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, namesAvailable]
+                properties:
+                  namesAvailable: {type: boolean}
+                  items:
+                    type: array
+                    maxItems: 33
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, displayName]
+                      properties:
+                        id: {type: integer, minimum: 1}
+                        displayName: {type: string}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+        '404': {description: RESOURCE_NOT_FOUND}
+        '503': {description: UPSTREAM_UNAVAILABLE，当前在线授权不可用}
   /room-booking-preview:
     get:
       operationId: previewRoomBookingV2
