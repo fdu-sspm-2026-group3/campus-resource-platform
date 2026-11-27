@@ -115,3 +115,27 @@ input::placeholder, textarea::placeholder { color: #9caaa8; }
 .app-main > .m2-page > h1, .app-main > .m1-operations > h1 { font-size: 17px; color: #45636a; }
 .app-main :is(.m2-panel, .m1-panel, .csp-card) { box-shadow: 0 3px 16px #213f3504; }
 @media (max-width: 480px) { .csp-card { padding: 1rem; } }
+
+.workspace-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 1rem; margin: 1rem 0; }
+.workspace-welcome { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }
+.workspace-welcome h2 { margin: 0; font-size: 1.35rem; }
+.workspace-task { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
+.workspace-task h3, .workspace-link h3 { margin: 0; font-size: 1.05rem; }
+.workspace-task p { margin: 0; }
+.workspace-task .csp-btn { margin-top: auto; }
+.workspace-link { text-decoration: none; color: var(--csp-text); transition: border-color .15s, transform .15s; }
+.workspace-link:hover { border-color: var(--csp-accent); transform: translateY(-2px); }
+.workspace-link h3 span { float: right; color: var(--csp-accent); }
+.workspace-link p, .csp-muted { color: var(--csp-text-muted); }
+.csp-callout { padding: .85rem 1rem; background: #fff5de; border: 1px solid #eddcb5; border-radius: 10px; margin: 1rem 0; }
+.csp-callout p { margin: .4rem 0 0; }
+.csp-empty { padding: 1.5rem; border: 1px dashed var(--csp-border); border-radius: 12px; color: var(--csp-text-muted); }
+.csp-btn-primary { background: var(--csp-accent); color: white; border-color: var(--csp-accent); text-decoration: none; }
+.csp-btn-primary:hover { color: white; background: #106653; }
+.shell-workspaces { display: flex; flex-wrap: wrap; gap: .6rem; font-size: .8rem; }
+.shell-workspaces a { color: var(--csp-text-muted); text-decoration: none; padding: .25rem .4rem; border-radius: 5px; }
+.shell-workspaces a.router-link-exact-active { color: var(--csp-accent); background: var(--csp-accent-weak); }
+@media (max-width: 720px) {
+  .shell-workspaces { width: 100%; order: 3; padding-bottom: .5rem; }
+  .shell-topbar { flex-wrap: wrap; height: auto; min-height: 64px; padding-top: .6rem; }
+}
