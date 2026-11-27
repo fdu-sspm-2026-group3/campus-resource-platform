@@ -22,7 +22,8 @@ public final class SubmissionPermissionFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !"POST".equals(request.getMethod()) || !"/api/m2/v1/room-bookings".equals(request.getServletPath());
+        return !"POST".equals(request.getMethod())
+                || !java.util.Set.of("/api/m2/v1/room-bookings", "/api/m2/v2/room-bookings").contains(request.getServletPath());
     }
 
     @Override
