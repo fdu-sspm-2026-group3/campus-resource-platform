@@ -11,6 +11,7 @@
  */
 import { onMounted, ref } from 'vue'
 import { http } from '@/shared/api/http'
+import { newRequestKey } from '@/shared/api/request-key'
 import { describe, parseVariables, type Template } from './types'
 
 interface TemplateForm {
@@ -39,14 +40,14 @@ const saving = ref(false)
  * 服务端按「同键重放返回首次结果」避免产生第二个模板。
  * 若在 submit() 里现生成，两次点击就是两个键、两条记录。
  */
-const createKey = ref(crypto.randomUUID())
-const editKey = ref(crypto.randomUUID())
+const createKey = ref(newRequestKey())
+const editKey = ref(newRequestKey())
 let submittedIntent: string | undefined
 
 function intentKey(mode: 'create' | 'edit', body: unknown): string {
   const intent = JSON.stringify([mode, form.value.code, body])
   const key = mode === 'create' ? createKey : editKey
-  if (submittedIntent !== undefined && submittedIntent !== intent) key.value = crypto.randomUUID()
+  if (submittedIntent !== undefined && submittedIntent !== intent) key.value = newRequestKey()
   submittedIntent = intent
   return key.value
 }
@@ -71,7 +72,7 @@ function resetCreate() {
   formMode.value = 'create'
   editing.value = null
   form.value = blankForm()
-  createKey.value = crypto.randomUUID()
+  createKey.value = newRequestKey()
   submittedIntent = undefined
 }
 
@@ -86,7 +87,7 @@ function startEdit(template: Template) {
   if (saving.value) return
   formMode.value = 'edit'
   editing.value = template
-  editKey.value = crypto.randomUUID()
+  editKey.value = newRequestKey()
   submittedIntent = undefined
   form.value = {
     code: template.code,
@@ -138,7 +139,7 @@ async function submit() {
       )
       editing.value = updated
       form.value.enabled = updated.enabled
-      editKey.value = crypto.randomUUID()
+      editKey.value = newRequestKey()
       submittedIntent = undefined
       notice.value = `模板 ${updated.code} 已更新（${updated.enabled ? '启用' : '停用'}），后续新消息立即生效；已受理的定时消息不受影响`
     }
