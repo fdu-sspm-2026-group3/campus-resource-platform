@@ -40,7 +40,7 @@ export function safeNext(next: unknown, profile: IdentityProfile): string {
       const url = new URL(next, 'http://csp.local')
       if (url.origin === 'http://csp.local' && mayVisit(profile, url.pathname))
         return url.pathname + url.search + url.hash
-    } catch { /* Invalid redirect becomes an ordinary application landing page. */ }
+    } catch { /* 无效跳转回到当前能力对应的工作台。 */ }
   }
   return workspaces(profile)[0]!.path
 }

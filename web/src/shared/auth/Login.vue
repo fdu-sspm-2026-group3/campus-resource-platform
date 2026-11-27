@@ -9,6 +9,7 @@ import AuthLayout from './AuthLayout.vue'
 import './auth.css'
 const route = useRoute(), router = useRouter()
 const username = ref(typeof route.query.username === 'string' ? route.query.username : ''), password = ref('')
+const showPassword = ref(false)
 const action = useAction()
 const { busy, error } = action
 async function submit() {
@@ -37,10 +38,12 @@ async function retrySession() {
     <p v-if="error" class="auth-error" role="alert">{{ error }}</p>
     <form class="auth-form" @submit.prevent="submit"><fieldset :disabled="busy">
       <label>账号<input v-model="username" required autocomplete="username" maxlength="128" placeholder="输入你的校园账号" /></label>
-      <label>密码<input v-model="password" type="password" required autocomplete="current-password" maxlength="128" placeholder="输入密码" /></label>
+      <label>密码<input v-model="password" :type="showPassword ? 'text' : 'password'" required autocomplete="current-password" maxlength="128" placeholder="输入密码" /></label>
+      <button type="button" class="auth-secondary" :aria-pressed="showPassword" @click="showPassword = !showPassword">{{ showPassword ? '隐藏密码' : '显示密码' }}</button>
     </fieldset><button class="auth-submit" :disabled="busy">{{ busy ? '正在登录…' : '登录 →' }}</button>
       <button v-if="route.query.unavailable" class="auth-secondary" type="button" :disabled="busy" @click="retrySession">重试当前登录状态</button>
       <p class="auth-note">首次使用？点击右上角“创建账号”。教师、审批和维修身份由管理员开通。</p>
+      <details class="auth-note"><summary>忘记密码？</summary><p>请联系项目管理员核验账号后重置。当前未接入学校统一认证与自助找回。</p></details>
     </form>
   </AuthLayout>
 </template>
