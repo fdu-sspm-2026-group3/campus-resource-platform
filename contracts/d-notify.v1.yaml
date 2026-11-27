@@ -23,6 +23,10 @@ info:
   title: D-notify 通知服务 服务契约
   version: 1.0.0
   description: |
+    M1 新提醒模板 SEAT_REMIND_BEFORE_DEADLINE / SEAT_REMIND_GRACE_DEADLINE
+    必需 roomName、seatNo、timeFrom、timeTo、checkinDeadline 变量。
+    截止由预约快照提供，模板不得将提醒间隔解释为额外宽限；
+    新模板独立初始化，不覆盖旧模板和管理员编辑，不修改历史消息或待发载荷。
     校园资源服务平台 —— D-notify 通知服务
 
     Owner: G3 / P6
