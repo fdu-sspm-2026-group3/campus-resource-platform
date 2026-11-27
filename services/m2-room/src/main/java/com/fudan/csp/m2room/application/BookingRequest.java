@@ -28,8 +28,8 @@ public record BookingRequest(long roomId, LocalDate date, Instant from, Instant 
             LocalDate date = LocalDate.parse(text(body, "date"));
             Instant from = OffsetDateTime.parse(text(body, "timeFrom")).toInstant();
             Instant to = OffsetDateTime.parse(text(body, "timeTo")).toInstant();
-            if (!from.isBefore(to) || !date.equals(from.atZone(CAMPUS).toLocalDate())
-                    || !wholeHour(from) || !wholeHour(to)) throw BookingFailure.invalid();
+            requireWindow(from, to);
+            if (!date.equals(from.atZone(CAMPUS).toLocalDate())) throw BookingFailure.invalid();
             return new BookingRequest(room, date, from, to, text(body, "purpose").strip(), count,
                     text(body, "contactPhone").strip());
         } catch (java.time.DateTimeException | ArithmeticException invalid) {
@@ -39,6 +39,11 @@ public record BookingRequest(long roomId, LocalDate date, Instant from, Instant 
 
     public void requireDuration(int maxMinutes) {
         if (Duration.between(from, to).compareTo(Duration.ofMinutes(maxMinutes)) > 0) throw BookingFailure.invalid();
+    }
+
+    public static void requireWindow(Instant from, Instant to) {
+        if (from == null || to == null || !from.isBefore(to) || !wholeHour(from) || !wholeHour(to))
+            throw BookingFailure.invalid();
     }
 
     private static boolean wholeHour(Instant instant) {

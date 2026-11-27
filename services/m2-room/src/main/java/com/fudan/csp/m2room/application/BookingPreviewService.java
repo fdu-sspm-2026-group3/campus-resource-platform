@@ -21,6 +21,7 @@ public class BookingPreviewService {
         ApprovalRulesService.require(identity.authorize(jwt,"ROOM_BOOKING_SUBMIT",trace));
         if (roomId<1 || from==null || to==null || !from.isBefore(to) || purpose==null || purpose.isBlank())
             throw BookingFailure.invalid();
+        BookingRequest.requireWindow(from,to);
         var request=new BookingRequest(roomId,from.atZone(ZoneId.of("Asia/Shanghai")).toLocalDate(),
                 from,to,purpose.strip(),1,"预检不存储联系方式");
         var room=checks.room(roomId,jwt.getTokenValue(),trace);
