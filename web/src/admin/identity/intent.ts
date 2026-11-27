@@ -1,4 +1,5 @@
-export function createIntent(nextKey: () => string = () => crypto.randomUUID()) {
+import { newRequestKey } from '@/shared/api/request-key'
+export function createIntent(nextKey: () => string = newRequestKey) {
   let key = nextKey()
   let signature: string | undefined
   let pending: Promise<unknown> | null = null
