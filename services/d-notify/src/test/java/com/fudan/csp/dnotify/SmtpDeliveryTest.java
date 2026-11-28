@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +59,9 @@ class SmtpDeliveryTest {
     }
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
+    @AfterAll static void closeFixtures() throws Exception {
+        try { ID.server.stop(0); } finally { SMTP.close(); }
+    }
     @BeforeEach void prepare() {
         FIXED_TIME.set(null);
         http.getRestTemplate().setRequestFactory(new org.springframework.http.client.JdkClientHttpRequestFactory());
@@ -68,7 +72,7 @@ class SmtpDeliveryTest {
     @Test void req_d_013_realSmtpUsesEmailAddressesAndCommitsBeforeExternalSend() {
         var committed = new AtomicBoolean();
         SMTP.onData = () -> {
-            // A separate database transaction must acquire the row while SMTP is blocked here.
+            // SMTP 阻塞时，独立数据库事务仍必须能取得已经提交的消息行。
             jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) conn -> {
                 conn.setAutoCommit(false);
                 try (var stmt = conn.createStatement()) {
@@ -108,7 +112,7 @@ class SmtpDeliveryTest {
         assertThat(attempts.get(0)).containsEntry("error", "SMTP投递失败");
         assertThat(attempts).allSatisfy(attempt ->
                 assertThat(attempt.get("attemptedAt")).isEqualTo(FALLBACK_TIME.toString()));
-        // SMTP diagnostics belong in error/text fields; timestamps may legitimately contain 451
+        // SMTP 诊断只检查错误或文本字段；时间戳可以合法包含数字451。
         assertThat(attempts).allSatisfy(attempt -> assertNoTransportLeak(attempt.get("error")));
         for (String field : List.of("subject", "body", "lastError")) {
             assertNoTransportLeak(result.getBody().get(field));

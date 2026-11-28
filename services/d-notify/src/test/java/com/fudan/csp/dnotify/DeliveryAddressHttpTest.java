@@ -3,6 +3,7 @@ package com.fudan.csp.dnotify;
 import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,6 +32,10 @@ class DeliveryAddressHttpTest {
     }
     @Autowired TestRestTemplate http;
     @Autowired JdbcTemplate jdbc;
+
+    @AfterAll static void closeFixtures() throws Exception {
+        try { ID.server.stop(0); } finally { SMTP.close(); }
+    }
 
     @Test void req_d_013_ownAddressReceiptCannotOverwriteLaterEditOrExposeOtherUser() {
         assertThat(call(101, HttpMethod.GET, null, null).getBody()).containsEntry("email", null);
