@@ -109,7 +109,8 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid #177c67; outline-offset: 3px;
 }
-button:disabled { opacity: .55; cursor: wait; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+button[aria-busy=true] { cursor: wait; }
 input::placeholder, textarea::placeholder { color: #9caaa8; }
 .app-main > :is(.identity, .m2-page, .m1-operations, .m1-student) { max-width: none; }
 .app-main > .m2-page > h1, .app-main > .m1-operations > h1 { font-size: 17px; color: #45636a; }
@@ -147,6 +148,19 @@ input::placeholder, textarea::placeholder { color: #9caaa8; }
 .m1-quick-ranges { display: flex; flex-wrap: wrap; gap: .5rem; grid-column: 1 / -1; }
 .app-main [role=status] { color: #45636a; }
 .app-main [role=alert] { overflow-wrap: anywhere; }
+.form-errors { border-left: 4px solid #b53037; background: #fff2f2; padding: .9rem 1rem; margin: .7rem 0; color: #962a32; }
+.form-errors a { color: inherit; text-decoration: underline; }
+[aria-invalid=true] { border-color: #b53037 !important; }
+.account-page { display: grid; gap: 1.25rem; max-width: 880px; }
+.account-form fieldset { display: grid; gap: 1rem; border: 0; padding: 0; min-width: 0; }
+.account-form label, .account-avatar-editor label { display: grid; gap: .4rem; }
+.account-form input, .account-form select { max-width: 100%; width: 100%; padding: .65rem; border: 1px solid var(--csp-border); border-radius: 8px; box-sizing: border-box; }
+.account-form small { color: var(--csp-text-muted); }
+.account-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.account-avatar { width: 96px; height: 96px; object-fit: cover; border-radius: 50%; }
+.shell-profile-link { display: inline-flex; align-items: center; gap: .55rem; color: inherit; text-decoration: none; min-height: 44px; }
+.shell-profile-link .shell-avatar { object-fit: cover; }
+.draft-banner { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding: .8rem; background: var(--csp-accent-weak); border-radius: 10px; }
 @media (max-width: 480px) {
   .shell-breadcrumb { display: none; }
   .shell-workspaces a { min-height: 40px; display: inline-flex; align-items: center; }

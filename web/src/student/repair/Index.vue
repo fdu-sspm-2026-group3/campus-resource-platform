@@ -11,7 +11,11 @@
  * 教室与座位选项来自 d-space 的查询接口；座位可选（整间教室的公共设施故障
  * 不指向具体座位），教室必选（契约 required: [roomId, category, description, contactPhone]）。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import FormErrors from '@/shared/components/FormErrors.vue'
+import { useSessionDraft, beforeUnload } from '@/shared/forms/drafts'
+import { loadOwnPreferences } from '@/shared/account/preferences'
 import { authToken } from '@/shared/auth/token'
 import { identitySession } from '@/shared/auth/session'
 import TicketWorkspace from './TicketWorkspace.vue'
@@ -61,6 +65,27 @@ const seatId = ref<number | ''>('')
 const category = ref<FaultCategory | ''>('')
 const description = ref('')
 const contactPhone = ref('')
+const submitted = ref(false)
+const draftForm = reactive({ roomId, seatId, category, description })
+const draft = useSessionDraft('repair', draftForm, ['roomId', 'seatId', 'category', 'description'])
+const { available: draftAvailable, dirty: draftDirty } = draft
+const stopUnload = beforeUnload(draftDirty)
+const issues = computed(() => {
+  if (!submitted.value) return []
+  const values = []
+  if (roomId.value === '') values.push({ id: 'repair-room', label: '教室', message: '请选择教室。' })
+  if (category.value === '') values.push({ id: 'repair-category', label: '类别', message: '请选择故障类别。' })
+  if (!descriptionValid.value) values.push({ id: 'repair-description', label: '描述', message: '请填写5–2000个字，说明位置和现象。' })
+  if (!phoneValid.value) values.push({ id: 'repair-phone', label: '联系电话', message: '请填写11位手机号，以1开头。' })
+  return values
+})
+onBeforeRouteLeave(() => !draftDirty.value || window.confirm('报修有未提交内容。离开后可在当前会话恢复草稿，确认离开？'))
+onBeforeUnmount(() => { draft.dispose(); stopUnload() })
+async function useContact() {
+  const own = await loadOwnPreferences()
+  if (own?.phone) contactPhone.value = own.phone
+  else error.value = '尚未设置本人手机号，请手动填写或到个人中心维护。'
+}
 
 const submitting = ref(false)
 const error = ref('')
@@ -147,6 +172,8 @@ watch(roomId, () => {
 }, { flush: 'sync' })
 
 async function submit() {
+  submitted.value = true
+  if (issues.value.length) return
   if (!canSubmit.value) return
   intentKey ||= requestKey()
   submitting.value = true
@@ -166,6 +193,7 @@ async function submit() {
     // 成功后才丢弃键：失败时保留，用户重试仍是同一意图，不会建出第二张工单
     intentKey = ''
     contactPhone.value = ''
+    draft.discard()
     void workspace.value?.refresh()
   } catch (e) {
     if (!recoverLogin(e)) error.value = describe(e)
@@ -215,11 +243,14 @@ onMounted(() => {
       <button class="repair__button" type="button" @click="reportAgain">再上报一处</button>
     </div>
 
-    <form v-else-if="canReport" class="repair__card" @submit.prevent="submit">
+    <form v-else-if="canReport" class="repair__card" novalidate @submit.prevent="submit">
+      <div class="draft-banner"><span>当前会话草稿：不保存联系电话，退出登录后清除。</span>
+        <template v-if="draftAvailable"><button type="button" class="csp-btn" @click="draft.restore">恢复草稿</button><button type="button" class="csp-btn" @click="draft.discard">丢弃草稿</button></template></div>
+      <FormErrors :issues="issues" />
       <fieldset :disabled="submitting" style="border: 0; padding: 0; margin: 0; min-width: 0">
       <label class="repair__field">
         <span>教室 <b aria-hidden="true">*</b></span>
-        <select v-model="roomId" name="roomId" :disabled="loadingRooms" required>
+        <select id="repair-room" v-model="roomId" name="roomId" :disabled="loadingRooms" required>
           <option value="" disabled>{{ loadingRooms ? '加载中…' : '请选择教室' }}</option>
           <option v-for="room in rooms" :key="room.roomId" :value="room.roomId">
             {{ room.name }}（{{ room.location }}）
@@ -253,7 +284,7 @@ onMounted(() => {
 
       <label class="repair__field">
         <span>故障类别 <b aria-hidden="true">*</b></span>
-        <select v-model="category" name="category" required>
+        <select id="repair-category" v-model="category" name="category" required>
           <option value="" disabled>请选择类别</option>
           <option v-for="[value, label] in categories" :key="value" :value="value">
             {{ label }}
@@ -265,6 +296,7 @@ onMounted(() => {
         <span>故障描述 <b aria-hidden="true">*</b></span>
         <textarea
           v-model="description"
+          id="repair-description"
           name="description"
           rows="4"
           maxlength="2000"
@@ -280,22 +312,23 @@ onMounted(() => {
         <span>联系电话 <b aria-hidden="true">*</b></span>
         <input
           v-model.trim="contactPhone"
+          id="repair-phone"
           name="contactPhone"
           type="tel"
           inputmode="numeric"
           autocomplete="tel"
-          maxlength="11"
           placeholder="11 位手机号，维修人员联系用"
           required
         />
         <small :class="{ 'repair__invalid': contactPhone && !phoneValid }">
-          仅用于联系维修，页面不展示给其他学生
+          {{ submitted && !phoneValid ? '请填写11位手机号，以1开头。' : '仅用于联系维修，页面不展示给其他学生' }}
         </small>
       </label>
+      <button type="button" class="csp-btn" @click="useContact">使用本人资料中的联系电话</button>
 
       <p v-if="error" class="repair__error" role="alert">{{ error }}</p>
 
-      <button class="repair__button" type="submit" :disabled="!canSubmit">
+      <button class="repair__button" type="submit" :disabled="submitting || loadingRooms || loadingSeats || !!roomsError" :aria-busy="submitting">
         {{ submitting ? '提交中…' : '提交报修' }}
       </button>
 

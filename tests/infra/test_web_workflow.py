@@ -20,7 +20,8 @@ class WebWorkflowTest(unittest.TestCase):
                     commands.append((index, step, set(tokens[1:])))
         for target in ("test-web-identity", "test-web-room-booking", "test-web-ticket",
                        "test-web-notifications", "test-web-space", "test-web-seat-operations",
-                       "test-web-seat-violations", "test-web-checkin-screen", "test-web-navigation-closeout"):
+                       "test-web-seat-violations", "test-web-checkin-screen", "test-web-navigation-closeout",
+                       "test-web-account-experience"):
             with self.subTest(target=target):
                 matches = [(index, step) for index, step, targets in commands if target in targets]
                 self.assertEqual(1, len(matches), target + " must run exactly once in build")

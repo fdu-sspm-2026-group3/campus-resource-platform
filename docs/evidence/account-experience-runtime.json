@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-28",
+  "branch": "feature/REQ-D-019-account-experience",
+  "base": "409114a2a35e96f4fb89dd76720c1acb800ad776",
+  "runtime": {
+    "version": "v0.4.13-account-test",
+    "commit": "b65a1b1ea7a4a925b6da73403844915e948e6ba8",
+    "url": "http://123.249.117.84",
+    "source": "/opt/csp-source/account-v0413-b65a1b1",
+    "deploymentExit": 0,
+    "eightHealthy": true,
+    "sixSameCommit": true,
+    "fourWatchesVerified": true,
+    "deviceHashesEqual": true
+  },
+  "validation": {
+    "ownHttpTests": 7,
+    "newWebTests": 16,
+    "ordinaryJavaTests": 1111,
+    "integrationJavaTests": 6,
+    "javaSingleFullRunPassed": false,
+    "javaContainerFailure": "M3 TicketAuditPrecisionHttpTest PostgreSQL startup timeout",
+    "m3RecoveryTests": 224,
+    "m3RecoveryPassed": true,
+    "staticCheckPassed": true,
+    "commitCheckPassed": true,
+    "typecheckPassed": true,
+    "webBuildPassed": true,
+    "cloudSchemaCases": 25,
+    "cloudSchemaPassed": true,
+    "cloudSchemaFirstFailure": "d-space undeclared page query returned 200; corrected active type error",
+    "cloudOwnHttpObservations": 18,
+    "cloudOwnAccepted": true,
+    "publicAssetsMatchBuild": true,
+    "browserAccepted": false,
+    "ucgUsableConclusion": false,
+    "latestCombinedWebTests": 130,
+    "ciExperienceRequired": true,
+    "finalRuntimeAccountObservations": 18,
+    "finalRuntimeSchemaCases": 25,
+    "finalRuntimeSchemaPassed": true,
+    "finalRuntimeAssetsEqual": true
+  },
+  "remaining": [
+    "375px real browser / keyboard / image crop visual acceptance",
+    "campus verification and verified recovery channels",
+    "cross-service immediate JWT revocation",
+    "trusted production release"
+  ],
+  "finalSource": {
+    "commit": "b65a1b1ea7a4a925b6da73403844915e948e6ba8",
+    "version": "v0.4.13-account-test",
+    "deploymentAccepted": true
+  },
+  "previousRuntime": {
+    "version": "v0.4.12-account-test",
+    "commit": "efc1ac26ba2a42b789bf322871cb7a88ba8e5774",
+    "url": "http://123.249.117.84",
+    "source": "/opt/csp-source/account-v0412-efc1ac2",
+    "deploymentExit": 0,
+    "eightHealthy": true,
+    "sixSameCommit": true,
+    "fourWatchesVerified": true,
+    "deviceHashesEqual": true
+  }
+}

@@ -1,5 +1,12 @@
 # d-identity —— D-identity RBAC 身份权限与审计
 
+2026-11-28本人中心增量：GET/PUT `/api/d/identity/v1/me/profile`只允许当前启用普通
+账号维护本人白名单字段。V8独立资料表、expectedVersion、受保护回执与最小留痕
+同事务。手机邮箱未验证且仅本人返回；头像真实解码PNG/JPEG，最多100KiB/256×256。
+POST `/me/password`校验当前密码，成功网页退出重新登录；已签发JWT按原TTL失效。
+留痕失败503并回滚凭据和回执，真实PG七例通过；云端18次本人链路验证通过。
+见docs84与ADR-0026。
+
 2026-11-27产品体验增量：`GET /people/eligible`仅为当前审批/派单能力提供
 合格普通人员的姓名与院系选择，不开放全量目录。`GET /people/labels`仅允许
 当前注册m2-room/m3-ticket且JWT service、调用头和当前IDENTITY_AUTHORIZE_ANY一致，

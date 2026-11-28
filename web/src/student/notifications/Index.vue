@@ -17,6 +17,7 @@ onMounted(() => { void load() })
     <header>
       <h2>我的通知</h2>
       <p>查看发给你的通知。未读 {{ unreadCount }} 条。</p>
+      <p>已读不代表审批、签到或维修已完成，请进入相关业务查看当前进度。</p>
     </header>
     <p v-if="!identitySession.profile.value" role="status">请登录后查看通知。</p>
     <div class="notification-toolbar">
@@ -26,7 +27,9 @@ onMounted(() => { void load() })
     <p v-if="error" role="alert" class="notification-error">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="loading" role="status">正在加载通知…</p>
-    <p v-else-if="!items.length">暂无通知。</p>
+    <p v-else-if="!items.length && !error">{{ unreadOnly ? '没有未读通知。' : '暂无通知，有业务进度时会在这里显示。' }}
+      <button v-if="unreadOnly" type="button" @click="unreadOnly = false; filterUnread()">查看全部通知</button>
+      <RouterLink v-else to="/student/home">返回工作台</RouterLink></p>
     <ol class="notification-list">
       <li v-for="item in items" :key="item.messageId">
         <article :aria-label="item.subject">

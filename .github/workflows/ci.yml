@@ -74,6 +74,7 @@ jobs:
       - name: 身份申请审批与工单网页行为回归
         run: |
           make test-web-identity test-web-room-booking test-web-ticket
+          make test-web-account-experience
           make test-web-notifications test-web-space test-web-seat-operations test-web-seat-violations test-web-checkin-screen test-web-navigation-closeout
 
       - uses: actions/setup-python@v6

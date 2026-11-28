@@ -348,6 +348,11 @@ test-web-identity: ## 验证身份管理页面的真实 Vue 渲染与交互状�
 
 .PHONY: test-web-room-booking
 .PHONY: test-web-product
+.PHONY: test-web-account-experience
+test-web-account-experience: ## 验证个人资料注册提示及业务体验
+	@node --test tests/web/account-experience.test.mjs tests/web/experience-flows.test.mjs tests/web/experience-feedback.test.mjs
+check: test-web-account-experience
+
 test-web-product: ## 验证任务流程、签到窗口与自动座位搜索
 	@node --test tests/web/product-flows.test.mjs tests/web/product-components.test.mjs
 
