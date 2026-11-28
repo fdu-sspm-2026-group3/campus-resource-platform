@@ -97,7 +97,7 @@ test('req_m1_010_history_selects_one_seat_before_query_and_keeps_schedule_all_op
     calls.push(path)
     if (path.includes('/consumer/rooms/7/seats')) return json([{ seatId: 9, seatNo: 'A9', active: true }])
     if (path.endsWith('/consumer/rooms')) return json([{ roomId: 7, name: '测试阅览室', location: '一楼', active: true }])
-    if (path.includes('/state-history')) return json({ seatId: 9, seatNo: 'A9', roomId: 7, records: [] })
+    if (path.includes('/seat-states/9/history')) return json({ seatId: 9, seatNo: 'A9', roomId: 7, records: [] })
     return json({ items: [], total: 0, page: 0, size: 20 })
   }
   const view = mount(Page, 'web/src/admin/operations/StateHistory.vue')
@@ -114,7 +114,7 @@ test('req_m1_010_history_selects_one_seat_before_query_and_keeps_schedule_all_op
     await nextTick()
     assert.equal(view.find('button', '查询来源').props.disabled, false)
     await view.find('form').props.onSubmit({ preventDefault() {} })
-    assert.ok(calls.includes('/api/m1/v1/seats/9/state-history'))
+    assert.ok(calls.includes('/api/m1/v1/seat-states/9/history'))
   } finally { view.app.unmount() }
   session.profile.value = profile(['STATISTICS_READ'])
   const Schedule = (await server.ssrLoadModule('/src/admin/operations/Reservations.vue')).default
