@@ -70,6 +70,9 @@
     "unverifiedOperations": 63,
     "anonymousProbesCountAsBusinessAcceptance": false
   },
+  "makeCheckEnvTestPassed": true,
+  "branchCommitCheckPassed": true,
+  "strictFullHistoryPublicationCheckPerformed": false,
   "singleWholeMakeVerifyPassed": false,
   "remoteCi": {
     "failureLogsAccessible": false,
