@@ -5,7 +5,8 @@ import { useNotifications } from './model'
 import { notificationPath } from '@/shared/api/notifications'
 import './notifications.css'
 const { items, total, unreadCount, page, unreadOnly, loading, saving, reading, channels, available,
-  error, notice, preferenceError, channelError, preferencesLoaded, load, read, savePreferences, choosePage, filterUnread } = useNotifications()
+  error, notice, preferenceError, channelError, preferencesLoaded, deliveryEmail, addressError, addressLoaded,
+  addressSaving, load, read, savePreferences, saveDeliveryAddress, choosePage, filterUnread } = useNotifications()
 const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
 const targetPath = (target: Parameters<typeof notificationPath>[0]) =>
   notificationPath(target, identitySession.profile.value?.permissions ?? [])
@@ -53,6 +54,15 @@ onMounted(() => { void load() })
     </nav>
     <section class="notification-preferences" aria-labelledby="notify-preference-title">
       <h2 id="notify-preference-title">渠道偏好</h2>
+      <label for="notify-email">通知接收邮箱</label>
+      <input id="notify-email" v-model="deliveryEmail" type="email" autocomplete="email" maxlength="254"
+        :disabled="addressSaving || !addressLoaded" :aria-invalid="!!addressError" aria-describedby="notify-email-help">
+      <p id="notify-email-help">请填写本人可接收邮件的地址。邮箱未经验证，不用于登录或找回密码。
+        保存地址后还需选择邮件优先；清空地址会停止无地址的自动邮件提醒。</p>
+      <p v-if="addressError" role="alert" class="notification-error">{{ addressError }}</p>
+      <button type="button" :disabled="addressSaving || !addressLoaded" @click="saveDeliveryAddress">
+        {{ addressSaving ? '正在保存…' : '保存通知邮箱' }}
+      </button>
       <p v-if="preferenceError" role="alert" class="notification-error">偏好加载失败：{{ preferenceError }} <button @click="load">重新加载</button></p>
       <p v-if="channelError" role="alert" class="notification-error">渠道状态暂不可用：{{ channelError }}</p>
       <p>设置自动通知的优先顺序。不可用渠道会跳过，投递失败时使用后备渠道。</p>
@@ -66,7 +76,8 @@ onMounted(() => { void load() })
         <option value="EMAIL" :disabled="!available.some(c => c.channel === 'EMAIL' && c.enabled)">邮件优先（需配置）</option>
       </select>
       <p v-if="available.length">邮件渠道：{{ available.some(c => c.channel === 'EMAIL' && c.enabled) ? '已配置' : '未配置或停用' }}。</p>
-      <p>邮件地址由业务服务提供；此处不收集或修改个人邮箱。</p>
+      <p>邮件优先使用这里登记的通知邮箱；个人中心邮箱不会自动用于推送。
+        邮件渠道不可用或投递失败时仍可在站内查看通知。</p>
       <button type="button" :disabled="saving || !preferencesLoaded || !identitySession.profile.value" @click="savePreferences">
         {{ saving ? '正在保存…' : '保存偏好' }}
       </button>
