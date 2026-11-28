@@ -89,6 +89,39 @@ test('req_m1_010_history_requires_paired_offset_times_and_preserves_sources_and_
   assert.equal(model.history.value.records[0].operator, null)
   model.dispose()
 })
+test('req_m1_010_history_selects_one_seat_before_query_and_keeps_schedule_all_options', async () => {
+  session.profile.value = profile(['SEAT_STATE_HISTORY_READ'])
+  const Page = (await server.ssrLoadModule('/src/admin/operations/StateHistory.vue')).default
+  const calls = []
+  globalThis.fetch = async path => {
+    calls.push(path)
+    if (path.includes('/consumer/rooms/7/seats')) return json([{ seatId: 9, seatNo: 'A9', active: true }])
+    if (path.endsWith('/consumer/rooms')) return json([{ roomId: 7, name: '测试阅览室', location: '一楼', active: true }])
+    if (path.includes('/state-history')) return json({ seatId: 9, seatNo: 'A9', roomId: 7, records: [] })
+    return json({ items: [], total: 0, page: 0, size: 20 })
+  }
+  const view = mount(Page, 'web/src/admin/operations/StateHistory.vue')
+  try {
+    await nextTick()
+    assert.ok(view.text().includes('请选择教室'), '追溯不能把空教室显示为全量查询')
+    assert.ok(view.text().includes('请选择座位'), '追溯接口需要具体座位')
+    assert.equal(view.find('button', '查询来源').props.disabled, true)
+    const selects = view.all('select')
+    selects[0].props.onChange({ target: { selectedOptions: [{ value: '7' }] } })
+    await nextTick()
+    assert.equal(view.find('button', '查询来源').props.disabled, true)
+    view.all('select')[1].props.onChange({ target: { value: '9' } })
+    await nextTick()
+    assert.equal(view.find('button', '查询来源').props.disabled, false)
+    await view.find('form').props.onSubmit({ preventDefault() {} })
+    assert.ok(calls.includes('/api/m1/v1/seats/9/state-history'))
+  } finally { view.app.unmount() }
+  session.profile.value = profile(['STATISTICS_READ'])
+  const Schedule = (await server.ssrLoadModule('/src/admin/operations/Reservations.vue')).default
+  const html = await renderToString(createSSRApp(Schedule))
+  assert.ok(html.includes('全部教室'))
+  assert.ok(html.includes('全部座位'))
+})
 test('req_m1_008_admin_pagination_filter_reset_errors_and_revoked_pending_results', async () => {
   session.profile.value = profile(['SEAT_VIOLATION_READ_ALL'])
   const model = await getModel(), paths = []
