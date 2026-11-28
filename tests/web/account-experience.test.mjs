@@ -174,3 +174,22 @@ test('req_d_019_favorite_retry_uses_same_write_key_after_lost_response', async (
     assert.equal(new Set(keys).size, 1)
   } finally { identitySession.profile.value = null; ownProfileCache.value = null }
 })
+test('req_d_020_late_password_response_cannot_clear_a_different_login', async () => {
+  const { identitySession } = await server.ssrLoadModule('/src/shared/auth/session.ts')
+  identitySession.profile.value = { id: 2 }
+  const Page = (await server.ssrLoadModule('/src/shared/account/PasswordForm.vue')).default
+  let release
+  globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+  const view = mount(Page, resolve('web/src/shared/account/PasswordForm.vue'))
+  try {
+    const inputs = view.all('input')
+    for (const [index, value] of ['Current#2026!', 'NewPassword#2026', 'NewPassword#2026'].entries())
+      inputs[index].props['onUpdate:modelValue'](value)
+    const pending = view.find('form').props.onSubmit({ preventDefault() {} })
+    await new Promise(resolve => setTimeout(resolve, 5))
+    identitySession.profile.value = { id: 99, displayName: '新账号' }
+    release(json({ changed: true, requiresLogin: true, existingSessionsExpireNormally: true }))
+    await pending
+    assert.equal(identitySession.profile.value?.id, 99)
+  } finally { view.app.unmount(); identitySession.profile.value = null }
+})
