@@ -131,6 +131,9 @@ test('req_m2_003_session_drafts_omit_contacts_and_are_cleared_on_actor_change', 
   assert.equal(restored.available.value, true)
   restored.restore()
   assert.equal(fresh.purpose, '草稿内容'); assert.equal(fresh.contactPhone, '')
+  assert.equal(restored.dirty.value, true)
+  restored.discard()
+  assert.equal(restored.dirty.value, false, '提交成功或丢弃后的基线应立刻更新')
   identitySession.profile.value = { id: 99 }
   await nextTick()
   assert.equal(restored.available.value, false)
