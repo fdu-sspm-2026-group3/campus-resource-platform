@@ -1,4 +1,4 @@
-"""REQ-P-014: real Make CI adapter maps reviewed test offline paths, never stale host flags."""
+"""REQ-P-014：真实 Make 适配受审测试路径，排除宿主遗留配置。"""
 import json
 import os
 from pathlib import Path
@@ -68,8 +68,19 @@ class CloudCIOfflineTest(unittest.TestCase):
         self.assertFalse(value["env"].get("CLOUD_OFFLINE_TEST"))
         self.assertFalse(value["env"].get("CLOUD_OFFLINE_ENV_FILE"))
 
+    def test_req_p_014_main_push_uses_exact_checked_out_commit_and_test_runtime(self):
+        subprocess.run(["git", "branch", "-m", "main"], cwd=self.repo,
+                       capture_output=True, check=True)
+        result = self.invoke(GITHUB_REF="refs/heads/main")
+        self.assertEqual(0, result.returncode, result.stderr)
+        value = json.loads(self.capture.read_text())
+        self.assertEqual(["deploy", "test"], value["args"])
+        self.assertEqual("test", value["env"]["ENV"])
+        self.assertEqual("1", value["env"]["CLOUD"])
+
     def test_req_p_014_untrusted_event_commit_and_partial_offline_configuration_reject_before_runtime(self):
         for changes in ({"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_REF": "refs/tags/v1.0.0"},
+                        {"GITHUB_REF": "refs/heads/feature/unreviewed"},
                         {"GITHUB_SHA": "b" * 40}, {"GITHUB_ACTIONS": "false"},
                         {"TEST_CLOUD_OFFLINE_ENABLED": "true"},
                         {"TEST_CLOUD_OFFLINE_ENV_FILE": "/private/test/base-images.env"},

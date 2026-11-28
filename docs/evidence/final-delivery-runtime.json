@@ -1,0 +1,126 @@
+{
+  "recordedAt": "2026-11-28",
+  "mainBase": "bd24b0b85e37bc64d3fca2eb19c9f8cb1fe37f4c",
+  "runtime": {
+    "version": "v0.4.15-final-test",
+    "commit": "7e07df69c37f137a04b3ee13d924c792d2515eb9",
+    "url": "http://123.249.117.84",
+    "environment": "test",
+    "sourceBuild": true,
+    "productionPublished": false
+  },
+  "device": {
+    "candidate": "7e07df69c37f137a04b3ee13d924c792d2515eb9",
+    "version": "v0.4.15-final-test",
+    "eightHealthy": true,
+    "sixInfoSameCommit": true,
+    "watches": {
+      "m1-seat": {
+        "applyCommitMatches": true,
+        "unitActive": true,
+        "ownTokensEqual": true
+      },
+      "d-space": {
+        "applyCommitMatches": true,
+        "unitActive": true,
+        "ownTokensEqual": true
+      },
+      "m2-room": {
+        "applyCommitMatches": true,
+        "unitActive": true,
+        "ownTokensEqual": true
+      },
+      "m3-ticket": {
+        "applyCommitMatches": true,
+        "unitActive": true,
+        "ownTokensEqual": true
+      }
+    },
+    "deviceHashesEqual": true,
+    "sharedM1EndpointEqual": true,
+    "originalMidnightStatus": "MIDNIGHT_ROLLOVER_VERIFIED",
+    "originalEvidencePreserved": true,
+    "otherRoomsPreserved": true,
+    "deviceResults": {
+      "originalDevice": {
+        "http": 401,
+        "code": "UNAUTHENTICATED"
+      },
+      "rotatedDevice": {
+        "http": 401,
+        "code": "UNAUTHENTICATED"
+      }
+    },
+    "verified": true,
+    "productionPublished": false
+  },
+  "http": {
+    "candidate": "7e07df69c37f137a04b3ee13d924c792d2515eb9",
+    "addressHttpObservations": 20,
+    "addressOriginalReceiptStable": true,
+    "laterEditPreserved": true,
+    "twoActorKeyIsolation": true,
+    "testAddressesRestored": true,
+    "ctExit": 0,
+    "schemaCases": 27,
+    "successBodies": 11,
+    "errorBodies": 16,
+    "errors": 0,
+    "unsupported": 0,
+    "verified": true,
+    "externalEmailDelivered": false
+  },
+  "migration": {
+    "candidate": "7e07df69c37f137a04b3ee13d924c792d2515eb9",
+    "baseline": "bd24b0b85e37bc64d3fca2eb19c9f8cb1fe37f4c",
+    "passed": true,
+    "scenarios": 12,
+    "elapsedSeconds": 76.13,
+    "seedRoundsPerScenario": 2,
+    "businessPreserved": true
+  },
+  "ci": {
+    "mainRunURL": "https://github.com/fdu-sspm-2026-group3/campus-resource-platform/actions/runs/46104145246",
+    "mainSuccess": true,
+    "candidateRunPendingPR": true,
+    "automaticTestDeploymentAccepted": false,
+    "productionAccepted": false,
+    "artifactUploadSucceeded": false,
+    "runnerInstalled": true,
+    "runnerRegistered": false
+  },
+  "validation": {
+    "notifyTests": 171,
+    "notifyPassed": true,
+    "checkPassed": true,
+    "branchCommitCheckPassed": true,
+    "webTypecheckPassed": true,
+    "singleWholeVerifyPassedThisRound": false,
+    "ucg": "unconfirmed_no_manifest"
+  },
+  "manual": {
+    "flows": 30,
+    "figures": 43,
+    "croppedScreenshots": 44,
+    "primaryScreenshotVersion": "v0.4.14-gateway-test",
+    "primaryScreenshotCommit": "48c8767c2100e54d73e743f830fb44299eeb3d83",
+    "newVersionScreenshotsComplete": false,
+    "mobile375Accepted": false,
+    "allRoleWriteFlowsBrowserAccepted": false,
+    "wordRendered": false
+  },
+  "remaining": [
+    "GitHub管理员认证、runner注册和真实自动部署",
+    "外部SMTP实际收件箱送达",
+    "当前候选完整角色浏览器写流程及375px",
+    "可信生产镜像、真实非作者批准后的发布回退",
+    "新发行演示设备并正常应用",
+    "课程人工材料及业务政策决议"
+  ],
+  "historicalFailuresRetained": [
+    "oldMidnightRevokeVersionMismatch",
+    "firstAddressToolMissingActor",
+    "firstHistoryTestWrongRoute",
+    "originalRedTests"
+  ]
+}

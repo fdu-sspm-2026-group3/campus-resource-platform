@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
-const props = defineProps<{ roomId: string; modelValue: string }>()
+const props = withDefaults(defineProps<{ roomId: string; modelValue: string; emptyLabel?: string }>(), { emptyLabel: '全部座位' })
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 const seats = ref<{ seatId: number; seatNo: string; active: boolean }[]>([]), error = ref('')
 let alive = true, version = 0
@@ -19,7 +19,7 @@ onBeforeUnmount(() => { alive = false; version++ })
 </script>
 <template>
   <div><select :value="modelValue" aria-label="选择座位" @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)">
-    <option value="">全部座位</option>
+    <option value="">{{ emptyLabel }}</option>
     <option v-for="seat in seats" :key="seat.seatId" :value="String(seat.seatId)">{{ seat.seatNo }}{{ seat.active ? '' : '（停用）' }}</option>
     <option v-if="modelValue && !seats.some(s => String(s.seatId) === modelValue)" :value="modelValue">历史座位 #{{ modelValue }}</option>
   </select><p v-if="error" role="status">{{ error }}</p></div>

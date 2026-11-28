@@ -109,6 +109,8 @@
                  显式指定一个两边都支持的版本（本地 Docker 29.9 / CI Docker 27+）。 -->
             <systemPropertyVariables>
               <api.version>${docker.api.version}</api.version>
+              <!-- 类级测试库退出后，切换上下文时及时关闭旧应用和后台任务。 -->
+              <spring.test.context.cache.maxSize>1</spring.test.context.cache.maxSize>
             </systemPropertyVariables>
           </configuration>
         </plugin>
@@ -136,6 +138,8 @@
                  会重踩这个坑。 -->
             <systemPropertyVariables>
               <api.version>${docker.api.version}</api.version>
+              <!-- 集成测试同样只保留当前上下文，避免已停止的测试库仍被访问。 -->
+              <spring.test.context.cache.maxSize>1</spring.test.context.cache.maxSize>
             </systemPropertyVariables>
           </configuration>
         </plugin>

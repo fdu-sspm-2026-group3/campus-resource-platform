@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
-const props = defineProps<{ modelValue: string; multiple?: boolean }>()
+const props = withDefaults(defineProps<{ modelValue: string; multiple?: boolean; emptyLabel?: string }>(), { emptyLabel: '全部教室' })
 const emit = defineEmits<{ 'update:modelValue': [string] }>()
 type Room = { roomId: number; name: string; location: string; active: boolean }
 const items = ref<Room[]>([]), error = ref(''), busy = ref(false)
@@ -25,7 +25,7 @@ onBeforeUnmount(() => { alive = false; version++ })
 <template>
   <div class="room-picker">
     <select :multiple="multiple" :value="multiple ? props.modelValue.split(',') : props.modelValue" :disabled="busy" aria-label="选择服务教室" @change="change">
-      <option v-if="!multiple" value="">全部教室</option>
+      <option v-if="!multiple" value="">{{ emptyLabel }}</option>
       <option v-for="room in items" :key="room.roomId" :value="String(room.roomId)">{{ room.name }} · {{ room.location }}{{ room.active ? '' : '（停用）' }}</option>
       <option v-for="id in props.modelValue.split(',').filter(id => id && !items.some(r => String(r.roomId) === id))" :key="'old'+id" :value="id">历史教室 #{{ id }}（名称暂不可读）</option>
     </select>

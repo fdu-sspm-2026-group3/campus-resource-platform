@@ -12,11 +12,15 @@ export function useNotifications() {
   const channels = ref<NotifyChannel[]>([]), available = ref<ChannelInfo[]>([])
   const error = ref(''), notice = ref(''), preferenceError = ref(''), channelError = ref('')
   const preferencesLoaded = ref(false)
+  const deliveryEmail = ref(''), addressError = ref('')
+  const addressLoaded = ref(false), addressSaving = ref(false)
   const reading = ref<string[]>([])
   let generation = 0
   let preferenceIntent: { order: string; key: string } | null = null
   const readKeys = new Map<string, string>()
   let preferenceRequest: string | null = null
+  let addressIntent: { email: string; key: string } | null = null
+  let addressRequest: string | null = null
   const readRequests = new Map<string, string>()
   const userId = () => identitySession.profile.value?.id
   const clear = () => {
@@ -27,6 +31,8 @@ export function useNotifications() {
     preferenceError.value = ''; channelError.value = ''; preferencesLoaded.value = false
     readKeys.clear(); preferenceIntent = null
     readRequests.clear(); preferenceRequest = null
+    deliveryEmail.value = ''; addressError.value = ''; addressLoaded.value = false; addressSaving.value = false
+    addressIntent = null; addressRequest = null
   }
   watch(userId, clear, { flush: 'sync' })
   async function load() {
@@ -46,8 +52,8 @@ export function useNotifications() {
     } finally { if (run === generation) loading.value = false }
     if (run !== generation || userId() !== user) return
     // 辅助信息独立降级，偏好故障不能抹掉成功取得的业务通知。
-    const [preferences, config] = await Promise.allSettled([
-      notificationsApi.preferences(), notificationsApi.channels(),
+    const [preferences, config, address] = await Promise.allSettled([
+      notificationsApi.preferences(), notificationsApi.channels(), notificationsApi.deliveryAddress(),
     ])
     if (run !== generation || userId() !== user) return
     if (preferences.status === 'fulfilled') {
@@ -55,6 +61,9 @@ export function useNotifications() {
     } else { preferenceError.value = describeNotificationError(preferences.reason); preferencesLoaded.value = false }
     if (config.status === 'fulfilled') available.value = config.value
     else { channelError.value = describeNotificationError(config.reason); available.value = [] }
+    if (address.status === 'fulfilled') {
+      deliveryEmail.value = address.value.email ?? ''; addressLoaded.value = true; addressError.value = ''
+    } else { addressError.value = describeNotificationError(address.reason); addressLoaded.value = false }
   }
   async function read(item: InboxMessage) {
     const user = userId()
@@ -99,9 +108,30 @@ export function useNotifications() {
       if (userId() === user && preferenceRequest === key) { saving.value = false; preferenceRequest = null }
     }
   }
+  async function saveDeliveryAddress() {
+    const user = userId()
+    if (!user || addressSaving.value) return
+    const email = deliveryEmail.value.trim(), run = generation
+    if (email && (email.length > 254 || !/^[^\s@<>,]+@[^\s@<>,]+\.[^\s@<>,]+$/.test(email))) {
+      addressError.value = '请填写一个合法的本人邮箱，或清空地址。'; return
+    }
+    if (addressIntent?.email !== email) addressIntent = { email, key: newRequestKey() }
+    const key = addressIntent.key
+    addressRequest = key; addressSaving.value = true; addressError.value = ''
+    try {
+      await notificationsApi.saveDeliveryAddress(email || null, key)
+      if (userId() !== user || run !== generation) return
+      notice.value = email ? '通知邮箱已保存。选择邮件优先后，自动提醒会尝试投递邮件。' : '通知邮箱已清空。'
+      addressIntent = null
+    } catch (failure) {
+      if (userId() === user && run === generation) addressError.value = describeNotificationError(failure)
+    } finally {
+      if (userId() === user && addressRequest === key) { addressSaving.value = false; addressRequest = null }
+    }
+  }
   function choosePage(value: number) { page.value = value; return load() }
   function filterUnread() { page.value = 0; return load() }
   return { items, total, unreadCount, page, unreadOnly, loading, saving, reading, channels, available,
-    preferenceError, channelError, preferencesLoaded,
-    error, notice, load, read, savePreferences, choosePage, filterUnread }
+    preferenceError, channelError, preferencesLoaded, deliveryEmail, addressError, addressLoaded, addressSaving,
+    error, notice, load, read, savePreferences, saveDeliveryAddress, choosePage, filterUnread }
 }

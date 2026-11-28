@@ -155,3 +155,45 @@ test('req_d_013_notification_target_maps_only_known_business_routes', async () =
   assert.equal(notificationPath({ kind: 'https://external.test', id: 2 }), null)
   assert.equal(notificationPath({ kind: 'ticket', id: -1 }), null)
 })
+test('req_d_013_delivery_address_load_is_personal_and_page_explains_opt_in', async () => {
+  const model = await state()
+  const paths = []
+  globalThis.fetch = async path => {
+    paths.push(path)
+    return path.includes('/delivery-address') ? json({ email: 'owner@example.invalid' })
+      : path.includes('/inbox') ? json({ items: [], total: 0, unreadCount: 0 })
+        : path.includes('/preferences') ? json({ channels: [] }) : json([])
+  }
+  await model.load()
+  assert.equal(model.deliveryEmail?.value, 'owner@example.invalid')
+  assert.ok(paths.includes('/api/d/notify/v1/delivery-address'))
+  const Page = (await server.ssrLoadModule('/src/student/notifications/Index.vue')).default
+  const html = await renderToString(createSSRApp(Page))
+  assert.ok(html.includes('通知接收邮箱'))
+  assert.ok(html.includes('未经验证'))
+})
+test('req_d_013_delivery_address_unknown_result_retry_keeps_key_and_account_switch_discards_late_result', async () => {
+  const model = await state()
+  assert.equal(typeof model.saveDeliveryAddress, 'function')
+  model.deliveryEmail.value = 'owner@example.invalid'
+  const writes = []
+  globalThis.fetch = async (path, options) => {
+    writes.push({ path, key: options.headers['Idempotency-Key'], body: JSON.parse(options.body) })
+    throw new Error('response lost')
+  }
+  await model.saveDeliveryAddress(); await model.saveDeliveryAddress()
+  assert.equal(writes[0].key, writes[1].key)
+  assert.deepEqual(writes[0].body, { email: 'owner@example.invalid' })
+  model.deliveryEmail.value = 'next@example.invalid'
+  await model.saveDeliveryAddress()
+  assert.notEqual(writes[1].key, writes[2].key)
+  let release
+  globalThis.fetch = () => new Promise(resolve => { release = resolve })
+  const pending = model.saveDeliveryAddress()
+  session.profile.value = profile(13)
+  release(json({ email: 'next@example.invalid' }))
+  await pending
+  assert.equal(model.deliveryEmail.value, '')
+  assert.equal(model.addressSaving.value, false)
+  assert.equal(model.notice.value, '')
+})

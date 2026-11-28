@@ -2,14 +2,14 @@ package com.fudan.csp.dnotify.api;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-/** Only the wire code differs; status, current-identity checks and write rejection stay intact. */
+/** 仅适配响应错误码，状态、当前身份校验和写入拒绝保持有效。 */
 public final class NotifyErrorProjection {
     private static final String API = "/api/d/notify/v1";
     private NotifyErrorProjection() { }
 
     public static String code(HttpServletRequest request, String code) {
         if (!"IDENTITY_UNAVAILABLE".equals(code) || currentEndpoint(request)) return code;
-        // CHANNEL_UNAVAILABLE means a persisted delivery failure and cannot describe identity rejection.
+        // 渠道失败表示消息已持久化，不能替代身份校验失败。
         return "INTERNAL_ERROR";
     }
 
@@ -18,6 +18,7 @@ public final class NotifyErrorProjection {
         String context = request.getContextPath();
         if (!context.isEmpty() && path.startsWith(context)) path = path.substring(context.length());
         return path.equals(API + "/inbox") || path.equals(API + "/preferences")
+                || path.equals(API + "/delivery-address")
                 || path.matches(API + "/inbox/[^/]+/read")
                 || path.matches(API + "/messages/[^/]+/attempts");
     }

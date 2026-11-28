@@ -14,11 +14,12 @@ import com.fudan.csp.dnotify.domain.ChannelConfiguration;
 import com.fudan.csp.dnotify.infrastructure.NotifyChannelConfigRepository;
 import com.fudan.csp.dnotify.application.PreferenceService;
 import com.fudan.csp.dnotify.domain.Recipient;
+import com.fudan.csp.dnotify.application.DeliveryAddressService;
 
 /**
  * 渠道路由与渠道查询共用配置快照（REQ-D-013）。
  *
- * <p>未实现的渠道（如 EMAIL）在 {@link #resolve} 中返回 {@code null}，
+ * <p>未实现或未完整配置的渠道在 {@link #resolve} 中返回 {@code null}，
  * 由调用方转为 {@code CHANNEL_UNAVAILABLE}，不抛异常。</p>
  */
 @Component
@@ -27,12 +28,14 @@ public class ChannelRouter {
     private final Map<Channel, NotificationChannel> implementations = new EnumMap<>(Channel.class);
     private final NotifyChannelConfigRepository configs;
     private final PreferenceService preferences;
+    private final DeliveryAddressService addresses;
 
     public ChannelRouter(List<NotificationChannel> channels, NotifyChannelConfigRepository configs,
-                         PreferenceService preferences) {
+                         PreferenceService preferences, DeliveryAddressService addresses) {
         channels.forEach(c -> implementations.put(c.channel(), c));
         this.configs = configs;
         this.preferences = preferences;
+        this.addresses = addresses;
     }
 
     /**
@@ -50,9 +53,10 @@ public class ChannelRouter {
     }
 
     public List<NotificationChannel> candidates(Channel requested, List<Recipient> recipients) {
+        var targets = targets(requested, recipients);
         var eligible = configuration().stream().filter(ChannelConfiguration::enabled)
                 .filter(c -> requested == null || requested == Channel.AUTO || c.channel() == requested)
-                .filter(c -> !external(implementations.get(c.channel())) || recipients.stream()
+                .filter(c -> !external(implementations.get(c.channel())) || targets.stream()
                         .allMatch(r -> r.email() != null && !r.email().isBlank())).toList();
         if (requested != null && requested != Channel.AUTO)
             return eligible.stream().map(c -> implementations.get(c.channel())).toList();
@@ -66,6 +70,9 @@ public class ChannelRouter {
                 .map(c -> implementations.get(c.channel())).toList();
     }
 
+    public List<Recipient> targets(Channel requested, List<Recipient> recipients) {
+        return addresses.targets(requested, recipients);
+    }
     public boolean external(NotificationChannel channel) {
         return channel instanceof SmtpNotificationChannel;
     }

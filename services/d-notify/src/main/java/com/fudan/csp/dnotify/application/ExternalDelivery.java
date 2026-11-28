@@ -13,7 +13,7 @@ import com.fudan.csp.dnotify.infrastructure.NotifyMessageEntity;
 import com.fudan.csp.dnotify.infrastructure.NotifyMessageRepository;
 import com.fudan.csp.dnotify.infrastructure.channel.ChannelRouter;
 
-/** Durable lease is committed before SMTP; transport runs without a database transaction. */
+/** 先提交持久认领，再在事务外投递 SMTP。 */
 @Service
 public class ExternalDelivery {
     private final NotifyMessageRepository messages;
@@ -54,12 +54,13 @@ public class ExternalDelivery {
         });
         if (message == null) return;
         Channel requested = message.getRequestedChannel() == null ? message.getChannel() : message.getRequestedChannel();
-        var candidates = router.candidates(requested, message.getRecipients());
+        var targets = router.targets(requested, message.getRecipients());
+        var candidates = router.candidates(requested, targets);
         NotificationChannel.DeliveryResult result = NotificationChannel.DeliveryResult.failure("渠道不可用：" + requested);
         Channel actual = requested;
         for (var candidate : candidates) {
             actual = candidate.channel();
-            var addresses = message.getRecipients().stream().map(r ->
+            var addresses = targets.stream().map(r ->
                     candidate.channel() == Channel.EMAIL ? r.email() : r.address()).toList();
             result = ChannelDelivery.send(candidate, new NotificationChannel.DeliveryTarget(
                     message.getSubjectRendered(), message.getBodyRendered(), addresses), id);

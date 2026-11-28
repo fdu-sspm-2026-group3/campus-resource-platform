@@ -18,13 +18,13 @@ onBeforeUnmount(model.dispose)
     <h2>座位状态来源追溯</h2>
     <p v-if="!canHistory">当前账号缺少 SEAT_STATE_HISTORY_READ 权限。</p>
     <template v-else>
-      <p>日志按发生时间、日志编号升序。时间可同时留空；筛选区间左闭右开，需带时区。</p>
+      <p>先选择教室和具体座位，再查询该座位的状态日志。日志按发生时间、日志编号升序；时间可同时留空，筛选区间左闭右开，需带时区。</p>
       <form class="m1-filters" @submit.prevent="model.loadHistory">
-        <label>教室<RoomPicker v-model="roomId" @update:model-value="filter.seatId = ''" /></label>
-        <label>座位<SeatChoice v-model="filter.seatId" :room-id="roomId" /></label>
+        <label>教室<RoomPicker v-model="roomId" empty-label="请选择教室" @update:model-value="filter.seatId = ''" /></label>
+        <label>座位<SeatChoice v-model="filter.seatId" :room-id="roomId" empty-label="请选择座位" /></label>
         <label>开始时间<input v-model="filter.from" placeholder="2026-11-25T00:00:00+08:00" /></label>
         <label>结束时间（不含）<input v-model="filter.to" placeholder="2026-11-26T00:00:00+08:00" /></label>
-        <button class="csp-btn" :disabled="loading">查询来源</button>
+        <button class="csp-btn" :disabled="loading || !roomId || !filter.seatId">查询来源</button>
       </form>
       <p v-if="error" role="alert" class="m1-error">{{ error }}</p><p v-if="loading" role="status">查询中…</p>
       <template v-if="history">

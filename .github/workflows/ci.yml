@@ -8,11 +8,11 @@
 #    contract      契约检查（含破坏性变更拦截）
 #    static        跨库 / 伪测试 / 需求追踪矩阵
 #    commit        提交规范 C-01 ~ C-09（仅 PR）
-#    deploy-test   合并到 develop 后自动部署到测试环境，无需人工干预
-#    deploy-prod   合入 main 后需人工审批，可回滚
+#    deploy-test   合并到 main/develop 后自动部署测试环境
+#    deploy-prod   main 正式标签镜像经人工审批发布，可回滚
 #
-#  ★ 部署作业使用 self-hosted runner（本组开发机），因为 ADR-0007 把
-#    test / prod 环境托管在本地。未配置 runner 时这两个作业会被跳过。
+#  ★ 部署作业使用 ECS 的 self-hosted runner，test/prod 保持环境隔离。
+#    未注册 runner 或未核验路径时，CLOUD_RUNNER_READY 不启用。
 #    配置方式见 docs/03 §7.4 与 README。
 # ==============================================================================
 
@@ -27,7 +27,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Never cancel develop or tag runs that can mutate a shared environment.
+  # 不取消可能更新共享环境的主线或标签运行。
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -261,7 +261,7 @@ jobs:
           fi
           echo "✅ 质量门禁通过"
 
-  # CI produces immutable references; no package is published for pull requests.
+  # CI 生成不可变镜像引用，PR 不发布镜像。
   publish-images:
     name: 发布标签镜像
     runs-on: ubuntu-latest
@@ -291,13 +291,13 @@ jobs:
           retention-days: 90
 
   # ============================================================================
-  # 部署到测试环境（合并到 develop 后自动，无需人工干预 —— REQ-P-014）
+  # 部署到测试环境（main/develop 合并后自动 —— REQ-P-014）
   # ============================================================================
   deploy-test:
     name: 部署到测试环境
     runs-on: [self-hosted, Linux, X64, csp-cloud]
     needs: quality-gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.CLOUD_RUNNER_READY == 'true'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && vars.CLOUD_RUNNER_READY == 'true'
     timeout-minutes: 60
     concurrency:
       group: csp-cloud-deployment
@@ -377,7 +377,7 @@ jobs:
           IDENTITY_RECEIPT_KEY_DIRECTORY: ${{ vars.PROD_IDENTITY_RECEIPT_KEY_DIRECTORY }}
           COMPOSE_FILES: -f infra/compose/docker-compose.base.yml -f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.cloud.yml -f infra/compose/docker-compose.cloud-prod.yml -f infra/compose/docker-compose.identity-key.yml -f infra/compose/docker-compose.identity-receipt-key.yml
         run: |
-          # The cloud wrapper retains make deploy-prod's trusted production.py gate.
+          # 云封装保留 make deploy-prod 的可信镜像与审批门禁。
           make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-prod APPROVED=yes
 
       - name: 部署后验证（能说明当前运行的是哪个版本 —— REQ-P-015）
