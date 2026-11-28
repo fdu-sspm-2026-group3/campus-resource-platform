@@ -1,0 +1,47 @@
+{
+  "date": "2026-11-28",
+  "branch": "feature/REQ-P-014-gateway-recovery",
+  "base": "c6a5d63",
+  "runtime": {
+    "version": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83",
+    "url": "http://123.249.117.84",
+    "deploymentExit": 0,
+    "eightHealthy": true,
+    "sixSameCommit": true,
+    "fourWatchesVerified": true,
+    "deviceHashesEqual": true,
+    "sharedM1EndpointEqual": true,
+    "publicAssetsEqualBuild": true,
+    "production": false
+  },
+  "validation": {
+    "ordinaryJavaTests": 1111,
+    "integrationJavaTests": 6,
+    "javaFullRunPassed": true,
+    "localWholeVerifyPassed": false,
+    "localVerifyFailure": "old local notify: inbox/preferences GET/PUT return 404",
+    "cloudCtPassed": true,
+    "cloudRouteExpectedResponses": 84,
+    "cloudRouteUnverified": 61,
+    "realDockerFaultRecoveryPassed": true,
+    "realDockerDnsRecoveryPassed": true,
+    "clientTests": 5,
+    "experienceTests": 16,
+    "ciGateTests": 2,
+    "staticAndCommitChecksPassed": true,
+    "typecheckAndBuildPassed": true,
+    "gatewayHttpExpectedObservations": 14,
+    "gatewayHttp200": 10,
+    "gatewayHttp401": 3,
+    "gatewayHttp404": 1,
+    "businessWrites": 0,
+    "ucgUsableConclusion": false,
+    "githubCiRunVerified": false,
+    "browserAccepted": false
+  },
+  "remaining": [
+    "token renewal recreates backend with a brief startup window",
+    "real browser acceptance and production release remain separate"
+  ]
+}

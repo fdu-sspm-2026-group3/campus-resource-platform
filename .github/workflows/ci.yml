@@ -75,7 +75,14 @@ jobs:
         run: |
           make test-web-identity test-web-room-booking test-web-ticket
           make test-web-account-experience
+          make test-web-gateway-errors
           make test-web-notifications test-web-space test-web-seat-operations test-web-seat-violations test-web-checkin-screen test-web-navigation-closeout
+
+      - name: 构建真实网关回归夹具
+        run: docker build -t csp-test-web:latest -f infra/docker/web.Dockerfile .
+
+      - name: 网关连接失败超时与后台重建恢复回归
+        run: make test-gateway-recovery test-web-dns
 
       - uses: actions/setup-python@v6
         with:
