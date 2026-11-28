@@ -93,7 +93,14 @@ class DeliveryAddressHttpTest {
 
     private ResponseEntity<Map> call(long user, HttpMethod method, String key, String email) {
         var body = new java.util.HashMap<String, Object>(); body.put("email", email);
-        return exchange("/delivery-address", method, user, null, key, method == HttpMethod.GET ? null : body);
+        try {
+            // 使用契约的显式 null，避免应用全局 NON_NULL 配置改写测试请求。
+            Object wire = method == HttpMethod.GET ? null : new com.fasterxml.jackson.databind.ObjectMapper()
+                    .writeValueAsString(body);
+            return exchange("/delivery-address", method, user, null, key, wire);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
     private ResponseEntity<Map> preference(long user, String key, List<String> channels) {
         return exchange("/preferences", HttpMethod.PUT, user, null, key, Map.of("channels", channels));
@@ -111,6 +118,7 @@ class DeliveryAddressHttpTest {
     }
     private HttpHeaders headers(long user, String service, String key) {
         var headers = new HttpHeaders(); headers.setBearerAuth(ID.token(user, service));
+        headers.setContentType(MediaType.APPLICATION_JSON);
         if (service != null) headers.set("X-Caller-Service", service);
         if (key != null) headers.set("Idempotency-Key", key);
         return headers;
