@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Map reviewed test-only runner paths after verifying an actual develop CI checkout."""
+"""核验实际主线 CI 检出后，仅映射受审的测试环境路径。"""
 import os
 from pathlib import Path
 import re
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     try:
         if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("GITHUB_EVENT_NAME") != "push"
-                or os.getenv("GITHUB_REF") != "refs/heads/develop"):
+                or os.getenv("GITHUB_REF") not in ("refs/heads/main", "refs/heads/develop")):
             raise ValueError("CLOUD_TEST_CI_EVENT_REQUIRED")
         sha = os.getenv("GITHUB_SHA", "")
         if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha):
