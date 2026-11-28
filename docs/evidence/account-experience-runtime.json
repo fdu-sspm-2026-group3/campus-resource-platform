@@ -3,10 +3,10 @@
   "branch": "feature/REQ-D-019-account-experience",
   "base": "409114a2a35e96f4fb89dd76720c1acb800ad776",
   "runtime": {
-    "version": "v0.4.12-account-test",
-    "commit": "efc1ac26ba2a42b789bf322871cb7a88ba8e5774",
+    "version": "v0.4.13-account-test",
+    "commit": "b65a1b1ea7a4a925b6da73403844915e948e6ba8",
     "url": "http://123.249.117.84",
-    "source": "/opt/csp-source/account-v0412-efc1ac2",
+    "source": "/opt/csp-source/account-v0413-b65a1b1",
     "deploymentExit": 0,
     "eightHealthy": true,
     "sixSameCommit": true,
@@ -33,7 +33,13 @@
     "cloudOwnAccepted": true,
     "publicAssetsMatchBuild": true,
     "browserAccepted": false,
-    "ucgUsableConclusion": false
+    "ucgUsableConclusion": false,
+    "latestCombinedWebTests": 130,
+    "ciExperienceRequired": true,
+    "finalRuntimeAccountObservations": 18,
+    "finalRuntimeSchemaCases": 25,
+    "finalRuntimeSchemaPassed": true,
+    "finalRuntimeAssetsEqual": true
   },
   "remaining": [
     "375px real browser / keyboard / image crop visual acceptance",
@@ -44,6 +50,17 @@
   "finalSource": {
     "commit": "b65a1b1ea7a4a925b6da73403844915e948e6ba8",
     "version": "v0.4.13-account-test",
-    "deploymentAccepted": false
+    "deploymentAccepted": true
+  },
+  "previousRuntime": {
+    "version": "v0.4.12-account-test",
+    "commit": "efc1ac26ba2a42b789bf322871cb7a88ba8e5774",
+    "url": "http://123.249.117.84",
+    "source": "/opt/csp-source/account-v0412-efc1ac2",
+    "deploymentExit": 0,
+    "eightHealthy": true,
+    "sixSameCommit": true,
+    "fourWatchesVerified": true,
+    "deviceHashesEqual": true
   }
 }
