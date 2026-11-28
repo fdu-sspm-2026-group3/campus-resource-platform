@@ -166,6 +166,55 @@ x-notification-templates:
 #   例：/api/d/notify/v1/messages  →  /messages
 # ==============================================================================
 paths:
+  /delivery-address:
+    get:
+      tags: [Channels]
+      summary: 读取本人专门登记的通知邮箱
+      operationId: getOwnDeliveryAddress
+      description: 仅本人可读，服务身份返回403；不读取个人中心邮箱，地址未经所有权验证。
+      responses:
+        '200':
+          description: 本人登记地址；未登记为null
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryAddress' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
+    put:
+      tags: [Channels]
+      summary: 保存或清空本人的通知邮箱
+      operationId: putOwnDeliveryAddress
+      description: |
+        Idempotency-Key必填；同用户同键同规范地址返回首次结果，不覆盖后续修改。
+        同键不同地址返回409；email为null清空；只接受一个合法邮箱，不接受换行或显示名称。
+        仅本人读写，服务身份403，无指定他人userId入口。
+        保存不代表验证。AUTO仅在本人明确选择EMAIL为第一渠道时使用该登记地址，
+        为缺少地址的userId收件人临时补入；原业务指纹、回执和查询响应不变。
+        实际发送使用当前地址/偏好；显式EMAIL仍要求原请求包含邮箱。
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryAddress' }
+      responses:
+        '200':
+          description: 首次或重放本人地址回执
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryAddress' }
+        '400': { $ref: '#/components/responses/InboxInvalid' }
+        '401': { $ref: '#/components/responses/CurrentUnauthenticated' }
+        '403': { $ref: '#/components/responses/CurrentForbidden' }
+        '409':
+          description: IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentError' }
+        '503': { $ref: '#/components/responses/CurrentIdentityUnavailable' }
+
   /preferences:
     get:
       tags: [Channels]
@@ -220,7 +269,8 @@ paths:
         沿用单条消息当前权限及来源边界；本人可读但无收件地址。
         仅新版本投递留轨迹，不编造历史尝试。序号、渠道、成功与脱敏失败原因可追踪。
         AUTO按所有收件人偏好排序位置之和、配置优先级、渠道名排序；
-        无地址或无配置EMAIL跳过。失败继续下一渠道，显式渠道不后备。
+        AUTO缺地址且本人明确邮件优先时使用本人登记邮箱；其余无地址或无配置EMAIL跳过。
+        失败继续下一渠道，显式渠道不后备。
         外部SMTP在事务外，先持久认领后发送；SMTP成功后进程崩溃可能重复。
       operationId: getMessageAttempts
       parameters:
@@ -982,6 +1032,16 @@ components:
       schema: { type: string }
 
   schemas:
+    DeliveryAddress:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email:
+          type: [string, 'null']
+          maxLength: 254
+          format: email
+          description: 仅本人的通知接收邮箱；null表示清空，未经所有权验证
     NotifyPreferences:
       type: object
       required: [channels]
