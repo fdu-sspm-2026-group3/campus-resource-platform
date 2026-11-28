@@ -39,6 +39,9 @@ export const notificationsApi = {
   savePreferences: (channels: NotifyChannel[], key: string) =>
     http.put<{ channels: NotifyChannel[] }>(`${base}/preferences`, { channels }, { idempotencyKey: key }),
   channels: () => http.get<ChannelInfo[]>(`${base}/channels`),
+  deliveryAddress: () => http.get<{ email: string | null }>(`${base}/delivery-address`),
+  saveDeliveryAddress: (email: string | null, key: string) =>
+    http.put<{ email: string | null }>(`${base}/delivery-address`, { email }, { idempotencyKey: key }),
 }
 export function describeNotificationError(error: unknown): string {
   return error instanceof ApiError ? error.message : '通知请求失败，请稍后重试。'
