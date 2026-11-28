@@ -15,7 +15,7 @@
   },
   "validation": {
     "ownHttpTests": 7,
-    "newWebTests": 15,
+    "newWebTests": 16,
     "ordinaryJavaTests": 1111,
     "integrationJavaTests": 6,
     "javaSingleFullRunPassed": false,
@@ -40,5 +40,10 @@
     "campus verification and verified recovery channels",
     "cross-service immediate JWT revocation",
     "trusted production release"
-  ]
+  ],
+  "finalSource": {
+    "commit": "b65a1b1ea7a4a925b6da73403844915e948e6ba8",
+    "version": "v0.4.13-account-test",
+    "deploymentAccepted": false
+  }
 }
