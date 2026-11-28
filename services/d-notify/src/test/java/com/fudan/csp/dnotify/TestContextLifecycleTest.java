@@ -1,6 +1,7 @@
 package com.fudan.csp.dnotify;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -31,7 +32,7 @@ class TestContextLifecycleTest {
             var second = secondContext.getBean(Endpoint.class);
             assertThat(read(second.uri())).isEqualTo("second");
             assertThat(first.closed.get()).as("旧上下文必须及时释放HTTP和后台资源").isTrue();
-            assertThat(first.server.getAddress()).isNull();
+            assertThatThrownBy(() -> read(first.uri())).isInstanceOf(java.io.IOException.class);
             assertThat(second.closed.get()).isFalse();
         } finally {
             secondManager.getTestContext().markApplicationContextDirty(HierarchyMode.EXHAUSTIVE);
