@@ -135,16 +135,20 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   const text = await response.text()
-  // ★ 网关 502/504 会返回 HTML 错误页，直接 JSON.parse 会抛原生 SyntaxError，
-  //   绕过 ApiError 导致页面丢失 status / traceId。这里降级为非 JSON 错误体。
+  // 兼容尚未更新的网关或外层代理，不向用户展示HTML和内部上游信息。
   let payload: unknown
   if (text) {
     try {
       payload = JSON.parse(text) as unknown
     } catch {
+      const gatewayFailure = [502, 503, 504].includes(response.status)
       throw new ApiError(response.status, {
-        code: response.ok ? 'NON_JSON_RESPONSE' : 'NON_JSON_ERROR_BODY',
-        message: `响应不是合法 JSON（HTTP ${response.status}）：${text.slice(0, 120)}`,
+        code: gatewayFailure ? (response.status === 504 ? 'BACKEND_TIMEOUT' : 'BACKEND_UNAVAILABLE')
+          : response.ok ? 'NON_JSON_RESPONSE' : 'NON_JSON_ERROR_BODY',
+        message: gatewayFailure
+          ? `${response.status === 504 ? '服务响应超时' : '服务暂时不可用'}，请稍后重试。${isWrite ? '若刚执行提交，请先核对记录，重试时保留原操作。' : '可刷新当前页面重新加载。'}`
+          : `响应格式异常（HTTP ${response.status}），请刷新页面后重试。`,
+        traceId: response.headers.get('X-Request-Id') ?? finalHeaders['X-Request-Id'],
       })
     }
   }
