@@ -132,6 +132,12 @@ class ReservationHistoryHttpTest {
         read(BASE+"/"+id,"900",List.of("SEAT_BOOK")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED")).andExpect(jsonPath("$.seatNo").value("A101"));
     }
+    @Test void req_m1_009_legacyDisplayedDeadlineCannotExceedReservationEnd() throws Exception {
+        long id=seed(900,OLD,3600,"RESERVED");
+        HTTP.window=120;
+        read(BASE+"/"+id,"900",List.of("SEAT_BOOK")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.checkinDeadline").value(OLD.plusSeconds(3600).toString()));
+    }
 
     @Test void req_m1_009_reusesOriginalSeatAndDurationWithExactConcurrentReplay() throws Exception {
         long original=seed(900,OLD,7200,"COMPLETED");

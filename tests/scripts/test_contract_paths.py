@@ -111,10 +111,12 @@ class ContractPathsTest(unittest.TestCase):
             (ROOT / "contracts/m2-room.v2.yaml").read_text(),
             {
                 ("PUT", "/approval-flows/{roomId}"),
+                ("GET", "/room-booking-preview"),
                 ("GET", "/approval-rules"), ("PUT", "/approval-rules"),
                 ("GET", "/compensations"), ("POST", "/compensations/{id}:retry"),
                 ("POST", "/room-bookings"), ("GET", "/room-bookings"),
                 ("GET", "/room-bookings/{id}"), ("GET", "/room-bookings/{id}/timeline"),
+                ("GET", "/room-bookings/{id}/participants"),
                 *{("POST", "/room-bookings/{id}:" + action) for action in
                   ("approve", "reject", "cancel", "transfer", "takeover")},
             },
@@ -151,6 +153,7 @@ class ContractPathsTest(unittest.TestCase):
                 ("POST", "/outbox/{outboxId}:retry"), ("GET", "/audit-outbox"),
                 ("POST", "/audit-outbox/{outboxId}:retry"),
                 ("POST", "/tickets"), ("GET", "/tickets"), ("GET", "/tickets/{id}"),
+                ("GET", "/tickets/{id}/participants"),
                 *{("POST", "/tickets/{id}:" + action) for action in
                   ("dispatch", "start", "complete", "accept", "reject", "cancel")},
                 ("POST", "/tickets/{id}/rating"), ("GET", "/tickets/{id}/timeline"),

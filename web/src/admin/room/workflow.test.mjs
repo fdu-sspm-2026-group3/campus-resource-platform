@@ -76,3 +76,10 @@ test('req_m2_003_real_vue_exposes_manager_operations', async () => {
   assert.ok(html.includes('审批规则'))
   assert.ok(html.includes('待补偿'))
 })
+test('req_m2_003_manager_has_visual_rule_editor_without_mandatory_json', async () => {
+  model(['IDENTITY_MANAGE'])
+  const html = await renderToString(createSSRApp(Page))
+  assert.ok(html.includes('添加审批规则'))
+  assert.ok(!html.includes('须填真实审批用户 ID'))
+  assert.ok(!html.includes('有效规则<textarea'))
+})

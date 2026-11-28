@@ -15,15 +15,46 @@ const getModel = async () => (await server.ssrLoadModule('/src/admin/operations/
 const report = { version: 'v1', timezone: 'Asia/Shanghai', from: '2026-11-25', to: '2026-11-26',
   rooms: [{ roomId: 7, openSeatHours: 0, reservedSeatHours: 0, utilizationRate: null,
     completedReservations: 4, activeSeatCount: 0, turnoverRate: null, violationCount: 6, peakHours: [] }] }
+test('req_m1_011_statistics_today_shortcut_uses_one_campus_day', async () => {
+  session.profile.value = profile(['STATISTICS_READ'])
+  const Page = (await server.ssrLoadModule('/src/admin/operations/Statistics.vue')).default
+  const calls = []
+  globalThis.fetch = async path => {
+    if (path.includes('/consumer/rooms')) return json([])
+    calls.push(path); return json(report)
+  }
+  const view = mount(Page, 'web/src/admin/operations/Statistics.vue')
+  try {
+    const button = view.find('button', '今日')
+    assert.ok(button, '需要可直接使用的今日范围')
+    button.props.onClick(); await nextTick()
+    await view.find('form').props.onSubmit({ preventDefault() {} })
+    const query = new URL(calls[0], 'http://fixture')
+    const dates = [query.searchParams.get('from'), query.searchParams.get('to')]
+    assert.equal((Date.parse(dates[1]) - Date.parse(dates[0])) / 86400000, 1)
+  } finally { view.app.unmount() }
+})
+test('req_m1_011_statistics_defaults_to_seven_campus_days', async () => {
+  session.profile.value = profile(['STATISTICS_READ'])
+  const model = await getModel()
+  assert.match(model.statisticsFilter.from, /^\d{4}-\d{2}-\d{2}$/)
+  assert.match(model.statisticsFilter.to, /^\d{4}-\d{2}-\d{2}$/)
+  assert.equal((Date.parse(model.statisticsFilter.to) - Date.parse(model.statisticsFilter.from)) / 86400000, 7)
+  model.dispose()
+})
 test('req_m1_011_actual_vue_form_submits_contract_dates_and_preserves_null_rates', async () => {
   session.profile.value = profile(['STATISTICS_READ'])
   const Page = (await server.ssrLoadModule('/src/admin/operations/Statistics.vue')).default
   const requests = []
-  globalThis.fetch = async path => { requests.push(path); return json(report) }
+  globalThis.fetch = async path => {
+    if (path.includes('/consumer/rooms')) return json([{ roomId: 7, name: '测试阅览室', location: '一楼' }])
+    requests.push(path); return json(report)
+  }
   const view = mount(Page, 'web/src/admin/operations/Statistics.vue')
   try {
     const inputs = view.all('input')
-    for (const [index, value] of ['2026-11-25', '2026-11-26', '7'].entries()) inputs[index].props['onUpdate:modelValue'](value)
+    for (const [index, value] of ['2026-11-25', '2026-11-26'].entries()) inputs[index].props['onUpdate:modelValue'](value)
+    inputs[2].props.onInput({ target: { value: '7' } })
     await nextTick()
     await view.find('form').props.onSubmit({ preventDefault() {} }); await nextTick()
     assert.equal(requests.length, 1)

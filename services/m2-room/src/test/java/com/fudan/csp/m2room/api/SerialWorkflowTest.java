@@ -11,6 +11,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class SerialWorkflowTest extends CompleteWorkflowFixture {
+    @org.junit.jupiter.api.Test void req_m2_001_v2SubmitChecksCurrentPermissionBeforeAnyWrite() throws Exception {
+        denyPermission="ROOM_BOOKING_SUBMIT";
+        error(call("/room-bookings", org.springframework.http.HttpMethod.POST, 10, "denied-v2",
+                java.util.Map.of("roomId",7,"date","2026-11-26","timeFrom","2026-11-26T09:00:00+08:00",
+                        "timeTo","2026-11-26T10:00:00+08:00","purpose","课程讨论","expectedAttendees",2,
+                        "contactPhone","00000000000")),403,"FORBIDDEN_MISSING_PERMISSION");
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SELECT count(*) FROM room_booking",Long.class)).isZero();
+    }
     @Autowired WorkflowNodes nodes;
     @Autowired BookingWorkflowRepository bookings;
     @Autowired PlatformTransactionManager manager;

@@ -15,10 +15,20 @@ public class SeatExpiryRepository {
     public SeatExpiryRepository(JdbcTemplate jdbc,ReservationReminderRepository reminders,ReservationAuditRepository audit) {
         this.jdbc=jdbc; this.reminders=reminders; this.audit=audit;
     }
-    public List<Candidate> candidates(Instant now,int minutes) {
-        return jdbc.query("SELECT id,room_id,user_id FROM seat_reservation WHERE status='RESERVED' "
-                +"AND (time_from<=? OR time_to<=?) ORDER BY time_from,id LIMIT 100",
-                (r,n)->new Candidate(r.getLong(1),r.getLong(2),r.getLong(3)),Timestamp.from(now.minusSeconds(minutes*60L)),Timestamp.from(now));
+    public List<Candidate> candidates(Instant now,Integer minutes) {
+        return jdbc.query("""
+                SELECT b.id,b.room_id,b.user_id FROM seat_reservation b
+                LEFT JOIN LATERAL (SELECT c.response->>'checkinDeadline' AS deadline FROM reservation_creation c
+                  WHERE c.user_id=b.user_id AND c.response->>'reservationId'=b.id::text
+                  ORDER BY c.created_at,c.idempotency_key LIMIT 1) d ON true
+                WHERE b.status='RESERVED' AND b.time_from<=?
+                AND (CASE WHEN d.deadline IS NOT NULL THEN
+                  CASE WHEN pg_input_is_valid(d.deadline,'timestamp with time zone')
+                    THEN LEAST(CAST(d.deadline AS timestamptz),b.time_to)<=? ELSE false END
+                  ELSE CAST(? AS integer) IS NOT NULL AND (b.time_from<=? OR b.time_to<=?) END)
+                ORDER BY b.time_from,b.id LIMIT 100
+                """,(r,n)->new Candidate(r.getLong(1),r.getLong(2),r.getLong(3)),Timestamp.from(now),
+                Timestamp.from(now),minutes,Timestamp.from(now.minusSeconds((minutes==null?0:minutes)*60L)),Timestamp.from(now));
     }
     public void expire(CheckinRepository.Booking b,Instant now) {
         jdbc.update("UPDATE seat_reservation SET status='VIOLATED',updated_at=? WHERE id=?",Timestamp.from(now),b.id());

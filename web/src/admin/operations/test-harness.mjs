@@ -14,14 +14,20 @@ export function mount(Page, filename) {
   globalThis.Document ??= class Document {}
   globalThis.ShadowRoot ??= class ShadowRoot {}
   const { parse, compileScript, compileTemplate } = require('@vue/compiler-sfc')
-  const { descriptor } = parse(readFileSync(filename, 'utf8'))
-  const script = compileScript(descriptor, { id: filename })
-  const compiled = compileTemplate({ source: descriptor.template.content, id: filename, filename,
+  function compile(component, sourceFile) {
+  if (component.render) return
+  if (!sourceFile) throw new Error('真实组件模板文件缺失')
+  const { descriptor } = parse(readFileSync(sourceFile, 'utf8'))
+  const script = compileScript(descriptor, { id: sourceFile })
+  const compiled = compileTemplate({ source: descriptor.template.content, id: sourceFile, filename: sourceFile,
     compilerOptions: { bindingMetadata: script.bindings } })
   if (compiled.errors.length) throw new Error(String(compiled.errors))
   const code = compiled.code.replace(/import \{([^}]+)\} from "vue"/g, (_, names) =>
     `const {${names.replaceAll(' as ', ': ')}} = Vue`).replace('export function render', 'function render')
-  Page.render = new Function('Vue', code + '\nreturn render')(require('vue'))
+  const javascript = require('typescript').transpileModule(code, { compilerOptions: { target: require('typescript').ScriptTarget.ES2022 } }).outputText
+  component.render = new Function('Vue', javascript + '\nreturn render')(require('vue'))
+  }
+  compile(Page, filename)
   const element = type => ({ type, children: [], props: {}, text: '', parent: null, value: '',
     get options() { return this.children.filter(child => child.type === 'option') },
     selectedIndex: -1,
@@ -43,6 +49,10 @@ export function mount(Page, filename) {
     nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1],
   })
   const root = element('root'), app = renderer.createApp(Page)
+  // SSR加载的子组件也编译真实模板，不能只挂载父组件而漏掉实际表单。
+  app.mixin({ beforeCreate() {
+    if (!this.$options.render && this.$options.__file) compile(this.$options, this.$options.__file)
+  } })
   app.provide(Symbol.for('v-scx'), { modules: new Set() })
   app.mount(root)
   const nodes = node => [node, ...node.children.flatMap(nodes)]

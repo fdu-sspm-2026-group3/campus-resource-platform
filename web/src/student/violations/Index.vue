@@ -9,7 +9,7 @@ onBeforeUnmount(model.dispose)
 </script>
 <template>
   <section class="my-violations">
-    <h1>我的违约记录</h1>
+    <h2>我的违约记录</h2>
     <p v-if="!allowed">当前账号缺少 SEAT_BOOK 权限，请联系管理员。</p>
     <template v-else>
       <p>这里只查询本人记录，按发生时间倒序。历史记录包含封禁期间的违约，不能据此列表推算当前解禁时间。</p>

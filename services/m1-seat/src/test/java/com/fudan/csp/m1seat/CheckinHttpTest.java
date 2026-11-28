@@ -104,6 +104,14 @@ class CheckinHttpTest {
                 .andExpect(jsonPath("$.code").value("CHECKIN_WINDOW_EXPIRED"));
         clock.time.set(NOW.plusSeconds(899)); check(id,c,"last","900").andExpect(status().isOk());
     }
+    @Test void req_m1_006_savedDeadlineSurvivesShorterCurrentWindow() throws Exception {
+        long id=reservation(900,NOW); String c=code();
+        jdbc.update("INSERT INTO reservation_creation(user_id,idempotency_key,request_hash,response) VALUES (900,?,?,CAST(? AS jsonb))",
+                "deadline-"+id,"test",JSON.writeValueAsString(Map.of("reservationId",id,"checkinDeadline",NOW.plusSeconds(1200).toString())));
+        clock.time.set(NOW.plusSeconds(1000));
+        check(id,c,"snapshot","900").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CHECKED_IN"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_violation WHERE reservation_id=?",Integer.class,id)).isZero();
+    }
     @Test void req_m1_005_sameKeyDifferentBodyRejected() throws Exception {
         long id=reservation(900,NOW); String c=code(); check(id,c,"key","900").andExpect(status().isOk());
         check(id,"changed","key","900").andExpect(status().isConflict())

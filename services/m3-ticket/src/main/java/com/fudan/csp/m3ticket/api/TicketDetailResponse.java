@@ -14,8 +14,8 @@ import java.util.List;
  * <ul>
  *   <li>{@code contactPhoneMasked} 而不是原始号码 —— R-07 要求个人数据出参脱敏</li>
  *   <li>{@code reporterName} / {@code assigneeName} 暂不下发：本服务不持有用户姓名，
- *       解析姓名要调 d-identity {@code /me}，那是 REQ-X-006 的活。
- *       下发 {@code null} 会让前端显示"（未知）"，不如按可选字段省略</li>
+ *       {@code /me} 仅表示当前登录人，不能解析其他用户。
+ *       管理页面通过受当前用途权限约束的合格人员查询核实姓名；无法核实时保留引用</li>
  * </ul>
  */
 public record TicketDetailResponse(
@@ -37,7 +37,9 @@ public record TicketDetailResponse(
         OffsetDateTime startedAt,
         OffsetDateTime completedAt,
         OffsetDateTime acceptedAt,
-        OffsetDateTime cancelledAt) {
+        OffsetDateTime cancelledAt,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        RatingResponse.Rating rating) {
 
     static TicketDetailResponse from(DetailView view) {
         DetailRow row = view.row();
@@ -46,7 +48,9 @@ public record TicketDetailResponse(
                 row.category(), row.description(), row.images(), row.reporterId(), view.maskedPhone(),
                 row.assigneeId(), row.repairNote(), row.roomBlockActive(),
                 at(row.createdAt()), at(row.dispatchedAt()), at(row.startedAt()),
-                at(row.completedAt()), at(row.acceptedAt()), at(row.cancelledAt()));
+                at(row.completedAt()), at(row.acceptedAt()), at(row.cancelledAt()),
+                view.rating() == null ? null : new RatingResponse.Rating(view.rating().score(),
+                        view.rating().comment(), at(view.rating().createdAt())));
     }
 
     private static OffsetDateTime at(Instant instant) {

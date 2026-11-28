@@ -9,6 +9,16 @@ export interface InboxMessage {
   channel: string
   createdAt: string
   readAt?: string
+  businessTarget?: { kind: 'reservation' | 'room-booking' | 'ticket'; id: number }
+}
+export function notificationPath(target: InboxMessage['businessTarget'], permissions: readonly string[] = []): string | null {
+  if (!target || !Number.isSafeInteger(target.id) || target.id < 1) return null
+  const routes = { reservation: '/student/booking?reservationId=',
+    'room-booking': permissions.some(p => ['ROOM_BOOKING_APPROVE', 'IDENTITY_MANAGE'].includes(p))
+      ? '/admin/room?bookingId=' : '/student/room-booking?bookingId=',
+    ticket: permissions.includes('TICKET_MANAGE') ? '/admin/ticket?ticketId=' : '/student/repair?ticketId=' }
+  const prefix = routes[target.kind]
+  return prefix ? prefix + target.id : null
 }
 export interface InboxPage {
   items: InboxMessage[]

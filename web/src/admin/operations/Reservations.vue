@@ -3,6 +3,10 @@ import { onBeforeUnmount } from 'vue'
 import { useResourceReservations } from './reservations-model'
 import { reservationStatuses, reservationStatusLabel } from '@/shared/api/resource-reservations'
 import { campusTime } from '@/shared/api/seat-operations'
+import RoomPicker from '@/shared/components/RoomPicker.vue'
+import SeatChoice from '@/shared/components/SeatChoice.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
+import ResourceSources from './ResourceSources.vue'
 import './operations.css'
 const model = useResourceReservations()
 const { filter, result, loading, error, allowed } = model
@@ -10,15 +14,15 @@ onBeforeUnmount(model.dispose)
 </script>
 <template>
   <section class="m1-operations">
-    <h1>座位预约日程</h1>
+    <h2>座位预约日程</h2>
     <p v-if="!allowed">当前账号缺少 STATISTICS_READ 权限。</p>
     <template v-else>
       <p>查看全校座位预约时段。上海日期：开始日包含，结束日不含，最多31天；返回与范围重叠的完整预约。</p>
       <form class="m1-filters" @submit.prevent="model.search">
         <label>开始日期<input v-model="filter.from" type="date" required /></label>
         <label>结束日期（不含）<input v-model="filter.to" type="date" required /></label>
-        <label>教室编号<input v-model="filter.roomId" inputmode="numeric" placeholder="全部教室" /></label>
-        <label>座位编号<input v-model="filter.seatId" inputmode="numeric" placeholder="全部座位" /></label>
+        <label>教室<RoomPicker v-model="filter.roomId" @update:model-value="filter.seatId = ''" /></label>
+        <label>座位<SeatChoice v-model="filter.seatId" :room-id="filter.roomId" /></label>
         <label>预约状态<select v-model="filter.status">
           <option value="">全部状态</option>
           <option v-for="status in reservationStatuses" :key="status" :value="status">{{ reservationStatusLabel(status) }}</option>
@@ -33,7 +37,7 @@ onBeforeUnmount(model.dispose)
         <div class="reservation-list">
           <article v-for="item in result.items" :key="item.reservationId" class="csp-card">
             <h2>预约 #{{ item.reservationId }} · {{ reservationStatusLabel(item.status) }}</h2>
-            <p>教室 #{{ item.roomId }} · 座位 #{{ item.seatId }}</p>
+            <p><RoomLabel :room-id="item.roomId" /> · 座位 #{{ item.seatId }}</p>
             <p>{{ campusTime(item.timeFrom) }} 至 {{ campusTime(item.timeTo) }}（上海时间）</p>
           </article>
         </div>
@@ -43,7 +47,7 @@ onBeforeUnmount(model.dispose)
             @click="model.next(result.page + 1)">下一页</button>
         </nav>
       </template>
-      <p>本页仅展示座位预约，教室审批占用、维修阻断及开放安排请查看相应页面。</p>
+      <ResourceSources :room-id="filter.roomId" />
     </template>
   </section>
 </template>

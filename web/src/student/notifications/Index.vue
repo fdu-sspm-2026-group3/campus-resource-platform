@@ -2,17 +2,20 @@
 import { onMounted } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { useNotifications } from './model'
+import { notificationPath } from '@/shared/api/notifications'
 import './notifications.css'
 const { items, total, unreadCount, page, unreadOnly, loading, saving, reading, channels, available,
-  error, notice, load, read, savePreferences, choosePage, filterUnread } = useNotifications()
-const time = (value: string) => new Date(value).toLocaleString('zh-CN')
+  error, notice, preferenceError, channelError, preferencesLoaded, load, read, savePreferences, choosePage, filterUnread } = useNotifications()
+const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
+const targetPath = (target: Parameters<typeof notificationPath>[0]) =>
+  notificationPath(target, identitySession.profile.value?.permissions ?? [])
 onMounted(() => { void load() })
 </script>
 
 <template>
   <main class="notification-center">
     <header>
-      <h1>我的通知</h1>
+      <h2>我的通知</h2>
       <p>查看发给你的通知。未读 {{ unreadCount }} 条。</p>
     </header>
     <p v-if="!identitySession.profile.value" role="status">请登录后查看通知。</p>
@@ -34,6 +37,7 @@ onMounted(() => { void load() })
             {{ item.channel === 'EMAIL' ? '邮件' : '站内通知' }}
           </p>
           <p v-if="item.status === 'FAILED'">外部渠道投递未成功，你仍可在此查看通知。</p>
+          <RouterLink v-if="targetPath(item.businessTarget)" :to="targetPath(item.businessTarget)!" class="csp-btn csp-btn-primary">查看相关业务 →</RouterLink>
           <button v-if="!item.readAt" type="button" :disabled="reading.includes(item.messageId)"
             @click="read(item)">{{ reading.includes(item.messageId) ? '正在标记…' : '标记已读' }}</button>
         </article>
@@ -46,19 +50,21 @@ onMounted(() => { void load() })
     </nav>
     <section class="notification-preferences" aria-labelledby="notify-preference-title">
       <h2 id="notify-preference-title">渠道偏好</h2>
+      <p v-if="preferenceError" role="alert" class="notification-error">偏好加载失败：{{ preferenceError }} <button @click="load">重新加载</button></p>
+      <p v-if="channelError" role="alert" class="notification-error">渠道状态暂不可用：{{ channelError }}</p>
       <p>设置自动通知的优先顺序。不可用渠道会跳过，投递失败时使用后备渠道。</p>
       <label for="notify-preference">优先渠道</label>
-      <select id="notify-preference" :disabled="saving"
+      <select id="notify-preference" :disabled="saving || !preferencesLoaded"
         :value="channels[0] ?? 'DEFAULT'"
         @change="channels = ($event.target as HTMLSelectElement).value === 'DEFAULT' ? []
           : ($event.target as HTMLSelectElement).value === 'EMAIL' ? ['EMAIL', 'LOG'] : ['LOG', 'EMAIL']">
         <option value="DEFAULT">使用默认顺序</option>
         <option value="LOG">站内通知优先</option>
-        <option value="EMAIL">邮件优先</option>
+        <option value="EMAIL" :disabled="!available.some(c => c.channel === 'EMAIL' && c.enabled)">邮件优先（需配置）</option>
       </select>
       <p v-if="available.length">邮件渠道：{{ available.some(c => c.channel === 'EMAIL' && c.enabled) ? '已配置' : '未配置或停用' }}。</p>
       <p>邮件地址由业务服务提供；此处不收集或修改个人邮箱。</p>
-      <button type="button" :disabled="saving || !identitySession.profile.value" @click="savePreferences">
+      <button type="button" :disabled="saving || !preferencesLoaded || !identitySession.profile.value" @click="savePreferences">
         {{ saving ? '正在保存…' : '保存偏好' }}
       </button>
     </section>

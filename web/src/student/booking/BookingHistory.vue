@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { identitySession } from '@/shared/auth/session'
+import { useRoute } from 'vue-router'
+import DetailDialog from '@/shared/components/DetailDialog.vue'
 import {
   errorMessage, formatRange, formatTime, futureStart, hours, localDay, readSeat, statusLabels, useSeatWrite,
-  type Booking, type BookingPage,
+  checkinState, checkinLabels, nextHour, type Booking, type BookingPage,
 } from '@/student/seat/seatApi'
 
 const size = 20
@@ -19,40 +22,55 @@ const error = ref('')
 const success = ref('')
 const { pending: saving, error: writeError, run } = useSeatWrite()
 const lastPage = computed(() => Math.max(0, Math.ceil(total.value / size) - 1))
+const route = useRoute()
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval>
+let alive = true, listVersion = 0, detailVersion = 0
+const actor = () => identitySession.profile.value?.id
+const current = (id: number | undefined) => alive && id !== undefined && actor() === id
+watch(actor, () => {
+  listVersion++; detailVersion++; items.value = []; total.value = 0; detail.value = null
+  action.value = null; loading.value = false; loadingDetail.value = false
+}, { flush: 'sync' })
 
 async function load(index: number) {
   if (loading.value) return
+  const id = actor(), version = ++listVersion
   loading.value = true
   error.value = ''
   try {
     const result = await readSeat<BookingPage>('/reservations?page=' + index + '&size=' + size)
+    if (!current(id) || version !== listVersion) return
     items.value = result.items
     total.value = result.total
     page.value = result.page
   } catch (failure) {
-    error.value = errorMessage(failure)
+    if (current(id) && version === listVersion) error.value = errorMessage(failure)
   } finally {
-    loading.value = false
+    if (current(id) && version === listVersion) loading.value = false
   }
 }
 
 async function showDetail(booking: Booking) {
+  const id = actor(), version = ++detailVersion
   loadingDetail.value = true
   detail.value = null
   error.value = ''
   try {
-    detail.value = await readSeat<Booking>('/reservations/' + booking.reservationId)
+    const result = await readSeat<Booking>('/reservations/' + booking.reservationId)
+    if (current(id) && version === detailVersion) detail.value = result
   } catch (failure) {
-    error.value = errorMessage(failure)
+    if (current(id) && version === detailVersion) error.value = errorMessage(failure)
   } finally {
-    loadingDetail.value = false
+    if (current(id) && version === detailVersion) loadingDetail.value = false
   }
 }
 
 function select(type: 'cancel' | 'reuse', booking: Booking) {
   action.value = { type, booking }
-  date.value = localDay(new Date(Math.max(Date.now(), Date.parse(booking.timeTo)) + 24 * 3600_000))
-  hour.value = 8
+  const next = nextHour()
+  date.value = next.date
+  hour.value = next.hour
   writeError.value = ''
   success.value = ''
 }
@@ -60,10 +78,11 @@ function select(type: 'cancel' | 'reuse', booking: Booking) {
 async function confirm() {
   const selected = action.value
   if (!selected) return
+  const user = actor()
   const id = selected.booking.reservationId
   if (selected.type === 'cancel') {
     const result = await run<Booking>('/reservations/' + id + ':cancel')
-    if (!result) return
+    if (!result || !current(user) || action.value !== selected) return
     const update = (item: Booking) => item.reservationId === id ? { ...item, status: result.status } : item
     items.value = items.value.map(update)
     if (detail.value) detail.value = update(detail.value)
@@ -77,7 +96,7 @@ async function confirm() {
       return
     }
     const result = await run<Booking>('/reservations:reuse', { reservationId: id, timeFrom })
-    if (!result) return
+    if (!result || !current(user) || action.value !== selected) return
     success.value = '再次预约成功：' + result.roomName + ' ' + result.seatNo
     action.value = null
     await load(0)
@@ -86,7 +105,13 @@ async function confirm() {
   action.value = null
 }
 
-onMounted(() => { void load(0) })
+onMounted(() => {
+  void load(0)
+  const id = Number(route.query.reservationId)
+  if (Number.isSafeInteger(id) && id > 0) void showDetail({ reservationId: id } as Booking)
+  timer = setInterval(() => { now.value = Date.now() }, 1000)
+})
+onBeforeUnmount(() => { alive = false; listVersion++; detailVersion++; clearInterval(timer) })
 </script>
 
 <template>
@@ -96,15 +121,16 @@ onMounted(() => { void load(0) })
     <p v-if="error" class="m1-error" role="alert">{{ error }}</p>
     <p v-if="loading" class="m1-muted" role="status">正在读取预约…</p>
     <button v-if="error && !loading" class="m1-button m1-secondary" type="button" @click="load(page)">重新加载</button>
-    <p v-if="!loading && !error && !items.length">暂无预约记录。</p>
+    <p v-if="!loading && !error && !items.length">暂无预约记录。<RouterLink to="/student/seat">去找座位 →</RouterLink></p>
     <ul v-if="items.length" class="m1-list">
       <li v-for="booking in items" :key="booking.reservationId">
         <h3>{{ booking.roomName }} · {{ booking.seatNo }}</h3>
         <p>{{ formatRange(booking.timeFrom, booking.timeTo) }} · {{ statusLabels[booking.status] }}</p>
+        <p v-if="booking.status === 'RESERVED'"><strong>{{ checkinLabels[checkinState(booking, now)] }}</strong> · 截止 {{ formatTime(booking.checkinDeadline) }}</p>
         <div class="m1-actions">
           <button class="m1-button m1-secondary" type="button" :disabled="loadingDetail || saving"
             @click="showDetail(booking)">查看详情</button>
-          <RouterLink v-if="booking.status === 'RESERVED'"
+          <RouterLink v-if="booking.status === 'RESERVED' && checkinState(booking, now) !== 'expired'"
             :to="{ path: '/student/checkin', query: { reservationId: booking.reservationId } }">去签到</RouterLink>
           <button v-if="booking.status === 'RESERVED' || booking.status === 'CHECKED_IN'"
             class="m1-button m1-secondary" type="button" :disabled="saving" @click="select('cancel', booking)">取消预约</button>
@@ -120,13 +146,13 @@ onMounted(() => { void load(0) })
     </div>
   </section>
 
-  <section v-if="detail" class="m1-panel">
-    <h2>预约详情</h2>
+  <DetailDialog v-if="detail" title="预约详情" @close="detail = null">
     <p>{{ detail.roomName }} · {{ detail.seatNo }} · {{ statusLabels[detail.status] }}</p>
     <p>{{ formatRange(detail.timeFrom, detail.timeTo) }}</p>
     <p v-if="detail.checkedInAt">签到时间 {{ formatTime(detail.checkedInAt) }}</p>
+    <p v-if="detail.status === 'RESERVED'">签到截止：<strong>{{ formatTime(detail.checkinDeadline) }}</strong></p>
     <button class="m1-button" type="button" :disabled="saving" @click="select('reuse', detail)">再次预约</button>
-  </section>
+  </DetailDialog>
 
   <section v-if="action" class="m1-panel">
     <h2>{{ action.type === 'cancel' ? '取消这笔预约？' : '选择新的开始时间' }}</h2>

@@ -64,6 +64,9 @@ paths:
       operationId: listVisibleStudyRooms
       summary: 查询当前学生可见自习室
       description: |
+        新预约的 BEFORE/GRACE 提醒分别使用 SEAT_REMIND_BEFORE_DEADLINE 与
+        SEAT_REMIND_GRACE_DEADLINE，变量 checkinDeadline 为预约持久化截止快照，
+        以北京时间呈现；提醒间隔不作为新的签到宽限。旧待发载荷不改写。
         REQ-M1-001。通过 JWT 中的院系识别本人，仅返回校级及本人院系的在用自习室，按教室 ID 升序。
         from/to 必须构成有效半开区间。开放时间取查询覆盖日期的规则，座位数按整个查询区间使用统一可预约判定。
         没有可用座位时仍返回该可见教室，计数为 0。缺少有效院系返回 403。
@@ -452,8 +455,8 @@ paths:
       operationId: checkInSeatReservation
       summary: 录入教室动态编码签到
       description: REQ-M1-005/006；仅本人预约。码每日轮换且与教室绑定；错教室返回 CHECKIN_CODE_ROOM_MISMATCH，错误或过期码 CHECKIN_CODE_INVALID，超时
-        CHECKIN_WINDOW_EXPIRED。未开始的预约不可签到（409 CONFLICT）。签到区间为开始时刻至开始后配置宽限（不含截止时刻）。同预约重复有效签到返回首次 checkedInAt，不重复计数。超时未签到由后台自动置
-        VIOLATED、释放座位、记一次违约并通知，无需用户触发。后台使用M1_CHECKIN_CONFIG_TOKEN读取在线窗口配置，配置不可用时保留预约等待恢复；截止时刻取开始加当前宽限与结束时间的较早值。M1_CHECKIN_POLL_MS默认为30000，单轮最多100条，服务重启后补处理。违约及稳定bizKey通知outbox同事务提交，D_NOTIFY_M1_TOKEN缺失或通知失败保留待重试；不回滚释放。使用SEAT_VIOLATED模板及AUTO渠道。M1_CHECKIN_SCHEDULING_ENABLED可禁用后台调度，不影响签到接口。
+        CHECKIN_WINDOW_EXPIRED。未开始的预约不可签到（409 CONFLICT）。签到区间为开始时刻至该预约的有效截止（不含截止时刻）。同预约重复有效签到返回首次 checkedInAt，不重复计数。超时未签到由后台自动置
+        VIOLATED、释放座位、记一次违约并通知，无需用户触发。签到、后台超时与宽限提醒共同使用预约创建回执中的checkinDeadline快照，并取与结束时间的较早值；配置调整仅影响新预约。遗留记录无快照时使用M1_CHECKIN_CONFIG_TOKEN读取在线窗口配置，配置不可用时保留预约等待恢复。无效快照返回或延后处理为UPSTREAM_UNAVAILABLE，不扩大窗口。M1_CHECKIN_POLL_MS默认为30000，单轮最多100条，服务重启后补处理。违约及稳定bizKey通知outbox同事务提交，D_NOTIFY_M1_TOKEN缺失或通知失败保留待重试；不回滚释放。使用SEAT_VIOLATED模板及AUTO渠道。M1_CHECKIN_SCHEDULING_ENABLED可禁用后台调度，不影响签到接口。
         首次签到与SEAT_RESERVATION_CHECKED_IN事件同事务提交；同键或新键有效重复签到不新增审计。
         自动违约与SEAT_RESERVATION_VIOLATED事件同事务提交，actorType=SYSTEM、actorId=null，
         before.status=RESERVED、after.status=VIOLATED、source=M1_SELF、reason=CHECKIN_TIMEOUT；后台重复扫描不重复入队。

@@ -41,6 +41,21 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 class TicketQueryHttpTest {
 
     static final TicketFixture HTTP = new TicketFixture();
+    static final java.util.List<String> LABEL_READS=new java.util.concurrent.CopyOnWriteArrayList<>();
+    static volatile int labelStatus=200;
+    static {
+        HTTP.server.createContext("/people/labels",e -> {
+            LABEL_READS.add(e.getRequestURI().getRawQuery()+":"+e.getRequestHeaders().getFirst("Authorization")
+                    +":"+e.getRequestHeaders().getFirst("X-Caller-Service"));
+            try(e) {
+                byte[] bytes=TicketFixture.JSON.writeValueAsBytes(java.util.Map.of("items",java.util.List.of(
+                        java.util.Map.of("id",12,"displayName","报修同学"),
+                        java.util.Map.of("id",3041,"displayName","维修师傅"))));
+                e.getResponseHeaders().set("Content-Type","application/json");
+                e.sendResponseHeaders(labelStatus,bytes.length);e.getResponseBody().write(bytes);
+            }
+        });
+    }
 
     @Container
     @ServiceConnection
@@ -53,6 +68,7 @@ class TicketQueryHttpTest {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         HTTP.properties(registry);
+        registry.add("m3.identity.service-token",()->"test-label-service");
     }
 
     @AfterAll
@@ -69,6 +85,51 @@ class TicketQueryHttpTest {
     @BeforeEach
     void prepare() {
         TicketFixture.clear(jdbc);
+        LABEL_READS.clear();labelStatus=200;
+    }
+
+    @Test void req_m3_010_reporterGetsOnlyCurrentRelatedNamesWithServiceProof() throws Exception {
+        long id=seedTicket("DISPATCHED",REPORTER,ASSIGNEE);
+        mvc.perform(get("/api/m3/v1/tickets/{id}/participants",id)
+                .header("Authorization","Bearer "+HTTP.token(""+REPORTER)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.namesAvailable").value(true))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[1].displayName").value("维修师傅"));
+        assertThat(LABEL_READS).hasSize(1);
+        assertThat(LABEL_READS.get(0)).contains("12","3041",":Bearer test-label-service:m3-ticket");
+    }
+    @Test void req_m3_010_unrelatedCallerCannotReadNamesOrTriggerLookup() throws Exception {
+        long id=seedTicket("DISPATCHED",REPORTER,ASSIGNEE);
+        mvc.perform(get("/api/m3/v1/tickets/{id}/participants",id)
+                .header("Authorization","Bearer "+HTTP.token(""+OTHER_REPORTER)))
+                .andExpect(status().isForbidden());
+        assertThat(LABEL_READS).isEmpty();
+    }
+    @Test void req_m3_010_nameFailureKeepsDetailAvailable() throws Exception {
+        long id=seedTicket("DISPATCHED",REPORTER,ASSIGNEE);labelStatus=503;
+        mvc.perform(get("/api/m3/v1/tickets/{id}/participants",id)
+                .header("Authorization","Bearer "+HTTP.token(""+REPORTER)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.namesAvailable").value(false))
+                .andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/api/m3/v1/tickets/{id}",id).header("Authorization","Bearer "+HTTP.token(""+REPORTER)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ticketId").value(id));
+    }
+
+    @Test
+    void req_m3_010_ownAssignedAndReportedAreFilteredBeforePagination() throws Exception {
+        long assigned=seedTicket("DISPATCHED", OTHER_REPORTER, REPORTER);
+        long reported=seedTicket("DISPATCHED", REPORTER, ASSIGNEE);
+        mvc.perform(get("/api/m3/v1/tickets").param("ownScope","assigned").param("size","1")
+                        .header("Authorization","Bearer "+HTTP.token(String.valueOf(REPORTER))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].ticketId").value(assigned));
+        mvc.perform(get("/api/m3/v1/tickets").param("ownScope","reported")
+                        .header("Authorization","Bearer "+HTTP.token(String.valueOf(REPORTER))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].ticketId").value(reported));
+        mvc.perform(get("/api/m3/v1/tickets").param("ownScope","others")
+                        .header("Authorization","Bearer "+HTTP.token(String.valueOf(REPORTER))))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

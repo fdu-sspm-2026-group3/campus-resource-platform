@@ -41,6 +41,13 @@ public class TicketRatingRepository {
                 new MapSqlParameterSource("key", idempotencyKey), mapper);
         return rows.stream().findFirst();
     }
+    /** 详情只读取评价值，不向调用方暴露幂等键和请求指纹。 */
+    public Optional<StoredRating> findByTicket(long ticketId) {
+        return named.query("SELECT ticket_id,score,comment,created_at,rated_by FROM ticket_ratings WHERE ticket_id=:id",
+                new MapSqlParameterSource("id", ticketId), (rs, n) -> new StoredRating(
+                    rs.getLong(1), rs.getInt(2), rs.getString(3),
+                    rs.getObject(4, OffsetDateTime.class).toInstant(), null, rs.getLong(5))).stream().findFirst();
+    }
 
     /**
      * 写入评价。

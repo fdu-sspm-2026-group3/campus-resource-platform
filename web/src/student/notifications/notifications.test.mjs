@@ -68,6 +68,23 @@ test('req_d_013_mark_read_double_click_and_unknown_result_keep_same_key', async 
   assert.equal(model.items.value[0].readAt, '2026-11-25T02:00:00Z')
   assert.equal(model.unreadCount.value, 0)
 })
+test('req_d_013_marking_read_refreshes_global_badge_without_route_change', async () => {
+  const model = await state()
+  const badge = (await server.ssrLoadModule('/src/shared/notifications/unread.ts')).useUnreadNotifications()
+  model.items.value = [item]; model.unreadCount.value = 1
+  let read = false
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'PUT') { read = true; return json({ messageId: item.messageId, readAt: '2026-11-25T02:00:00Z' }) }
+    return json({ unreadCount: read ? 0 : 1 })
+  }
+  try {
+    await badge.refresh()
+    assert.equal(badge.count.value, 1)
+    await model.read(item)
+    await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(badge.count.value, 0)
+  } finally { badge.dispose() }
+})
 test('req_d_013_account_switch_discards_pending_list_and_clears_loading', async () => {
   const model = await state()
   let release
@@ -114,4 +131,27 @@ test('req_d_013_refresh_during_read_and_save_never_leaves_controls_busy', async 
   await read; await save
   assert.deepEqual(model.reading.value, [])
   assert.equal(model.saving.value, false)
+})
+test('req_d_017_preference_failure_preserves_loaded_inbox_and_channel_state', async () => {
+  const model = await state()
+  globalThis.fetch = async path => path.includes('/inbox')
+    ? json({ items: [item], total: 1, unreadCount: 1 })
+    : path.includes('/preferences')
+      ? json({ code: 'UPSTREAM_UNAVAILABLE', message: '偏好暂不可用' }, 503)
+      : json([{ channel: 'LOG', enabled: true, priority: 1 }])
+  await model.load()
+  assert.equal(model.items.value[0]?.messageId, item.messageId)
+  assert.equal(model.total.value, 1)
+  assert.equal(model.unreadCount.value, 1)
+  assert.equal(model.available.value[0]?.channel, 'LOG')
+  assert.match(model.preferenceError.value, /偏好暂不可用/)
+  assert.equal(model.error.value, '')
+})
+test('req_d_013_notification_target_maps_only_known_business_routes', async () => {
+  const { notificationPath } = await server.ssrLoadModule('/src/shared/api/notifications.ts')
+  assert.equal(notificationPath({ kind: 'ticket', id: 19 }), '/student/repair?ticketId=19')
+  assert.equal(notificationPath({ kind: 'room-booking', id: 7 }), '/student/room-booking?bookingId=7')
+  assert.equal(notificationPath({ kind: 'reservation', id: 2 }), '/student/booking?reservationId=2')
+  assert.equal(notificationPath({ kind: 'https://external.test', id: 2 }), null)
+  assert.equal(notificationPath({ kind: 'ticket', id: -1 }), null)
 })

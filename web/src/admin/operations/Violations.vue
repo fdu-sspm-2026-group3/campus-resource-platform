@@ -10,7 +10,7 @@ function turn(delta: number) { page.value += delta; void model.loadViolations() 
 </script>
 <template>
   <section class="m1-operations">
-    <h1>违约记录</h1>
+    <h2>违约记录</h2>
     <p v-if="!canViolations">当前账号缺少 SEAT_VIOLATION_READ_ALL 权限。</p>
     <template v-else>
       <p>按发生时间、违约编号倒序。保留封禁期间的历史记录；本列表不推导当前封禁。</p>

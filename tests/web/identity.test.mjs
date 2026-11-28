@@ -101,7 +101,7 @@ test('req_d_002_navigation_uses_live_permissions_and_never_role_names', async ()
 test('req_d_002_login_redirects_stay_inside_the_application', async () => {
   const { safeNext } = await server.ssrLoadModule('/src/shared/auth/policy.ts')
   for (const target of ['https://example.com', '//example.com', 'javascript:alert(1)', '/login', '/%2f%2fexample.com'])
-    assert.equal(safeNext(target, profile([])), '/student/seat')
+    assert.equal(safeNext(target, profile([])), '/student/home')
   assert.equal(safeNext('/admin/identity?tab=roles', profile(['IDENTITY_MANAGE'])), '/admin/identity?tab=roles')
 })
 test('req_d_002_identity_outage_or_missing_session_never_allows_an_admin_page', async () => {

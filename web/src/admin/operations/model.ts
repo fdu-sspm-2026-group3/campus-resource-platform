@@ -6,7 +6,9 @@ import type { Statistics, StateHistory, ViolationPage } from '@/shared/api/seat-
 export function useSeatOperations() {
   const statistics = ref<Statistics | null>(null), history = ref<StateHistory | null>(null)
   const violations = ref<ViolationPage | null>(null), violationPage = ref(0)
-  const statisticsFilter = reactive({ from: '', to: '', roomId: '' })
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const end = new Date(Date.parse(today) + 86400000).toISOString().slice(0,10)
+  const statisticsFilter = reactive({ from: new Date(Date.parse(end) - 7 * 86400000).toISOString().slice(0,10), to: end, roomId: '' })
   const historyFilter = reactive({ seatId: '', from: '', to: '' })
   const violationFilter = reactive({ userId: '' })
   const error = ref(''), loading = ref(false)

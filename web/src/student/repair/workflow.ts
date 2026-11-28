@@ -17,6 +17,7 @@ export interface Ticket {
   roomBlockActive: boolean
   repairNote?: string | null
   createdAt: string
+  rating?: { score: number; comment?: string | null; createdAt: string }
 }
 export interface Record {
   occurredAt: string
@@ -30,6 +31,7 @@ const PAGE_SIZE = 20
 
 export function useTicketWorkflow() {
   const items = ref<Ticket[]>([]), total = ref(0), page = ref(0), filter = ref('')
+  const queue = ref(identitySession.profile.value?.permissions.includes('TICKET_REPAIR') ? 'assigned' : 'reported')
   const detail = ref<Ticket | null>(null), records = ref<Record[]>([])
   const note = ref(''), repairNote = ref(''), reason = ref(''), score = ref(5), comment = ref('')
   const loading = ref(false), busy = ref(false), error = ref(''), notice = ref('')
@@ -53,7 +55,7 @@ export function useTicketWorkflow() {
     }
     if (!permission('TICKET_REPORT') || row.reporterId !== actor()) return false
     if (action === 'accept' || action === 'reject') return row.status === 'COMPLETED'
-    if (action === 'rating') return row.status === 'ACCEPTED'
+    if (action === 'rating') return row.status === 'ACCEPTED' && !row.rating
     return row.status === 'REPORTED' || row.status === 'DISPATCHED'
   }
   async function load() {
@@ -62,6 +64,7 @@ export function useTicketWorkflow() {
     loading.value = true; error.value = ''
     try {
       const query = new URLSearchParams({ page: String(page.value), size: String(PAGE_SIZE) })
+      query.set('ownScope', queue.value)
       if (filter.value) query.set('status', filter.value)
       const result = await http.get<{ items: Ticket[]; total: number }>(ROOT + '?' + query)
       if (current(scope) && version === listVersion) { items.value = result.items; total.value = result.total }
@@ -113,7 +116,7 @@ export function useTicketWorkflow() {
     } catch (failure) { if (current(scope)) error.value = describe(failure) }
     finally { busy.value = false }
   }
-  return { items, total, page, filter, detail, records, note, repairNote, reason, score, comment,
+  return { items, total, page, filter, queue, detail, records, note, repairNote, reason, score, comment,
     loading, busy, error, notice, readAllowed, can, load, open, operate, pageSize: PAGE_SIZE,
     dispose() { alive = false; revision++; listVersion++; detailVersion++; stop() } }
 }

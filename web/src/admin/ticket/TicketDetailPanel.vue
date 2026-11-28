@@ -14,9 +14,15 @@
  * 不做开工/完工/验收：那是维修人员与上报人的动作，管理员代点会让
  * "谁验收的"这条审计失去意义（REQ-M3-009 要求时间线能还原操作人）。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import CandidatePanel from './CandidatePanel.vue'
+import PersonPicker from '@/shared/components/PersonPicker.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
+import PersonLabel from '@/shared/components/PersonLabel.vue'
+import BusinessPeople from '@/shared/components/BusinessPeople.vue'
+import DetailDialog from '@/shared/components/DetailDialog.vue'
+import { actionLabel } from '@/shared/workspace/labels'
 import {
   categoryLabels,
   describe,
@@ -40,14 +46,17 @@ const error = ref('')
 
 /** 版本号：快速连点两张单时，丢掉先返回的慢响应。 */
 let version = 0
+let alive = true
+onBeforeUnmount(() => { alive = false; version++ })
 
 async function load() {
-  const current = ++version
+  const current = ++version, actor = identitySession.profile.value?.id
+  detail.value = null; timeline.value = null
   loading.value = true
   error.value = ''
   try {
     const [row, records] = await Promise.all([getTicket(props.ticketId), getTimeline(props.ticketId)])
-    if (current !== version) {
+    if (!alive || current !== version || actor !== identitySession.profile.value?.id) {
       return
     }
     detail.value = row
@@ -58,20 +67,20 @@ async function load() {
     dispatchError.value = ''
     dispatchDone.value = ''
   } catch (e) {
-    if (current !== version) {
+    if (!alive || current !== version || actor !== identitySession.profile.value?.id) {
       return
     }
     detail.value = null
     timeline.value = null
     error.value = describe(e)
   } finally {
-    if (current === version) {
+    if (alive && current === version && actor === identitySession.profile.value?.id) {
       loading.value = false
     }
   }
 }
 
-watch(() => props.ticketId, load, { immediate: true })
+watch(() => [props.ticketId, identitySession.profile.value?.id], load, { immediate: true })
 
 // ---------------------------------------------------------------- 派单 / 改派
 
@@ -109,7 +118,7 @@ async function submit() {
     return
   }
   if (!Number.isInteger(assigneeId) || assigneeId <= 0) {
-    dispatchError.value = '请填写维修人员用户 ID（正整数）'
+    dispatchError.value = '请选择当前合格维修人员'
     return
   }
   dispatching.value = true
@@ -138,7 +147,7 @@ async function submit() {
 </script>
 
 <template>
-  <section class="ta__panel">
+  <DetailDialog title="工单详情与派单" @close="emit('close')">
     <div class="ta__panel-head">
       <h2>工单详情</h2>
       <button class="ta__button" type="button" @click="emit('close')">关闭</button>
@@ -148,6 +157,7 @@ async function submit() {
     <p v-else-if="loading" class="ta__hint">加载中…</p>
 
     <template v-else-if="detail">
+      <BusinessPeople kind="ticket" :record-id="detail.ticketId">
       <dl class="ta__grid">
         <div><dt>工单号</dt><dd class="ta__mono">{{ detail.ticketNo }}</dd></div>
         <div><dt>状态</dt><dd>{{ statusLabels[detail.status] }}</dd></div>
@@ -155,12 +165,12 @@ async function submit() {
         <div>
           <dt>位置</dt>
           <dd>
-            教室 {{ detail.roomId }}<template v-if="detail.seatId"> / 座位 {{ detail.seatId }}</template>
+            <RoomLabel :room-id="detail.roomId" /><template v-if="detail.seatId"> / 座位 {{ detail.seatId }}</template>
           </dd>
         </div>
-        <div><dt>上报人</dt><dd class="ta__mono">{{ detail.reporterId }}</dd></div>
+        <div><dt>上报人</dt><dd><PersonLabel :person-id="detail.reporterId" /></dd></div>
         <div><dt>联系方式</dt><dd class="ta__mono">{{ detail.contactPhoneMasked }}</dd></div>
-        <div><dt>处理人</dt><dd class="ta__mono">{{ detail.assigneeId ?? '未派单' }}</dd></div>
+        <div><dt>处理人</dt><dd><PersonLabel v-if="detail.assigneeId" :person-id="detail.assigneeId" permission="TICKET_REPAIR" /><span v-else>未派单</span></dd></div>
         <div>
           <dt>座位阻断</dt>
           <dd>{{ detail.roomBlockActive ? '生效中（维修下架）' : '无' }}</dd>
@@ -186,8 +196,8 @@ async function submit() {
           <CandidatePanel :ticket-id="detail.ticketId" :reassign="isReassign" @changed="load(); emit('changed')" />
           <div class="ta__form">
             <label>
-              维修人员用户 ID
-              <input v-model="assignee" type="number" min="1" inputmode="numeric" />
+              维修人员
+              <PersonPicker v-model="assignee" permission="TICKET_REPAIR" />
             </label>
             <label class="ta__form-wide">
               备注（可选，≤500 字）
@@ -215,7 +225,7 @@ async function submit() {
             <span class="ta__badge" :class="{ 'ta__badge--system': record.source === 'SYSTEM' }">
               {{ record.source === 'SYSTEM' ? '系统' : '人工' }}
             </span>
-            <span>{{ record.action }}</span>
+            <span>{{ actionLabel(record.action) }}</span>
             <span class="ta__hint">
               {{ record.fromStatus ? statusLabels[record.fromStatus] : '—' }}
               →
@@ -226,6 +236,7 @@ async function submit() {
           <li v-if="!(timeline?.records ?? []).length" class="ta__hint">暂无记录</li>
         </ol>
       </div>
+      </BusinessPeople>
     </template>
-  </section>
+  </DetailDialog>
 </template>

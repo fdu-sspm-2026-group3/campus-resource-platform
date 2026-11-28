@@ -76,6 +76,40 @@ class InboxTest {
         ID.identityStatus.set(503);
         assertThat(call(HttpMethod.GET, "/inbox", 31, null).getStatusCode().value()).isEqualTo(503);
     }
+    @Test void req_d_013_businessTargetUsesTrustedSourceAndKnownKeyWithoutParsingBody() {
+        String id=create("m1:reservation:901:remind-before",List.of(41),false);
+        jdbc.update("UPDATE notify_message SET template_code='SEAT_REMIND_BEFORE_DEADLINE' WHERE message_id=?",id);
+        var items=(List<Map>)call(HttpMethod.GET,"/inbox",41,null).getBody().get("items");
+        assertThat(items.get(0).get("businessTarget")).isEqualTo(Map.of("kind","reservation","id",901));
+        jdbc.update("UPDATE notify_message SET source_service='m3-ticket' WHERE message_id=?",id);
+        items=(List<Map>)call(HttpMethod.GET,"/inbox",41,null).getBody().get("items");
+        assertThat(items.get(0).get("businessTarget")).isNull();
+        jdbc.update("UPDATE notify_message SET source_service='m1-seat',biz_key='m1:reservation:0:remind-before' WHERE message_id=?",id);
+        items=(List<Map>)call(HttpMethod.GET,"/inbox",41,null).getBody().get("items");
+        assertThat(items.get(0).get("businessTarget")).isNull();
+    }
+    @Test void req_d_013_roomAndTicketTargetsRejectWrongSourceUnknownKeyAndOverflow() {
+        String room=create("m2-room:record:17:user:42",List.of(42),false);
+        jdbc.update("UPDATE notify_message SET source_service='m2-room',template_code='M2_WORKFLOW_EVENT',variables=CAST(? AS jsonb) WHERE message_id=?",
+                "{\"bookingId\":\"19\",\"url\":\"https://example.invalid\"}",room);
+        assertThat(target(42)).isEqualTo(Map.of("kind","room-booking","id",19));
+        jdbc.update("UPDATE notify_message SET variables='{\"bookingId\":\"9223372036854775808\"}'::jsonb WHERE message_id=?",room);
+        assertThat(target(42)).isNull();
+        jdbc.update("UPDATE notify_message SET variables='{\"bookingId\":\"19\"}'::jsonb,source_service='m3-ticket' WHERE message_id=?",room);
+        assertThat(target(42)).isNull();
+        String ticket=create("M3_NOTIFY:21:acceptance-result:5",List.of(43),false);
+        jdbc.update("UPDATE notify_message SET source_service='m3-ticket',template_code='TICKET_ACCEPTANCE_RESULT' WHERE message_id=?",ticket);
+        assertThat(target(43)).isEqualTo(Map.of("kind","ticket","id",21));
+        jdbc.update("UPDATE notify_message SET biz_key='M3_NOTIFY:21:unknown-action' WHERE message_id=?",ticket);
+        assertThat(target(43)).isNull();
+        jdbc.update("UPDATE notify_message SET biz_key='M3_NOTIFY:21:accepted',source_service='m1-seat' WHERE message_id=?",ticket);
+        assertThat(target(43)).isNull();
+    }
+    private Object target(long user) {
+        var items=(List<Map>)call(HttpMethod.GET,"/inbox",user,null).getBody().get("items");
+        assertThat(items).hasSize(1);
+        return items.get(0).get("businessTarget");
+    }
     private String create(String key, List<Integer> recipients, boolean scheduled) {
         jdbc.update("INSERT INTO notify_template(code,name,subject,body,variables) "
                 + "VALUES ('INBOX_TEST','测试','提醒','通知正文','[]') ON CONFLICT (code) DO NOTHING");

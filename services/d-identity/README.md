@@ -1,5 +1,12 @@
 # d-identity —— D-identity RBAC 身份权限与审计
 
+2026-11-27产品体验增量：`GET /people/eligible`仅为当前审批/派单能力提供
+合格普通人员的姓名与院系选择，不开放全量目录。`GET /people/labels`仅允许
+当前注册m2-room/m3-ticket且JWT service、调用头和当前IDENTITY_AUTHORIZE_ANY一致，
+每批解析最多32个唯一正整数，只返回启用普通账号id/displayName。
+禁用、删除、服务账号和未知人员不返回姓名。业务记录关系由消费方先验证，
+该接口不能被普通管理员或学生直接调用。见ADR-0025及docs82。
+
 | 项 | 内容 |
 |---|---|
 | Owner | **G2 / P4** |

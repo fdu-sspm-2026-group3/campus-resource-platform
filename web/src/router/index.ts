@@ -12,7 +12,9 @@ import { createNavigationGuard } from '@/shared/auth/policy'
  *   /admin/*    owner 见下方注释
  */
 const routes: RouteRecordRaw[] = [
-  { path: '/', redirect: '/student/seat' },
+  { path: '/', redirect: '/student/home' },
+  { path: '/student/home', component: () => import('@/shared/workspace/Home.vue') },
+  { path: '/student/account', component: () => import('@/shared/workspace/Account.vue') },
   { path: '/login', component: () => import('@/shared/auth/Login.vue') },
   { path: '/register', component: () => import('@/shared/auth/Register.vue') },
   { path: '/forbidden', component: () => import('@/shared/auth/Forbidden.vue') },

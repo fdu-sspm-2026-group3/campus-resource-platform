@@ -53,6 +53,82 @@ tags:
 security:
   - { bearerAuth: [] }
 paths:
+  /people/labels:
+    get:
+      operationId: servicePersonLabels
+      summary: 为已校验业务关系的可信服务解析当前显示姓名
+      description: |
+        仅当前注册的m2-room或m3-ticket服务可调用，JWT service、当前绑定、
+        X-Caller-Service须一致且当前具有IDENTITY_AUTHORIZE_ANY。
+        普通管理员也不能调用；服务须先校验业务记录可见范围，只解析记录内编号。
+        每批最多32个唯一正整数，禁用/删除/服务账号及未知人员不返回。
+        只返回id/displayName，不返回联系方式、院系、学号或权限；不是历史姓名快照。
+      parameters:
+        - {name: ids, in: query, required: true, schema: {type: string, maxLength: 639, pattern: '^[1-9][0-9]*(,[1-9][0-9]*){0,31}$'}}
+        - {name: X-Caller-Service, in: header, required: true, schema: {type: string, enum: [m2-room, m3-ticket]}}
+      responses:
+        '200':
+          description: 当前可核实的最小姓名列表
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 32
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, displayName]
+                      properties:
+                        id: {type: integer, minimum: 1}
+                        displayName: {type: string}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+  /people/eligible:
+    get:
+      operationId: eligiblePeople
+      summary: 按审批或维修目的选择当前合格人员
+      description: |
+        permission只允许ROOM_BOOKING_APPROVE或TICKET_REPAIR；前者调用人须当前
+        ROOM_BOOKING_APPROVE或IDENTITY_MANAGE，后者须TICKET_DISPATCH或TICKET_MANAGE。
+        仅返回当前启用、非服务账号且具有目标权限的姓名与院系，不返回手机号、邮箱、
+        学号、角色或权限集合；q按显示名称搜索，最多50字，分页0起、size1–100。
+        结果是当前选择辅助，实际审批/派单继续重新校验目标资格。
+      parameters:
+        - {name: personId, in: query, description: 仅在同一目的和当前资格范围查询已选人员，不放宽可见范围, schema: {type: integer, minimum: 1}}
+        - {name: permission, in: query, required: true, schema: {type: string, enum: [ROOM_BOOKING_APPROVE, TICKET_REPAIR]}}
+        - {name: q, in: query, schema: {type: string, maxLength: 50}}
+        - {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+        - {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: 当前合格的最小资料分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, size]
+                properties:
+                  total: {type: integer, minimum: 0}
+                  page: {type: integer, minimum: 0}
+                  size: {type: integer, minimum: 1}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, displayName]
+                      properties:
+                        id: {type: integer, minimum: 1}
+                        displayName: {type: string}
+                        departmentName: {type: [string, 'null']}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
   /admin/users:
     description: ADR-0011；仅当前 IDENTITY_MANAGE，普通账号资源不包含专用服务账号。
     get:

@@ -47,6 +47,7 @@ public class TicketQueryController {
             @RequestParam(value = "to", required = false) OffsetDateTime to,
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "20") int size,
+            @RequestParam(defaultValue = "related") String ownScope,
             @AuthenticationPrincipal Jwt jwt) {
 
         return TicketPageResponse.from(queries.list(
@@ -54,7 +55,7 @@ public class TicketQueryController {
                 assigneeId, reporterId,
                 from == null ? null : from.toInstant(),
                 to == null ? null : to.toInstant(),
-                page, size));
+                page, size, ownScope));
     }
 
     /** 工单详情；非相关方返回 403（契约明确要求不返回 404）。 */

@@ -1,0 +1,27 @@
+openapi: "3.1.0"
+info:
+  title: "网站网关错误协议"
+  version: "1.0.0"
+  description: |
+    已知服务前缀按原契约转发，包含M2 v1和v2。
+    未匹配的/api/请求返回JSON 404，不返回SPA HTML。
+    只登记兜底错误，不增加可调用业务接口。
+servers:
+  - url: /api
+paths: {}
+components:
+  schemas:
+    GatewayError:
+      type: object
+      additionalProperties: false
+      required: [code, message, traceId, details]
+      properties:
+        code: {type: string, enum: [API_NOT_FOUND]}
+        message: {type: string}
+        traceId: {type: string}
+        details: {type: object}
+      example:
+        code: API_NOT_FOUND
+        message: 接口不存在，请刷新页面后重试。
+        traceId: "11111111111111111111111111111111"
+        details: {}

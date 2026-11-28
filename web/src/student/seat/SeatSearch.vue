@@ -1,106 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import {
-  errorMessage, formatRange, futureStart, hours, localDay, powerLabels, readSeat, useSeatWrite,
-  type Booking, type Power, type Room, type Seat, type WindowRange,
-} from './seatApi'
-
-const date = ref(localDay(new Date(Date.now() + 24 * 3600_000)))
-const hour = ref(8)
-const duration = ref(2)
-const socket = ref<Power | ''>('')
-const floor = ref<number | ''>('')
-const capacity = ref<number | ''>('')
-const rooms = ref<Room[] | null>(null)
-const roomId = ref<number | null>(null)
-const seats = ref<Seat[] | null>(null)
-const selection = ref<Seat | null>(null)
-const range = ref<WindowRange | null>(null)
-const loading = ref(false)
-const error = ref('')
-const booked = ref<Booking | null>(null)
-const { pending: saving, error: writeError, run } = useSeatWrite()
-const selectedRoom = computed(() => rooms.value?.find(room => room.roomId === roomId.value))
-
-watch([date, hour, duration], () => {
-  rooms.value = null
-  roomId.value = null
-  seats.value = null
-  selection.value = null
-  range.value = null
-  error.value = ''
-})
-watch([roomId, socket, floor, capacity], () => {
-  seats.value = null
-  selection.value = null
-  writeError.value = ''
-})
-
-async function findRooms() {
-  if (loading.value) return
-  error.value = ''
-  booked.value = null
-  seats.value = null
-  selection.value = null
-  try {
-    const from = futureStart(date.value, hour.value)
-    if (!Number.isInteger(duration.value) || duration.value < 1 || hour.value + duration.value > 24) {
-      throw new Error('请选择整数小时，结束时间不得跨过当天午夜。')
-    }
-    range.value = { from: from.toISOString(), to: new Date(from.getTime() + duration.value * 3600_000).toISOString() }
-  } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : '请选择有效时段。'
-    return
-  }
-  loading.value = true
-  rooms.value = null
-  try {
-    rooms.value = await readSeat<Room[]>('/rooms?' + new URLSearchParams({ ...range.value }))
-    roomId.value = (rooms.value.find(room => room.availableSeatCount > 0) ?? rooms.value[0])?.roomId ?? null
-  } catch (failure) {
-    error.value = errorMessage(failure)
-  } finally {
-    loading.value = false
-  }
-}
-
-async function findSeats() {
-  if (!range.value || roomId.value === null || loading.value) return
-  error.value = ''
-  booked.value = null
-  seats.value = null
-  selection.value = null
-  loading.value = true
-  try {
-    const params = new URLSearchParams({ ...range.value })
-    if (socket.value) params.set('powerSocketType', socket.value)
-    if (floor.value !== '') params.set('floor', String(floor.value))
-    if (capacity.value !== '') params.set('minCapacity', String(capacity.value))
-    seats.value = await readSeat<Seat[]>('/rooms/' + roomId.value + '/available-seats?' + params)
-  } catch (failure) {
-    error.value = errorMessage(failure)
-  } finally {
-    loading.value = false
-  }
-}
-
-async function book() {
-  if (!selection.value || !range.value) return
-  const seatId = selection.value.seatId
-  const result = await run<Booking>('/reservations', {
-    seatId, timeFrom: range.value.from, timeTo: range.value.to,
-  })
-  if (!result) return
-  booked.value = result
-  seats.value = seats.value?.filter(seat => seat.seatId !== seatId) ?? null
-  selection.value = null
-}
+import { onMounted, onBeforeUnmount } from 'vue'
+import { formatRange, formatTime, hours, localDay, powerLabels } from './seatApi'
+import { useSeatSearch } from './search-model'
+const model = useSeatSearch()
+const { date, hour, duration, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
+  range, loading, error, booked, saving, writeError, selectedRoom } = model
+const { findRooms, findSeats, book } = model
+onMounted(() => void model.initialize())
+onBeforeUnmount(model.dispose)
 </script>
 
 <template>
   <section class="m1-panel">
     <h2><span class="m1-step">01</span> 查找自习座位</h2>
-    <p class="m1-muted">预约时段以北京时间为准。</p>
+    <p class="m1-muted">预约时段以北京时间为准。当前最多 {{ maxHours ?? '正在加载' }} 小时，选教室和插座后自动更新座位。</p>
     <form class="m1-form" @submit.prevent="findRooms">
       <fieldset :disabled="loading || saving">
         <div class="m1-fields">
@@ -110,9 +23,9 @@ async function book() {
               <option v-for="value in hours" :key="value" :value="value">{{ String(value).padStart(2, '0') }}:00</option>
             </select>
           </label>
-          <label>预约时长（小时）<input v-model.number="duration" type="number" min="1" max="24" step="1" required /></label>
+          <label>预约时长（小时）<input v-model.number="duration" type="number" min="1" :max="maxHours ?? 1" step="1" required /></label>
         </div>
-        <button type="submit" class="m1-button">查询教室</button>
+        <button type="submit" class="m1-button">查找可用座位</button>
       </fieldset>
     </form>
     <p v-if="loading" class="m1-muted" role="status">正在查询…</p>
@@ -148,7 +61,7 @@ async function book() {
           <label>楼层<input v-model.number="floor" type="number" min="1" step="1" placeholder="不限" /></label>
           <label>教室最少座位数<input v-model.number="capacity" type="number" min="1" step="1" placeholder="不限" /></label>
         </div>
-        <button type="submit" class="m1-button">查询座位</button>
+        <button type="submit" class="m1-button">刷新座位</button>
       </fieldset>
     </form>
   </section>
@@ -156,7 +69,7 @@ async function book() {
   <section v-if="seats || booked" class="m1-panel">
     <h2><span class="m1-step">03</span> 可预约座位</h2>
     <p v-if="booked" class="m1-success" role="status">
-      预约成功：{{ booked.roomName }} {{ booked.seatNo }}。<RouterLink to="/student/booking">查看预约历史</RouterLink>
+      预约成功：{{ booked.roomName }} {{ booked.seatNo }}。<RouterLink to="/student/booking">查看我的安排</RouterLink><br />签到截止 {{ formatTime(booked.checkinDeadline) }}，请到教室输入屏幕签到码。
     </p>
     <p v-if="seats && !seats.length">没有符合条件的剩余座位。</p>
     <ul v-else-if="seats" class="m1-list m1-seat-grid">

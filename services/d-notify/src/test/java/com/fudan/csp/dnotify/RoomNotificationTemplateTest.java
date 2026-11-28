@@ -68,4 +68,32 @@ class RoomNotificationTemplateTest extends NotifyHttpTest {
             status.setRollbackOnly();
         });
     }
+    @ParameterizedTest @CsvSource({"BEFORE", "GRACE"})
+    void req_d_014_seatDeadlineTemplateRendersSavedAbsoluteDeadline(String kind) {
+        String key = "seat-deadline:" + kind;
+        var headers = new HttpHeaders(); headers.set("Idempotency-Key", key);
+        var body = Map.of("bizKey", key, "templateCode", "SEAT_REMIND_" + kind + "_DEADLINE",
+                "channel", "LOG", "recipients", List.of(Map.of("userId", 401)),
+                "variables", Map.of("roomName", "测试教室", "seatNo", "A01", "timeFrom", "今天14:00",
+                        "timeTo", "今天15:00", "checkinDeadline", "2026-11-27 14:20"));
+        var result = http.postForEntity("/api/d/notify/v1/messages", new HttpEntity<>(body, headers), Map.class);
+        assertThat(result.getStatusCode().value()).isEqualTo(202);
+        assertThat((String) result.getBody().get("body")).contains("2026-11-27 14:20", "签到")
+                .doesNotContain("10 分钟", "${");
+    }
+    @Test void req_d_014_newDeadlineSeedKeepsOldTemplatesAndAdminEdits() {
+        var seed = new ClassPathResource("db/migration/R__seed_seat_deadline_templates.sql");
+        assertThat(seed.exists()).isTrue();
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            var old = jdbc.queryForList("SELECT * FROM notify_template WHERE code='SEAT_REMIND_GRACE'");
+            jdbc.update("UPDATE notify_template SET body='自定义截止说明',enabled=false WHERE code='SEAT_REMIND_GRACE_DEADLINE'");
+            var edited = jdbc.queryForList("SELECT * FROM notify_template WHERE code='SEAT_REMIND_GRACE_DEADLINE'");
+            jdbc.execute((ConnectionCallback<Void>) connection -> {
+                ScriptUtils.executeSqlScript(connection, seed); ScriptUtils.executeSqlScript(connection, seed); return null;
+            });
+            assertThat(jdbc.queryForList("SELECT * FROM notify_template WHERE code='SEAT_REMIND_GRACE'")).isEqualTo(old);
+            assertThat(jdbc.queryForList("SELECT * FROM notify_template WHERE code='SEAT_REMIND_GRACE_DEADLINE'")).isEqualTo(edited);
+            status.setRollbackOnly();
+        });
+    }
 }

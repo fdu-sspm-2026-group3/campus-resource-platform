@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { http } from '@/shared/api/http'
 import { describe, dispatchTicket, requestKey, type FaultCategory } from './ticketAdminApi'
@@ -13,8 +13,13 @@ export function useTicketCloseout() {
   const userId = ref(''), roomIds = ref(''), categories = ref<FaultCategory[]>([]), enabled = ref(true)
   const reason = ref(''), selectedCandidate = ref(''), loading = ref(false), busy = ref(false)
   const error = ref(''), notice = ref('')
-  let readVersion = 0, intent = '', key = '', candidateTicket = 0
+  let readVersion = 0, auditVersion = 0, candidateVersion = 0, intent = '', key = '', candidateTicket = 0
   const actor = () => identitySession.profile.value?.id
+  watch(() => [actor(), canManage.value, canDispatch.value], () => {
+    readVersion++; auditVersion++; candidateVersion++
+    coverages.value = []; audits.value = []; candidates.value = []; selectedCandidate.value = ''
+    loading.value = false; error.value = ''; notice.value = ''
+  }, { flush: 'sync' })
   function intentKey(value: unknown) {
     const fingerprint = JSON.stringify([actor(), value])
     if (intent !== fingerprint) { intent = fingerprint; key = requestKey() }
@@ -31,12 +36,12 @@ export function useTicketCloseout() {
     finally { if (version === readVersion) loading.value = false }
   }
   async function loadAudit() {
-    const owner = actor()
+    const owner = actor(), version = ++auditVersion
     if (!canManage.value) { audits.value = []; return }
     try {
       const result = await http.get<{ items: AuditEntry[] }>('/api/m3/v1/audit-outbox')
-      if (canManage.value && owner === actor()) audits.value = result.items
-    } catch (e) { audits.value = []; error.value = describe(e) }
+      if (version === auditVersion && canManage.value && owner === actor()) audits.value = result.items
+    } catch (e) { if (version === auditVersion && owner === actor()) { audits.value = []; error.value = describe(e) } }
   }
   function edit(row: Coverage) {
     userId.value = String(row.userId); roomIds.value = row.roomIds.join(',')
@@ -70,13 +75,14 @@ export function useTicketCloseout() {
       '原记录已恢复待发，后台继续同步')) { row.status = 'PENDING'; await loadAudit() }
   }
   async function loadCandidates(ticketId: number) {
+    const version = ++candidateVersion
     candidateTicket = ticketId; candidates.value = []; selectedCandidate.value = ''; error.value = ''
     if (!canDispatch.value && !canManage.value) return
     const owner = actor()
     try {
       const result = await http.get<{ items: Coverage[] }>(`/api/m3/v1/tickets/${ticketId}/candidates`)
-      if (candidateTicket === ticketId && owner === actor() && (canDispatch.value || canManage.value)) candidates.value = result.items
-    } catch (e) { error.value = describe(e) }
+      if (version === candidateVersion && candidateTicket === ticketId && owner === actor() && (canDispatch.value || canManage.value)) candidates.value = result.items
+    } catch (e) { if (version === candidateVersion && owner === actor()) error.value = describe(e) }
   }
   async function dispatchCandidate(ticketId: number, reassign: boolean) {
     const assigneeId = Number(selectedCandidate.value)

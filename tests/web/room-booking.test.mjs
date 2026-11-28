@@ -43,6 +43,32 @@ const fill = model => Object.assign(model.form, {
   roomId: 7, date: '2026-11-26', fromHour: '09', toHour: '10',
   purpose: '课程小组讨论', expectedAttendees: 8, contactPhone: '00000000000',
 })
+test('req_m2_002_application_room_choices_include_campus_consumer_resources', async () => {
+  const model = await state(), paths = []
+  globalThis.fetch = async path => {
+    paths.push(String(path))
+    return String(path).includes('/v2/consumer/rooms')
+      ? json([{ roomId: 7, name: '全校活动室', location: '公共楼', capacity: 40, active: true, departmentId: null, type: 'GENERAL' }])
+      : json([])
+  }
+  try {
+    await model.loadRooms()
+    assert.equal(model.rooms.value[0]?.name, '全校活动室')
+    assert.equal(paths[0], '/api/d/space/v2/consumer/rooms?active=true')
+  } finally { model.dispose() }
+})
+test('req_m2_006_open_window_read_discards_old_room_and_date_response', async () => {
+  const model = await state()
+  let release
+  globalThis.fetch = async () => new Promise(resolve => { release = resolve })
+  model.form.roomId = 7
+  const pending = model.loadWindows()
+  model.form.roomId = 8
+  release(json({ roomId: 7, date: model.form.date, available: true, windows: [{ from: '08:00', to: '22:00' }] }))
+  await pending
+  assert.equal(model.opening.value, null)
+  model.dispose()
+})
 
 test('req_m2_002_real_vue_exposes_application_form_and_history', async () => {
   session.profile.value = profile(['ROOM_BOOKING_SUBMIT'])
@@ -110,4 +136,39 @@ test('req_m2_007_detail_failure_clears_previous_record_instead_of_showing_anothe
   assert.equal(model.detail.value, null)
   assert.deepEqual(model.records.value, [])
   assert.ok(model.error.value.includes('无权查看'))
+})
+test('req_m2_007_cancel202_keeps_saved_result_and_refreshes_actual_progress', async () => {
+  const model = await state()
+  const writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') {
+      writes.push(options.headers['Idempotency-Key'])
+      return json({ code: 'DOWNSTREAM_SYNC_PENDING', message: '释放待确认',
+        details: { bookingId: 19, status: 'CANCELLED', syncStatus: 'PENDING' } }, 202)
+    }
+    return json({ items: [{ ...booking, status: 'CANCELLED', syncStatus: 'PENDING' }],
+      total: 1, page: 1, pageSize: 20 })
+  }
+  await model.cancel(booking)
+  assert.equal(model.error.value, '')
+  assert.match(model.notice.value, /已保存.*同步/)
+  assert.equal(model.items.value[0].syncStatus, 'PENDING')
+  assert.equal(writes.length, 1)
+})
+test('req_m2_006_preview_uses_selected_interval_without_write_or_contact', async () => {
+  const model = await state(); fill(model)
+  const calls = []
+  globalThis.fetch = async (path, options = {}) => {
+    calls.push({ path: String(path), method: options.method })
+    return json({ roomId: 7, maxMinutes: 120, bookable: true,
+      approvalChain: [{ level: 1, approverId: 3, timeoutMinutes: 60 }] })
+  }
+  await model.checkPreview()
+  const url = new URL(calls[0].path, 'http://test')
+  assert.equal(url.pathname, '/api/m2/v2/room-booking-preview')
+  assert.equal(url.searchParams.get('roomId'), '7')
+  assert.equal(url.searchParams.get('contactPhone'), null)
+  assert.equal(model.preview.value.maxMinutes, 120)
+  assert.ok(calls.every(c => c.method !== 'POST'))
+  model.dispose()
 })

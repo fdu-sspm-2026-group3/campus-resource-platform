@@ -14,12 +14,20 @@ export function useSpaceManagement() {
   const seatForm = reactive<SeatInput>({ seatNo: '', powerSocketType: 'NONE', active: true })
   const batch = ref(''), reason = ref(''), error = ref(''), notice = ref(''), loading = ref(false), busy = ref(false)
   const deleteConfirmed = ref(false), seatDeleteConfirmed = ref(false)
-  let revision = 0, pending: Promise<void> | null = null
+  const savedWindows = ref<RoomInput['weeklyOpenWindows']>([])
+  const readiness = computed(() => [
+    { label: '教室登记', done: Boolean(selected.value) },
+    { label: '计划开放窗口', done: Boolean(selected.value) && savedWindows.value.some(rule => rule.windows.length) },
+    { label: '至少一个启用座位', done: Boolean(selected.value) && seats.value.some(seat => seat.active) },
+  ])
+  let revision = 0, pending: Promise<void> | null = null, alive = true
+  const actor = () => identitySession.profile.value?.id
+  const currentActor = (id: number | undefined) => alive && id !== undefined && id === actor() && canManage.value
   const intents = new Map<string, { signature: string; key: string }>()
-  watch(canManage, allowed => {
-    if (!allowed) {
+  const stop = watch([actor, canManage], ([id, allowed], [previous]) => {
+    if (!allowed || id !== previous) {
       revision++; selected.value = null; rooms.value = []; seats.value = []; editing.value = false; loading.value = false
-      seatId.value = null; seatDeleteConfirmed.value = false
+      savedWindows.value = []; seatId.value = null; seatDeleteConfirmed.value = false
     }
   }, { flush: 'sync' })
   function describe(failure: unknown) {
@@ -32,51 +40,56 @@ export function useSpaceManagement() {
   }
   async function refresh() {
     if (!canManage.value) return
-    const current = ++revision
+    const current = ++revision, id = actor()
     loading.value = true; error.value = ''
-    try { const list = await spaceAdmin.rooms(); if (current === revision && canManage.value) rooms.value = list }
-    catch (failure) { if (current === revision) error.value = describe(failure) }
-    finally { if (current === revision) loading.value = false }
+    try { const list = await spaceAdmin.rooms(); if (current === revision && currentActor(id)) rooms.value = list }
+    catch (failure) { if (current === revision && currentActor(id)) error.value = describe(failure) }
+    finally { if (current === revision && currentActor(id)) loading.value = false }
   }
   function newRoom() {
     if (!canManage.value || busy.value) return
-    revision++; selected.value = null; seats.value = []; editing.value = true; loading.value = false
+    revision++; selected.value = null; seats.value = []; savedWindows.value = []; editing.value = true; loading.value = false
     Object.assign(form, defaults()); deleteConfirmed.value = false; seatId.value = null; seatDeleteConfirmed.value = false
     error.value = ''; notice.value = ''
   }
   async function openRoom(room: ManagedRoom) {
     if (!canManage.value || busy.value) return
-    const current = ++revision
+    const current = ++revision, id = actor()
+    savedWindows.value = []; seats.value = []
     selected.value = room; editing.value = false; loading.value = true; error.value = ''
     deleteConfirmed.value = false; seatId.value = null; seatDeleteConfirmed.value = false
     try {
       const [detail, rules, list] = await Promise.all([spaceAdmin.room(room.roomId), spaceAdmin.rules(room.roomId), spaceAdmin.seats(room.roomId)])
-      if (current !== revision || !canManage.value) return
+      if (current !== revision || !currentActor(id)) return
       selected.value = detail; Object.assign(form, detail, rules, { roomType: detail.roomType }); seats.value = list; editing.value = true
-    } catch (failure) { if (current === revision) error.value = describe(failure) }
-    finally { if (current === revision) loading.value = false }
+      savedWindows.value = JSON.parse(JSON.stringify(rules.weeklyOpenWindows))
+    } catch (failure) { if (current === revision && currentActor(id)) error.value = describe(failure) }
+    finally { if (current === revision && currentActor(id)) loading.value = false }
   }
-  async function write(action: string, body: unknown, operation: (key: string) => Promise<unknown>, success: () => Promise<void>) {
+  async function write(action: string, body: unknown, operation: (key: string) => Promise<unknown>, success: (result: unknown) => Promise<void>) {
     if (!canManage.value || loading.value) return
     if (pending) return pending
-    const signature = JSON.stringify(body), old = intents.get(action)
+    const id = actor(), signature = JSON.stringify(body), old = intents.get(action)
     const intent = old?.signature === signature ? old : { signature, key: newRequestKey() }
     intents.set(action, intent); busy.value = true; error.value = ''; notice.value = ''
     pending = (async () => {
       try {
-        await operation(intent.key); intents.delete(action); notice.value = '已保存'
-        if (canManage.value) await success()
-      } catch (failure) { error.value = describe(failure) }
+        const result = await operation(intent.key)
+        if (!currentActor(id)) return
+        intents.delete(action); notice.value = '已保存'
+        await success(result)
+      } catch (failure) { if (currentActor(id)) error.value = describe(failure) }
       finally { busy.value = false; pending = null }
     })()
     return pending
   }
   async function reloadSelected() {
-    const id = selected.value?.roomId
+    const id = selected.value?.roomId, user = actor(), current = revision
     if (!id || !canManage.value) return
     const [detail, rules, list] = await Promise.all([spaceAdmin.room(id), spaceAdmin.rules(id), spaceAdmin.seats(id)])
-    if (canManage.value && selected.value?.roomId === id) {
+    if (current === revision && currentActor(user) && selected.value?.roomId === id) {
       selected.value = detail; Object.assign(form, detail, rules, { roomType: detail.roomType }); seats.value = list
+      savedWindows.value = JSON.parse(JSON.stringify(rules.weeklyOpenWindows)); editing.value = true
     }
   }
   async function saveRoom() {
@@ -96,7 +109,11 @@ export function useSpaceManagement() {
     const input = { name, location, departmentId, capacity, floor, visibility, roomType, weeklyOpenWindows, openWindowExceptions }
     const id = selected.value?.roomId
     await write(`room:${id ?? 'new'}`, input, key => id ? spaceAdmin.update(id, input, key) : spaceAdmin.create(input, key),
-      async () => { await refresh(); if (id) await reloadSelected(); else { editing.value = false; Object.assign(form, defaults()) } })
+      async result => {
+        if (!id) selected.value = result as ManagedRoom
+        await refresh(); await reloadSelected()
+        notice.value = '教室已保存，可继续配置开放安排、座位与申请流程。'
+      })
   }
   async function registerSeats() {
     if (!canManage.value || !selected.value) return
@@ -148,7 +165,7 @@ export function useSpaceManagement() {
     await write(`delete:${id}`, { id }, key => spaceAdmin.remove(id, key),
       async () => { selected.value = null; editing.value = false; seats.value = []; await refresh() })
   }
-  return { canManage, rooms, seats, selected, form, editing, seatId, seatForm, batch, reason, error, notice,
+  return { canManage, rooms, seats, selected, form, editing, readiness, seatId, seatForm, batch, reason, error, notice,
     loading, busy, deleteConfirmed, seatDeleteConfirmed, refresh, newRoom, openRoom, saveRoom, registerSeats,
-    editSeat, saveSeat, deleteSeat, setActive, deleteRoom }
+    editSeat, saveSeat, deleteSeat, setActive, deleteRoom, dispose() { alive = false; revision++; stop() } }
 }

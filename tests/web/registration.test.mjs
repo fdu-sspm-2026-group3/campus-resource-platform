@@ -46,6 +46,14 @@ test('req_d_018_login_exposes_registration_without_dropping_existing_form', asyn
   assert.ok(html.includes('href="/register"'))
   assert.ok(html.includes('autocomplete="current-password"'))
 })
+test('req_d_018_password_pages_expose_visibility_and_honest_recovery_help', async () => {
+  const login = await render('/login'), registration = await render('/register')
+  assert.ok(login.includes('显示密码'))
+  assert.ok(login.includes('忘记密码'))
+  assert.ok(login.includes('管理员'))
+  assert.ok(registration.includes('显示密码'))
+  assert.ok(registration.includes('72字节'))
+})
 test('req_d_018_registration_route_is_public_without_profile_lookup', async () => {
   const source = await readFile(resolve('web/src/router/index.ts'), 'utf8')
   assert.ok(source.includes("path: '/register'"))

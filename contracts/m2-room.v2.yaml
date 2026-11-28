@@ -16,6 +16,83 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /room-bookings/{id}/participants:
+    get:
+      operationId: roomBookingParticipantsV2
+      summary: 核实可见申请的当前相关方姓名
+      description: |
+        与详情相同的当前授权和关系边界；只解析申请人以及当前审批/撤销链
+        中原始或转交人员，调用人不能指定人员。姓名来自可信服务只读HTTP，
+        不是历史快照或当前资格证明。身份服务故障仍200，namesAvailable=false。
+      parameters: [{name: id, in: path, required: true, schema: {type: integer, minimum: 1}}]
+      responses:
+        '200':
+          description: 当前核实的姓名，缺失人员保留业务编号
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, namesAvailable]
+                properties:
+                  namesAvailable: {type: boolean}
+                  items:
+                    type: array
+                    maxItems: 33
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, displayName]
+                      properties:
+                        id: {type: integer, minimum: 1}
+                        displayName: {type: string}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+        '404': {description: RESOURCE_NOT_FOUND}
+        '503': {description: UPSTREAM_UNAVAILABLE，当前在线授权不可用}
+  /room-booking-preview:
+    get:
+      operationId: previewRoomBookingV2
+      summary: 查看教室申请配置和当前时段可用性
+      description: |
+        调用人须当前ROOM_BOOKING_SUBMIT。只读、不写申请和副作用，使用已有M1
+        可用性与M2规则选择器，最终提交仍重新校验。返回当前时长及流程节点，
+        不返回审批人联系方式。缺少配置/规则或冲突使用现有错误码，不假定可申请。
+        起止时刻与正式提交一致，必须为上海时区整点且开始早于结束。
+      parameters:
+        - {name: roomId, in: query, required: true, schema: {type: integer, minimum: 1}}
+        - {name: from, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date-time}}
+        - {name: purpose, in: query, required: true, schema: {type: string, minLength: 1}}
+      responses:
+        '200':
+          description: 当前只读预检
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roomId, room, maxMinutes, approvalChain, bookable]
+                properties:
+                  roomId: {type: integer}
+                  room: {type: object, additionalProperties: true}
+                  maxMinutes: {type: integer, minimum: 60}
+                  bookable: {type: boolean}
+                  approvalChain:
+                    type: array
+                    items:
+                      type: object
+                      required: [level, approverId, timeoutMinutes]
+                      properties:
+                        level: {type: integer}
+                        approverId: {type: integer}
+                        timeoutMinutes: {type: integer}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+        '404': {description: RESOURCE_NOT_FOUND}
+        '409': {description: ROOM_TIME_CONFLICT或APPROVAL_RULE_AMBIGUOUS}
+        '503': {description: UPSTREAM_UNAVAILABLE}
   /approval-flows/{roomId}:
     parameters: [{ $ref: "#/components/parameters/RoomId" }]
     put:
@@ -68,7 +145,9 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
     get:
       operationId: listRoomBookingsV2
+      description: "pendingForMe=true 只返回当前节点指派给本人且仍待审批的申请；筛选先于分页计数，要求当前 ROOM_BOOKING_APPROVE 权限。"
       parameters:
+        - { name: pendingForMe, in: query, schema: { type: boolean, default: false } }
         - { name: applicantId, in: query, schema: { $ref: "#/components/schemas/Id" } }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
         - { name: from, in: query, schema: { type: string, format: date-time } }

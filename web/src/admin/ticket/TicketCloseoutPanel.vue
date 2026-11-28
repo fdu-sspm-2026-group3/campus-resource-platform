@@ -2,6 +2,10 @@
 import { onMounted } from 'vue'
 import { useTicketCloseout } from './closeout'
 import { categoryLabels, type FaultCategory } from './ticketAdminApi'
+import PersonPicker from '@/shared/components/PersonPicker.vue'
+import RoomPicker from '@/shared/components/RoomPicker.vue'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
+import PersonLabel from '@/shared/components/PersonLabel.vue'
 const model = useTicketCloseout()
 const { canManage, coverages, audits, userId, roomIds, categories, enabled, busy, error, notice } = model
 const allCategories = Object.keys(categoryLabels) as FaultCategory[]
@@ -11,10 +15,10 @@ onMounted(() => { void model.loadCoverage(); void model.loadAudit() })
 <template>
   <section v-if="canManage" class="ta__panel">
     <h2>维修服务覆盖</h2>
-    <p class="ta__hint">从身份管理取得真实用户 ID；服务会确认当前维修资格。覆盖按教室和故障类别维护。</p>
+    <p class="ta__hint">选择当前合格维修人员与服务教室；保存时服务再次确认维修资格。</p>
     <div class="ta__form">
-      <label>维修人员用户 ID <input v-model="userId" inputmode="numeric" /></label>
-      <label>教室 ID（逗号分隔） <input v-model="roomIds" /></label>
+      <label>维修人员 <PersonPicker :model-value="userId" permission="TICKET_REPAIR" @update:model-value="userId = String($event)" /></label>
+      <label>选择服务教室 <RoomPicker v-model="roomIds" multiple /></label>
       <label><input v-model="enabled" type="checkbox" /> 启用推荐</label>
       <label>服务类别
         <select v-model="categories" multiple>
@@ -26,8 +30,9 @@ onMounted(() => { void model.loadCoverage(); void model.loadAudit() })
     </div>
     <ul>
       <li v-for="row in coverages" :key="row.userId">
-        用户 {{ row.userId }} · {{ row.enabled ? '启用' : '停用' }} ·
-        {{ row.categories.map(c => categoryLabels[c]).join('、') }} · 教室 {{ row.roomIds.join('、') }}
+        <PersonLabel :person-id="row.userId" permission="TICKET_REPAIR" /> · {{ row.enabled ? '启用' : '停用' }} ·
+        {{ row.categories.map(c => categoryLabels[c]).join('、') }} ·
+        <span v-for="room in row.roomIds" :key="room"><RoomLabel :room-id="room" /> </span>
         <button class="ta__link" @click="model.edit(row)">编辑</button>
       </li>
     </ul>

@@ -1,4 +1,4 @@
-import { computed, readonly, ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, readonly, ref, watch } from 'vue'
 import { authToken, authGeneration, setAuthToken } from '@/shared/auth/token'
 import { ApiError, http } from '@/shared/api/http'
 
@@ -84,8 +84,16 @@ export function useSeatWrite() {
   const pending = ref(false)
   const error = ref('')
   const attempts = new Map<string, string>()
+  let alive = true, version = 0
+  const stop = watch(authGeneration, () => {
+    version++; attempts.clear(); pending.value = false; error.value = ''
+  }, { flush: 'sync' })
+  const dispose = () => { alive = false; version++; stop(); attempts.clear() }
+  if (getCurrentScope()) onScopeDispose(dispose)
   async function run<T>(path: string, body?: unknown): Promise<T | undefined> {
-    if (pending.value) return undefined
+    if (!alive || pending.value) return undefined
+    const request = ++version, generation = authGeneration.value
+    const current = () => alive && version === request && generation === authGeneration.value
     const intent = JSON.stringify([path, body])
     const key = attempts.get(intent) ?? requestKey()
     attempts.set(intent, key)
@@ -94,17 +102,20 @@ export function useSeatWrite() {
     error.value = ''
     try {
       const result = await http.post<T>(base + path, body, { idempotencyKey: key })
+      if (!current()) return undefined
       attempts.delete(intent)
       return result
     } catch (failure) {
-      expireSession(failure, issuedToken)
-      error.value = errorMessage(failure)
+      if (current()) {
+        error.value = errorMessage(failure)
+        expireSession(failure, issuedToken)
+      }
       return undefined
     } finally {
-      pending.value = false
+      if (current()) pending.value = false
     }
   }
-  return { pending, error, run }
+  return { pending, error, run, dispose }
 }
 
 const shanghaiDate = new Intl.DateTimeFormat('en-CA', {
@@ -134,3 +145,16 @@ export function futureStart(day: string, hour: number): Date {
 export function formatTime(value: string) { return shanghaiTime.format(new Date(value)) }
 export function formatRange(from: string, to: string) { return formatTime(from) + ' 至 ' + formatTime(to) }
 export const hours = Array.from({ length: 24 }, (_, hour) => hour)
+
+export function checkinState(booking: Pick<Booking, 'status' | 'timeFrom' | 'checkinDeadline'>, now = Date.now()) {
+  if (booking.status !== 'RESERVED') return 'done'
+  if (now < Date.parse(booking.timeFrom)) return 'before'
+  return now < Date.parse(booking.checkinDeadline) ? 'open' : 'expired'
+}
+export const checkinLabels = { before: '还未到签到时间', open: '现在可以签到', expired: '签到窗口已结束', done: '无需签到' }
+export function nextHour(now = Date.now()) {
+  const start = new Date((Math.floor(now / 3600_000) + 1) * 3600_000)
+  return { date: localDay(start), hour: Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23',
+  }).format(start)) }
+}

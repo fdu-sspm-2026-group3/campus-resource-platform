@@ -2,7 +2,7 @@
 /**
  * 学生报修页（G3-33）
  *
- * Owner: G3（P6）｜ 路由: /student/repair
+ * 归属: G3（P6）｜ 路由: /student/repair
  * 后端：m3-ticket `POST /api/m3/v1/tickets`（契约 reportTicket）
  *
  * 上报表单与相关工单工作区复用当前会话；工作区只展示后端裁剪的结果，
@@ -12,7 +12,7 @@
  * 不指向具体座位），教室必选（契约 required: [roomId, category, description, contactPhone]）。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { authToken, setAuthToken } from '@/shared/auth/token'
+import { authToken } from '@/shared/auth/token'
 import { identitySession } from '@/shared/auth/session'
 import TicketWorkspace from './TicketWorkspace.vue'
 import { ApiError, http } from '@/shared/api/http'
@@ -37,62 +37,17 @@ const seatsError = ref('')
 let roomsVersion = 0
 let seatsVersion = 0
 
-/**
- * 登录态。
- *
- * <p>为什么不复用 {@code StudentFrame}：那个组件在 {@code student/seat/} 下、
- * 归 G1，且导航是「搜索与预约 / 预约历史 / 签到」三件座位相关的事。
- * 报修页塞进去会同时污染两边的归属与导航语义。这里只做最小的登录入口，
- * 复用同一个登录契约（{@code POST /api/d/identity/v1/auth/login}），
- * 令牌仍写 {@code csp.token}，与其它学生页共享会话。</p>
- */
+/** 全站会话由外壳管理，模块不再提供第二套登录与退出。 */
 const signedIn = computed(() => Boolean(authToken.value))
 const canReport = computed(() => identitySession.profile.value?.permissions.includes('TICKET_REPORT') ?? false)
 const workspace = ref<InstanceType<typeof TicketWorkspace> | null>(null)
 let disposed = false
 onBeforeUnmount(() => { disposed = true; roomsVersion++; seatsVersion++ })
-const loginName = ref('')
-const loginPassword = ref('')
-const loggingIn = ref(false)
 const loginError = ref('')
-
-async function login() {
-  if (loggingIn.value) return
-  loggingIn.value = true
-  loginError.value = ''
-  const key = requestKey()
-  try {
-    const result = await http.post<{ accessToken: string }>(
-      '/api/d/identity/v1/auth/login',
-      { username: loginName.value.trim(), password: loginPassword.value, channel: 'WEB' },
-      { idempotencyKey: key },
-    )
-    setAuthToken(result.accessToken)
-    loginPassword.value = ''
-    await identitySession.refresh()
-    await loadRooms()
-  } catch (e) {
-    loginError.value = describe(e)
-  } finally {
-    loggingIn.value = false
-  }
-}
-
-function logout() {
-  setAuthToken(null)
-  roomsVersion++
-  seatsVersion++
-  loadingRooms.value = false
-  loadingSeats.value = false
-  rooms.value = []
-  seats.value = []
-  roomId.value = ''
-  created.value = null
-}
 
 function recoverLogin(e: unknown): boolean {
   if (disposed || !(e instanceof ApiError) || e.status !== 401) return false
-  setAuthToken(null)
+  identitySession.clear()
   roomsVersion++
   seatsVersion++
   loadingRooms.value = false
@@ -147,7 +102,7 @@ async function loadRooms() {
   loadingRooms.value = true
   roomsError.value = ''
   try {
-    const result = await http.get<RoomOption[]>('/api/d/space/v1/rooms?active=true')
+    const result = await http.get<RoomOption[]>('/api/d/space/v2/consumer/rooms?active=true')
     if (version !== roomsVersion || !signedIn.value) return
     rooms.value = result
     if (roomId.value !== '') await loadSeats()
@@ -170,7 +125,7 @@ async function loadSeats(preserveSelection = true) {
   loadingSeats.value = true
   try {
     const result = await http.get<SeatOption[]>(
-      `/api/d/space/v1/rooms/${selectedRoom}/seats?active=true`,
+      `/api/d/space/v2/consumer/rooms/${selectedRoom}/seats?active=true`,
     )
     if (version !== seatsVersion || selectedRoom !== roomId.value || !signedIn.value) return
     seats.value = result
@@ -238,33 +193,11 @@ onMounted(() => {
     <header class="repair__head">
       <div>
         <p class="repair__kicker">校园设施</p>
-        <h1>上报故障</h1>
+        <h2>{{ canReport ? '上报故障' : '我的维修任务' }}</h2>
       </div>
-      <button v-if="signedIn" type="button" class="repair__logout" :disabled="submitting" @click="logout">退出登录</button>
     </header>
 
-    <form v-if="!signedIn" class="repair__card" @submit.prevent="login">
-      <h2>学生登录</h2>
-      <p class="repair__hint">登录后才能上报故障；与座位预约共用同一个登录状态。</p>
-      <label class="repair__field">
-        <span>账号</span>
-        <input v-model="loginName" name="username" autocomplete="username" required />
-      </label>
-      <label class="repair__field">
-        <span>密码</span>
-        <input
-          v-model="loginPassword"
-          name="password"
-          type="password"
-          autocomplete="current-password"
-          required
-        />
-      </label>
-      <p v-if="loginError" class="repair__error" role="alert">{{ loginError }}</p>
-      <button class="repair__button" type="submit" :disabled="loggingIn">
-        {{ loggingIn ? '登录中…' : '登录' }}
-      </button>
-    </form>
+    <p v-if="!signedIn" class="repair__card">请通过统一登录入口登录后查看任务。{{ loginError }}</p>
 
     <div v-else-if="created" class="repair__card repair__done">
       <h2>已上报</h2>

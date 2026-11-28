@@ -16,16 +16,19 @@ public class ReservationReminderDispatcher {
     private final BookingConfigClient config;
     private final String configToken;
     private final Clock clock;
+    private final ReservationDeadlineRepository deadlines;
     private final TransactionTemplate transactions;
     public ReservationReminderDispatcher(ReservationReminderRepository repository,CheckinRepository bookings,ReminderNotifyClient notify,
-            BookingConfigClient config,Clock clock,PlatformTransactionManager manager,@Value("${m1.checkin.config-token:}") String configToken) {
+            BookingConfigClient config,Clock clock,PlatformTransactionManager manager,@Value("${m1.checkin.config-token:}") String configToken,
+            ReservationDeadlineRepository deadlines) {
         this.repository=repository; this.bookings=bookings; this.notify=notify; this.config=config; this.clock=clock; this.configToken=configToken;
+        this.deadlines=deadlines;
         transactions=new TransactionTemplate(manager); transactions.setTimeout(45);
         transactions.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
     public void runOnce() {
         if(!notify.enabled()) return;
-        // Persist intent before POST; a later transaction rechecks the booking before sending or reconciling.
+        // 先持久化发送意图，后续事务重查预约再外发或对账。
         for(int pass=0;pass<2;pass++) for(var candidate:repository.candidates(clock.instant())) {
             if(Thread.currentThread().isInterrupted()) return;
             transactions.executeWithoutResult(s->{
@@ -46,9 +49,13 @@ public class ReservationReminderDispatcher {
         if(task.kind().equals("BEFORE")) valid=valid && now.isBefore(b.from());
         else if(valid) {
             if(now.isBefore(task.sendAt())) return;
-            if(configToken.isBlank()) {repository.retry(task.id(),now,task.state()); return;}
-            int window=config.positiveInteger("m1.checkin.window-minutes",configToken,UUID.randomUUID().toString());
-            valid=now.isBefore(b.from().plusSeconds(window*60L)) && now.isBefore(b.to());
+            var deadline=deadlines.saved(b);
+            if(deadline.isEmpty()) {
+                if(configToken.isBlank()) {repository.retry(task.id(),now,task.state()); return;}
+                int window=config.positiveInteger("m1.checkin.window-minutes",configToken,UUID.randomUUID().toString());
+                deadline=Optional.of(b.from().plusSeconds(window*60L));
+            }
+            valid=now.isBefore(deadline.get()) && now.isBefore(b.to());
         }
         if(!valid) {stop(task); return;}
         if(task.state().equals("ACCEPTED")) return;

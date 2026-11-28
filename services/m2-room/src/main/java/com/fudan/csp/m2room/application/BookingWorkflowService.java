@@ -93,8 +93,15 @@ public class BookingWorkflowService {
         return page(jwt, trace, applicant, status, from, to, page, size, false);
     }
     public JsonNode page(Jwt jwt, String trace, Long applicant, String status, Instant from, Instant to, int page, int size, boolean legacy) {
-        return queries.page(Long.parseLong(jwt.getSubject()), authorized(jwt, "ROOM_BOOKING_APPROVE", trace),
-                applicant, status, from, to, page, size, legacy);
+        return page(jwt, trace, applicant, status, from, to, page, size, legacy, false);
+    }
+    public JsonNode page(Jwt jwt, String trace, Long applicant, String status, Instant from, Instant to,
+            int page, int size, boolean legacy, boolean pendingForMe) {
+        boolean allowed = authorized(jwt, "ROOM_BOOKING_APPROVE", trace);
+        if (pendingForMe && !allowed) throw new BookingFailure(403, "FORBIDDEN_MISSING_PERMISSION", "当前账号没有审批权限");
+        if (pendingForMe && legacy) throw BookingFailure.invalid();
+        return queries.page(Long.parseLong(jwt.getSubject()), allowed,
+                applicant, status, from, to, page, size, legacy, pendingForMe);
     }
 
     public JsonNode timeline(long id, Jwt jwt, String trace) {

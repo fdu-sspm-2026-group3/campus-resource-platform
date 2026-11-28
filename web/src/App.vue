@@ -1,18 +1,31 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { identitySession } from '@/shared/auth/session'
 import { authGeneration } from '@/shared/auth/token'
-import { mayVisit } from '@/shared/auth/policy'
+import { mayVisit, workspaces } from '@/shared/auth/policy'
 import AppIcon from '@/shared/components/AppIcon.vue'
+import { useUnreadNotifications } from '@/shared/notifications/unread'
 import '@/shared/styles/shell.css'
 const route = useRoute(), router = useRouter()
 const profile = identitySession.profile
+const unread = useUnreadNotifications()
+const { count: unreadCount, unavailable: unreadUnavailable } = unread
+let unreadTimer: ReturnType<typeof setInterval>
+watch(() => route.fullPath, () => { if (!isDevice.value && !isAuth.value) void unread.refresh() })
+onMounted(() => { if (!isDevice.value && !isAuth.value) void unread.refresh()
+  unreadTimer = setInterval(() => { if (!isDevice.value && !isAuth.value && document.visibilityState === 'visible') void unread.refresh() }, 60000) })
+onBeforeUnmount(() => { clearInterval(unreadTimer); unread.dispose() })
 const mobileOpen = ref(false)
 const isDevice = computed(() => route.path.startsWith('/device/'))
 const isAuth = computed(() => ['/login', '/register'].includes(route.path))
 const isAdmin = computed(() => route.path.startsWith('/admin'))
+const views = computed(() => profile.value ? workspaces(profile.value) : [])
+const workspace = computed(() => views.value.find(v => v.key === route.query.view)
+  ?? (isAdmin.value ? views.value.find(v => v.key === 'management') ?? views.value.find(v => v.key === 'approval') : views.value[0]))
 const destinations = [
+  { path: '/student/home', label: '工作台', icon: 'grid', description: '查看你的下一项任务，安排校园日常。' },
+  { path: '/student/account', label: '我的账号', icon: 'user', description: '查看账号、校园身份与使用范围。' },
   { path: '/student/seat', label: '座位预约', icon: 'grid', description: '给专注留一个好位置，按时段找到适合你的自习座位。' },
   { path: '/student/booking', label: '我的预约', icon: 'calendar', description: '查看预约安排、历史记录，管理下一次自习。' },
   { path: '/student/room-booking', label: '教室申请', icon: 'room', description: '从活动到小组讨论，为你的计划申请一间教室。' },
@@ -57,12 +70,17 @@ function logout() { identitySession.clear(); void router.push('/login') }
     <div class="shell-content">
       <header class="shell-topbar">
         <button class="shell-menu" aria-label="打开导航" :aria-expanded="mobileOpen" @click="mobileOpen = !mobileOpen"><AppIcon name="menu" /></button>
-        <span class="shell-breadcrumb">{{ isAdmin ? '管理工作台' : '校园生活' }} <span>/</span> {{ current.label }}</span>
+        <span class="shell-breadcrumb">{{ workspace?.label ?? '校园资源' }} <span>/</span> {{ current.label }}</span>
+        <nav class="shell-workspaces" aria-label="切换工作台">
+          <RouterLink v-for="view in views" :key="view.key" :to="view.path">{{ view.label }}</RouterLink>
+        </nav>
+        <RouterLink v-if="profile" to="/student/notifications" class="shell-notifications" :title="unreadUnavailable ? '通知暂不可读，显示最近结果' : '查看我的通知'">
+          <AppIcon name="bell" /><span>{{ unreadCount === null ? '通知' : `通知 ${unreadCount}` }}</span></RouterLink>
         <div class="shell-account" v-if="profile"><span class="shell-avatar">{{ profile.displayName.slice(0, 1) }}</span><span>{{ profile.displayName }}</span><button @click="logout">退出</button></div>
         <RouterLink v-else to="/login" class="shell-login">登录 / 注册</RouterLink>
       </header>
       <main class="app-main">
-        <div class="shell-page-heading"><div><span class="shell-eyebrow">{{ isAdmin ? 'CAMPUS WORKSPACE' : 'YOUR CAMPUS, YOUR SPACE' }}</span><h1>{{ current.label }}</h1><p>{{ current.description }}</p></div><span class="shell-page-badge">{{ isAdmin ? '管理端' : '学生端' }}</span></div>
+        <div class="shell-page-heading"><div><span class="shell-eyebrow">CAMPUS WORKSPACE</span><h1>{{ current.label }}</h1><p>{{ current.description }}</p></div><span class="shell-page-badge">{{ workspace?.label ?? '校园资源' }}</span></div>
         <RouterView :key="viewKey" />
       </main>
       <footer class="app-footer">校园资源服务平台<span>复旦大学 · 课程实践项目</span></footer>

@@ -23,6 +23,10 @@ info:
   title: D-notify 通知服务 服务契约
   version: 1.0.0
   description: |
+    M1 新提醒模板 SEAT_REMIND_BEFORE_DEADLINE / SEAT_REMIND_GRACE_DEADLINE
+    必需 roomName、seatNo、timeFrom、timeTo、checkinDeadline 变量。
+    截止由预约快照提供，模板不得将提醒间隔解释为额外宽限；
+    新模板独立初始化，不覆盖旧模板和管理员编辑，不修改历史消息或待发载荷。
     校园资源服务平台 —— D-notify 通知服务
 
     Owner: G3 / P6
@@ -998,6 +1002,14 @@ components:
         channel: { $ref: '#/components/schemas/Channel' }
         createdAt: { type: string, format: date-time }
         readAt: { type: [string, 'null'], format: date-time }
+        businessTarget:
+          description: 仅从受信业务服务与已知模板/业务键推导的目标，不解析通知正文、不接受任意URL。历史未知消息省略。进入目标仍重新鉴权。
+          type: object
+          required: [kind, id]
+          additionalProperties: false
+          properties:
+            kind: { type: string, enum: [reservation, room-booking, ticket] }
+            id: { type: integer, format: int64, minimum: 1 }
     # --------------------------------------------------------------------------
     # 枚举
     # --------------------------------------------------------------------------

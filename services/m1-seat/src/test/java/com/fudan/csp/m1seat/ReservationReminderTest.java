@@ -57,14 +57,33 @@ class ReservationReminderTest {
         dispatch(); assertThat(HTTP.bodies).containsKey(key(id,"before")); assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace"));
         var message=HTTP.bodies.get(key(id,"before"));
         assertThat(Instant.parse(message.path("scheduledAt").asText())).isEqualTo(NOW.minusSeconds(900));
-        assertThat(message.path("templateCode").asText()).isEqualTo("SEAT_REMIND_BEFORE");
-        assertThat(message.path("variables").fieldNames()).toIterable().containsExactlyInAnyOrder("roomName","seatNo","timeFrom","timeTo");
+        assertThat(message.path("templateCode").asText()).isEqualTo("SEAT_REMIND_BEFORE_DEADLINE");
+        assertThat(message.path("variables").fieldNames()).toIterable().containsExactlyInAnyOrder("roomName","seatNo","timeFrom","timeTo","checkinDeadline");
+        assertThat(OffsetDateTime.parse(message.path("variables").path("checkinDeadline").asText()).toInstant())
+                .isEqualTo(NOW.plusSeconds(900));
         assertThat(HTTP.notifyBearer).isEqualTo("Bearer fixture-notify-token"); assertThat(HTTP.notifyCaller).isEqualTo("m1-seat");
+    }
+    @Test void req_m1_007_graceReminderUsesSavedDeadlineAfterConfigShortened() throws Exception {
+        HTTP.window=20; long id=booking("stable-grace");
+        HTTP.window=5; clock.time.set(NOW.plusSeconds(600)); dispatch();
+        assertThat(HTTP.bodies).containsKey(key(id,"grace"));
+        assertThat(OffsetDateTime.parse(HTTP.bodies.get(key(id,"grace")).path("variables")
+                .path("checkinDeadline").asText()).toInstant()).isEqualTo(NOW.plusSeconds(1200));
     }
     @Test void req_m1_007_graceOnlyAtDueAndBeforeCurrentDeadline() throws Exception {
         long id=booking("grace"); dispatch(); clock.time.set(NOW.plusSeconds(599)); dispatch();
         assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace")); clock.time.set(NOW.plusSeconds(600)); dispatch(); dispatch();
-        assertThat(HTTP.bodies).hasSize(2); assertThat(HTTP.bodies.get(key(id,"grace")).path("templateCode").asText()).isEqualTo("SEAT_REMIND_GRACE");
+        assertThat(HTTP.bodies).hasSize(2); assertThat(HTTP.bodies.get(key(id,"grace")).path("templateCode").asText()).isEqualTo("SEAT_REMIND_GRACE_DEADLINE");
+    }
+    @Test void req_m1_007_customDeadlineRemainsOriginalAfterWindowConfigChanges() throws Exception {
+        HTTP.window=20; long id=booking("custom-deadline");
+        HTTP.window=30; clock.time.set(NOW.plusSeconds(600)); dispatch();
+        assertThat(HTTP.bodies.get(key(id,"grace")).path("variables").path("checkinDeadline").isTextual()).isTrue();
+        assertThat(OffsetDateTime.parse(HTTP.bodies.get(key(id,"grace")).path("variables")
+                .path("checkinDeadline").asText()).toInstant()).isEqualTo(NOW.plusSeconds(1200));
+        var replay=JSON.readTree(create("custom-deadline",101).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(OffsetDateTime.parse(replay.path("checkinDeadline").asText()).toInstant()).isEqualTo(NOW.plusSeconds(1200));
     }
     @Test void req_x_008_notificationOutageDoesNotRollbackBookingAndRecovers() throws Exception {
         HTTP.notifyStatus=503; long id=booking("outage"); dispatch(); assertThat(HTTP.bodies).isEmpty();
@@ -101,7 +120,10 @@ class ReservationReminderTest {
         assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace")); assertThat(HTTP.states.get(key(id,"before"))).isEqualTo("CANCELLED");
     }
     @Test void req_m1_007_expiredReminderNotRecreatedAfterRecoveryOrShortenedWindow() throws Exception {
-        long id=booking("stale"); clock.time.set(NOW.plusSeconds(600)); HTTP.window=5; dispatch();
+        // 无截止快照的遗留预约继续采用在线配置；新预约由独立用例验证快照。
+        long id=booking("stale");
+        jdbc.update("UPDATE reservation_creation SET response=response-'checkinDeadline' WHERE response->>'reservationId'=?",String.valueOf(id));
+        clock.time.set(NOW.plusSeconds(600)); HTTP.window=5; dispatch();
         assertThat(HTTP.bodies).isEmpty(); assertThat(tasks()).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_reminder WHERE state='SUPPRESSED'",Integer.class)).isEqualTo(2);
     }
@@ -148,7 +170,9 @@ class ReservationReminderTest {
         } finally {pool.shutdownNow();}
     }
     @Test void req_m1_007_configOutageDefersGraceAndRecoveryDoesNotDuplicate() throws Exception {
-        long id=booking("config"); dispatch(); clock.time.set(NOW.plusSeconds(600)); HTTP.configStatus=503; dispatch();
+        long id=booking("config");
+        jdbc.update("UPDATE reservation_creation SET response=response-'checkinDeadline' WHERE response->>'reservationId'=?",String.valueOf(id));
+        dispatch(); clock.time.set(NOW.plusSeconds(600)); HTTP.configStatus=503; dispatch();
         assertThat(HTTP.bodies).doesNotContainKey(key(id,"grace"));
         HTTP.configStatus=200; clock.time.set(NOW.plusSeconds(660)); dispatch(); assertThat(HTTP.bodies).hasSize(2);
     }
