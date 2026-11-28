@@ -1,0 +1,79 @@
+{
+  "recordedAt": "2026-11-28",
+  "pullRequest": 83,
+  "branch": "feature/REQ-P-018-final-delivery",
+  "originalPullRequestHead": "91fc78772c05a190987192258247a8274f5a0aac",
+  "verifiedSource": "b9e196e02735d1b7b793b478faa05988432c6cc3",
+  "mainBase": "bd24b0b85e37bc64d3fca2eb19c9f8cb1fe37f4c",
+  "scope": {
+    "testContextCacheMaximum": 1,
+    "surefireAndFailsafeConfigured": true,
+    "smtpAndIdentityFixturesClosed": true,
+    "realHttpLifecycleRegressionRedThenGreen": true,
+    "productSourceChanged": false,
+    "contractsChanged": false,
+    "productionConfigurationChanged": false,
+    "testsSkippedOrWeakened": false,
+    "sourceDeployedThisRun": false
+  },
+  "originalFailures": {
+    "firstJavaRun": "M1 completion test database startup EOF",
+    "businessModulesFollowup": "M3 application test database startup handshake failure",
+    "surefireForcedShutdownObserved": true,
+    "failuresPreserved": true,
+    "exactRemoteFailureKnown": false
+  },
+  "java": {
+    "makeItStagePassed": true,
+    "buildSuccess": true,
+    "moduleOrdinaryTests": {
+      "d-identity": 264,
+      "d-space": 153,
+      "d-notify": 172,
+      "m1-seat": 204,
+      "m2-room": 98,
+      "m3-ticket": 224
+    },
+    "ordinaryTests": 1115,
+    "integrationTests": 6,
+    "totalTests": 1121,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "elapsedSeconds": 713,
+    "surefireForcedShutdownObserved": false
+  },
+  "frontend": {
+    "nodeVersion": "20.20.2",
+    "groups": 13,
+    "tests": 170,
+    "failures": 0,
+    "typecheckPassed": true,
+    "buildPassed": true
+  },
+  "tools": {
+    "gatewayDockerTests": 2,
+    "gatewayPassed": true,
+    "cloudTests": 104,
+    "cloudPassedLocallyAndOnLinux": true,
+    "composeIdentityProductionTests": 89,
+    "composeIdentityProductionPassed": true,
+    "linuxStaticAndContractToolsPassed": true
+  },
+  "contractRuntime": {
+    "initialLocalCtPassed": false,
+    "reason": "Old local d-notify runtime returned 404 for five current endpoints",
+    "currentEcsCtExit": 0,
+    "runtimeProductCommit": "7e07df69c37f137a04b3ee13d924c792d2515eb9",
+    "sameProductSourceAndContracts": true,
+    "registeredOperations": 147,
+    "unverifiedOperations": 63,
+    "anonymousProbesCountAsBusinessAcceptance": false
+  },
+  "singleWholeMakeVerifyPassed": false,
+  "remoteCi": {
+    "failureLogsAccessible": false,
+    "fixedRunVerified": false,
+    "status": "awaiting_actions_verification"
+  }
+}
