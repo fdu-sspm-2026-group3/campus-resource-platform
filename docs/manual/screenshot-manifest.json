@@ -1,0 +1,662 @@
+[
+  {
+    "file": "01-register.png",
+    "rawSHA256": "050a88f839d0ef1290a71b246ad7f66ed025e1ac0bb714d0342ffe102b6a9bc0",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "842f1228cf67d12fd26f1f872054aedcba839d231e2630ed026cc0fce17fc002",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "02-login.png",
+    "rawSHA256": "48a3057b92b0f45790281e79f6eed5ddd4eedada8bc8fc7cf402f6b931d1c7af",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "668d5034bed3c383496176caed040cb0c17c81d08f77144b15d0f59cc9680471",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "03-student-home.png",
+    "rawSHA256": "e1fd350c603135d454f962c2f0953d837ffde27c8f4631d80e5fdb1a4691de6b",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "d99b4ede1df10ea0d10bc4d548c866d3b2b8f71e02039c2b403332be470f2c59",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "04-account.png",
+    "rawSHA256": "928af3363c6e6bdd5c68cec3f342444f56d918feda130a69351a62b7efbfe82c",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "f9b353fdc04ce4d5b5c692b1c0575b1e794ef3d5f901610e2e351d699cd010f1",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "05-seat-search.png",
+    "rawSHA256": "6474e26fb5c0fe21c6a08ecfbabca3569eee7daecc2f8c8796b19606ba4c571d",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "f01ad04825196524f2ebba14ef7b87075750be2b357746f6bafaa52caef9a623",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "06-seat-list.png",
+    "rawSHA256": "2f6ca452963ce1c666c3fde68d69dd1e46cceedcef9d8aa1cc1b8af58ed9440c",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "e21ee7b974e30806fcefd6f5dca800e4a71c897197422747e77710bdd5f8be38",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "07-seat-confirmation.png",
+    "rawSHA256": "5a7ed007d8d80e7e56212ea8e09758fca4764160632586415b7b77b9681539cb",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "2041b72c8865dd482f626bbd8183076365e0cecb1e338749fa7ac40e2d43731a",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "08-booking-history.png",
+    "rawSHA256": "55821ed24f61c476b1288fbb6a59fe0059e64032648f9bfd88632bf0e1d5ca3c",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "91cd57b5b116dce5e5c8176c852067e0ff80962ff00477f570178fd43538ad9e",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "09-booking-detail.png",
+    "rawSHA256": "7c86ff890da28487f66cf8bc7a5da2da62e8ebb6c63a972bbb6d73d0c955c010",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "ae22cee3adcc0bf2911f25004f6dda0286395657f701f71c80f596bd45385747",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "10-checkin-empty.png",
+    "rawSHA256": "e57f71e61c6250d5add01e1c5d4d40057832237bed4e1c28fe095e6b40b574e4",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "eb5fc47c6d07744bf4ec593926e6dfb49179c51edc7c3cdcc15f6cdb5e6be3bc",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "11-room-application.png",
+    "rawSHA256": "f2d966823041b831f3c659e726820f3bf14c968eb91399ace8954d52208dc82e",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "cd2f1a3a6d58b5e6fbda7846d30646f33183d6f7008849421b8c742bb7d1ec2c",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "12-application-history.png",
+    "rawSHA256": "f46ed632d5d695649925554d1ca97e6235c010e4e317883825fd772559e123f2",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "917581ac8213cc46b5ee039108e1875fab67ad69a58976320a91dc46de7c6e53",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "13-application-timeline.png",
+    "rawSHA256": "198bbd042abf0e8541644f7b44d2fec491c144aafe3909b817e1d41b519dab51",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "5e432e9e5768a80f877df8f7cb67209089f82f350445b3617fa4d97bff221ede",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "14-repair-report.png",
+    "rawSHA256": "77609f0a9b6c6dc1351eb46356224ce96f7be64a65bd53361f7b689cc08e7bf5",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "8a041623fe87a7c64c946e386c566bf123668f63469c26e6a14e03b35ac2c446",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "15-related-ticket-list.png",
+    "rawSHA256": "197189f7110f1ff7ce14e54702e91756b969a761c74e4915e3c95b1df6e26f09",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "81d115a64e3024c939206063d0eec8f73bf7754389757b0ef770b903c107db1c",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "16-ticket-timeline-rating.png",
+    "rawSHA256": "0f2da711a2d27aa8474483f4cdc6ddec5c4e1e0ecbfd98946bd3d8fa410ff967",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "54ffb4497502c3332802a69aea5477f6aa175c9543b4173522c3842d67658ce6",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "17-notification-center.png",
+    "rawSHA256": "d775254f84ed47a32f98700840ca8b3943dbefc2866b93378e8c24f9053ee1ca",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "a0c25722eb4cbb0dcd0151bdeb8bc30c63c4394c4bb1c61a2d6c7609732b5bf8",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "18-account-preferences-security.png",
+    "rawSHA256": "7354eb50dedf19fc15000b06f95be6c3c870b83aef720649a8c66987a15abb10",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "8b48b74126e0f08ebd5ec1c54f9e9abd21ff68b73548db76b6970ed0e55a897f",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "19-approval-home.png",
+    "rawSHA256": "2055c7e26484e395127762058c3647195a66a31dffeeaa1ef36a54ef73ffd313",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "ff9f5c73923a54cd7d9c8f7101a0af71b9cbfbfe66417d886756abca44798125",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "20-approval-inbox.png",
+    "rawSHA256": "fa47731a989ae5f5fd3dc3f849d1f54b3f1b323777688efa7713dd6fbfe35820",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "c00a4c992ab3fedda4a8396ce3157b41893897ae5d38e7123bc8d5b6cc5ff04d",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "21-approval-history.png",
+    "rawSHA256": "734beeb2550655276bb41777625d60f74ba3b4654ee52415c2e56370f43a0629",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "71558d41558471f0b6d1d1d17d1bd64fce671b3430d26d49c92e1f59fd8a5de3",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "22-multilevel-approval-detail.png",
+    "rawSHA256": "0265b2902cb9417134700060bea9e74e05977fc8425eb860e2ed257f6b71698d",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "0283e9ae7b782f674dfde316fa362fe4bc13c14060543d1f6cf065ebc886c51b",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "23-maintainer-home.png",
+    "rawSHA256": "ba6da27145ef05e75be8ebe1314ef7bfff0dfc36eb8b4757ebaf2473f7189fad",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "cc49bbe2df4620e98ed829987f9c538cc6ff471fc0db861bc715c38bf56ac8dc",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "24-maintainer-tickets.png",
+    "rawSHA256": "9d8bd0b1c6b7912e31f80882d20bd4c2d6cd11afa86cc30ff7074fa672e8c215",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "989126c8ad59ea88758c6c323b40730c4043665edc8c8a10985284476badf0d6",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "25-maintainer-detail.png",
+    "rawSHA256": "9798f32191a9310e9b3cdf434ae7c93ba29170a092f8e30da958da4f424e5190",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "e702235e111c9ed3cf8557545bea7ed2c2777198602addfd000aa3f9783fbe79",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "26-management-home.png",
+    "rawSHA256": "dd17382ec42e667976d6879b443bc59c83098fc7e6f2c4cdff9675240fccc666",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "db77382d732e108f44e94db2bce870175b1b48e063b541dcdba7af8f5f6e4189",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "27-space-management.png",
+    "rawSHA256": "6a7fd166ad2fc4c39490392012b00646daa4d4696f334c30b10b6e0559447516",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "bb7c9696264924ba258c475e58d5aeb96a1491d1f414679670b3fcbd3ebebf7a",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "28-room-basic-information.png",
+    "rawSHA256": "4519b664e6a2381bef18e67a295e97647264db96d16c29a2ab547f35e5eb1e61",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "d20544bf6c81d536df067d2d917c6df816a1c946a40d63ce291b83c21d9b6734",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "29-weekly-open-windows.png",
+    "rawSHA256": "21162b5dddcd57352f1d2ec3a076d538d0b6ba1610f2002e56b927ad15ae0251",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "637b5cf468f766364b65a94bf74f1cc0963427f8a4ad64674b00c92b3c01bc02",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "30-seat-administration.png",
+    "rawSHA256": "d9eb9b918ac6f1721149a72bc83dc7e1c9b141bce3e197638ae6c92c12f49f0a",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "a78f69a159b4fd713709c3ce2c1fd2f3ba8d0a35243ef656f7d34285661b5e68",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "31-room-application-configuration.png",
+    "rawSHA256": "b58045819514b293fa4b92059ffe7c40d9e11200e48fc9c0bd4dd622d2851ad3",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "9a7acd6b87efcf2dfba32c93586529ec2828ab386a9b176eae31a5159ee7d005",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "32-ticket-management.png",
+    "rawSHA256": "269f39fc5508298cab8a08cc3c74bb793ae5326380f0fafd25e9192e6abfa92d",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "cead32f21d3264b8328d0741a00127f74b90c361fcc0dd28afd7b340d0b8bd46",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "33-dispatch-ticket-detail.png",
+    "rawSHA256": "f600157696dcc52f4acb6f2778bb4d07a69f142805320ce2ffe2d3c1424279c4",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "f88f9ae289ddeb44d89a2582499ac8a415edff686c572ef643d86895a359f753",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "34-operational-statistics.png",
+    "rawSHA256": "609da39dd282d72876c58335fc8dc9116eaaf6e1106e6575867ed4230d8cb4ba",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "5c5f7311cc854e358d410b03e47947cf0fca05a963bb6927c41ae36647beb7c0",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "35-resource-reservation-schedule.png",
+    "rawSHA256": "ad31fe7d813575a2ea77fffc92eee7a7ff92a0ced00f548c72247e583dab0978",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "2c59fc809093c640559b59031db1c51ddae4cb3b866e69f188ce214d3990ec5f",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "36-violation-management.png",
+    "rawSHA256": "efbe79a01689ea5eb628d3a8734ca52e36a97613849f5fc6e6e9582ded0cb728",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "7507dace8fee782c78e16783c9b5364a9bbca33abcc5e4d6fbd3dc6ccbbd4295",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "37-seat-source-history.png",
+    "rawSHA256": "bedf61ff83edbccce835f21de75a2edc079b8af3f356177de85b70ea5a913d85",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "ded314c0736839c2560ba27bdcd22e4c3b09662897916cdffd49b65bcbec7d65",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "38-identity-users.png",
+    "rawSHA256": "dd5d5b338c3641527d45090d4c35d8c695e8264a212bbfbd80f59c2e38053192",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "a138aaba984dcc3316c23b5780b240afc58fde323d813dcb5155072c4d1e8cfc",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "39-department-management.png",
+    "rawSHA256": "3d71eb6a50ec8dd68e3571124d63ad91618b8051c70fdca1ff6512242e2f6203",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "67884ff6875f474cb42d7cb6c1674e8e795c3026c884cdd3629d9bd9af9dd9f9",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "40-roles-permissions.png",
+    "rawSHA256": "1d43a92a0a01844413626c2c07b31c9fd6e7b4e765fe1d09207ad45b3d3c6688",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "2cbbc928d742f6437490126a519919f9d96eeab7fd983d96f07c99381a7e9508",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "41-system-configuration.png",
+    "rawSHA256": "96f5a3f90e4e63df0e644f371934da02bfb5b10719088e6e163d08d7e3629aee",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "c369fb77a250fc75f75f6b84bbe051f717fe1bb1b2190ef421f6630bcd65c7e4",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "42-central-audit.png",
+    "rawSHA256": "3ace8a79da1c680cdfdfa58beda1b41b1f8969bbb39b2b01a5686c5b270a5a41",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "4fa78a72b63e07ea5c7a9e664bb2c648d63d91be63233529f8367e895434ee44",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "43-notify-administration.png",
+    "rawSHA256": "940ed6eae40f5ededa35b977238ec600857a8c8c57141e226facf4ab40e771aa",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "7c698f1413308594a30d7293c961d9c9d21c7c1ccf4c8dd5a2cfbc9dcbb7184a",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  },
+  {
+    "file": "44-notification-templates.png",
+    "rawSHA256": "a6ab93e29b3fd3098e788e42d5f75bf60045fc12faf67eb56a1e99718d270607",
+    "crop": [
+      0,
+      242,
+      3024,
+      1678
+    ],
+    "width": 3024,
+    "height": 1436,
+    "sha256": "eecf063bba55fec2c2ad38b3cee72d92ac18173b03cd0563f9736a3e73966baf",
+    "runtime": "v0.4.14-gateway-test",
+    "commit": "48c8767c2100e54d73e743f830fb44299eeb3d83"
+  }
+]
