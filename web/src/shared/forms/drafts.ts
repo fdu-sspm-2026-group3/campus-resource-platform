@@ -8,8 +8,8 @@ export function useSessionDraft<T extends object>(kind: string, form: T, fields:
   const actor = identitySession.profile.value?.id
   const key = `${actor}:${kind}`
   const saved = ref(drafts.get(key))
-  let baseline = JSON.stringify(form)
-  const dirty = computed(() => JSON.stringify(form) !== baseline)
+  const baseline = ref(JSON.stringify(form))
+  const dirty = computed(() => JSON.stringify(form) !== baseline.value)
   const available = computed(() => Boolean(saved.value))
   const stop = watch(form, () => {
     if (actor !== identitySession.profile.value?.id || !dirty.value) return
@@ -21,7 +21,7 @@ export function useSessionDraft<T extends object>(kind: string, form: T, fields:
     if (saved.value && actor === identitySession.profile.value?.id) Object.assign(form, saved.value)
     saved.value = undefined
   }
-  function discard() { drafts.delete(key); saved.value = undefined; baseline = JSON.stringify(form) }
+  function discard() { drafts.delete(key); saved.value = undefined; baseline.value = JSON.stringify(form) }
   function dispose() { stop(); stopActor() }
   return { dirty, available, restore, discard, dispose }
 }
