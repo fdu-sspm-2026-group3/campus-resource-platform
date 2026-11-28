@@ -5,6 +5,9 @@ info:
   description: |
     已知服务前缀按原契约转发，包含M2 v1和v2。
     未匹配的/api/请求返回JSON 404，不返回SPA HTML。
+    网关自身连接失败返回JSON 502，读取上游超时返回JSON 504。
+    保留业务服务自身响应；后台恢复后网关自动恢复转发。
+    故障响应不证明写操作未保存，调用方应保留原幂等键核对或重试。
     只登记兜底错误，不增加可调用业务接口。
 servers:
   - url: /api
@@ -16,7 +19,7 @@ components:
       additionalProperties: false
       required: [code, message, traceId, details]
       properties:
-        code: {type: string, enum: [API_NOT_FOUND]}
+        code: {type: string, enum: [API_NOT_FOUND, BACKEND_UNAVAILABLE, BACKEND_TIMEOUT]}
         message: {type: string}
         traceId: {type: string}
         details: {type: object}
@@ -25,3 +28,20 @@ components:
         message: 接口不存在，请刷新页面后重试。
         traceId: "11111111111111111111111111111111"
         details: {}
+  responses:
+    BackendUnavailable:
+      description: 网关无法连接业务服务；不证明写操作未保存
+      headers:
+        Retry-After: {schema: {type: integer, minimum: 1}}
+        X-Request-Id: {schema: {type: string}}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/GatewayError"}
+    BackendTimeout:
+      description: 网关等待业务服务响应超时；应保留原幂等键核对或重试
+      headers:
+        Retry-After: {schema: {type: integer, minimum: 1}}
+        X-Request-Id: {schema: {type: string}}
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/GatewayError"}
