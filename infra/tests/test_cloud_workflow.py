@@ -1,4 +1,4 @@
-"""REQ-P-014: inspect actual jobs; retain provenance and approval gates."""
+"""REQ-P-014：核验真实作业，保留来源和审批门禁。"""
 from pathlib import Path
 import unittest
 import yaml
@@ -7,6 +7,17 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class CloudWorkflowTest(unittest.TestCase):
+    def test_req_p_014_main_and_develop_push_deploy_test_after_quality_gate(self):
+        workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
+        job = workflow["jobs"]["deploy-test"]
+        self.assertEqual("quality-gate", job["needs"])
+        condition = job["if"]
+        self.assertIn("github.event_name == 'push'", condition)
+        self.assertIn("github.ref == 'refs/heads/main'", condition)
+        self.assertIn("github.ref == 'refs/heads/develop'", condition)
+        self.assertNotIn("refs/tags/", condition)
+        self.assertNotIn("pull_request", condition)
+
     def test_req_p_014_cloud_runner_and_secret_configuration(self):
         jobs = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
         for name, target, environment in (("deploy-test", "cloud-deploy-test", "test"),
