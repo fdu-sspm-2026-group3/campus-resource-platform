@@ -1,4 +1,4 @@
-"""Execute actual Make/operator scripts in disposable Git repos; Docker/curl never reach a live environment."""
+"""在一次性仓库执行真实 Make 和运维入口，不访问实际运行环境。"""
 import json
 import os
 from pathlib import Path
@@ -19,8 +19,7 @@ class ProductionEntrypointTest(unittest.TestCase):
         for name in ("Makefile", ".gitignore"):
             shutil.copy2(ROOT / name, self.repo / name)
         shutil.copytree(ROOT / "scripts", self.repo / "scripts")
-        # Disposable operator checkouts need the same included Make graph.
-        # Preserve actual helpers; no test replaces the deployment implementation.
+        # 一次性运维仓库保留同一套 Make 依赖，不替换部署实现。
         for relative in ("services/d-space/space-tools.mk",
                          "web/src/admin/operations/behavior-tools.mk",
                          "web/src/admin/operations/reservations-tools.mk",
@@ -62,7 +61,7 @@ class ProductionEntrypointTest(unittest.TestCase):
             path.chmod(0o700)
         self.env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
                         CAPTURE_DOCKER=str(self.capture), GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
-        # These subprocesses model fresh terminal invocations, not recursive children of the test runner.
+        # 模拟新终端调用，不继承测试执行器的递归 Make 配置。
         for key in ("GITHUB_TOKEN", "GH_TOKEN", "RELEASE_RUN_ID", "VERSION", "APPROVED",
                     "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "COMPOSE_FILES", "ENV_FILE", "ENV"):
             self.env.pop(key, None)
@@ -127,8 +126,7 @@ class ProductionEntrypointTest(unittest.TestCase):
         self.assertFalse(any(any(path.endswith("docker-compose.dev.yml") for path in call) for call in calls))
 
     def version_transport_fixture(self):
-        # Compose selection is tested here; real version HTTP/rejection tests are
-        # in test_deploy_version.py. Never query host ports from a disposable repo.
+        # 此处只验证 Compose 选择，真实版本拒绝由 test_deploy_version.py 覆盖。
         (self.repo / "scripts/check-deploy-version.py").write_text(
             "import sys\n"
             "assert sys.argv[1] == 'test'\n"
@@ -153,6 +151,7 @@ class ProductionEntrypointTest(unittest.TestCase):
         binary.write_text("#!/usr/bin/env python3\nimport json,os,sys\nfrom pathlib import Path\n"
                           "Path(os.environ['CAPTURE_MAVEN']).write_text(json.dumps({"
                           "'port':os.environ.get('SERVER_PORT'),'profile':os.environ.get('SPRING_PROFILES_ACTIVE'),"
+                          "'dbPort':os.environ.get('DB_PORT'),'dbName':os.environ.get('DB_NAME'),"
                           "'args':sys.argv[1:]}))\n")
         binary.chmod(0o700)
         self.env["CAPTURE_MAVEN"] = str(capture)
@@ -174,6 +173,17 @@ class ProductionEntrypointTest(unittest.TestCase):
                     data = json.loads(capture.read_text())
                     self.assertEqual(str(prefix + offset), data["port"])
                     self.assertEqual(environment, data["profile"])
+                    self.assertEqual("15432" if environment == "dev" else "25432", data["dbPort"])
+                    self.assertEqual(("db_d_identity" if service == "d-identity" else "db_m1")
+                                     + "_" + environment, data["dbName"])
+
+    def test_req_p_032_host_runner_rejects_unregistered_service_before_maven(self):
+        capture = self.host_runner()
+        (self.repo / "services" / "unregistered").mkdir()
+        result = self.make("run-svc", "ENV=dev", "SVC=unregistered")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("INVALID_SERVICE", result.stdout + result.stderr)
+        self.assertFalse(capture.exists())
 
     def test_req_p_032_read_only_status_and_developer_build_flow_remain_available(self):
         self.assertEqual(0, self.make("ps", "ENV=prod").returncode)
