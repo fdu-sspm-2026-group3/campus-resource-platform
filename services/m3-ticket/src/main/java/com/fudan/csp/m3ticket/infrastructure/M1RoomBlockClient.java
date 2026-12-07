@@ -49,6 +49,7 @@ public class M1RoomBlockClient implements RoomBlockPort {
     private static final int MAX_RETRIES = 2;
 
     private final RestClient client;
+    private final RestClient maintenanceClient;
     private final String serviceToken;
 
     public M1RoomBlockClient(
@@ -60,6 +61,9 @@ public class M1RoomBlockClient implements RoomBlockPort {
         factory.setConnectTimeout((int) connectTimeout.toMillis());
         factory.setReadTimeout((int) readTimeout.toMillis());
         this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        // 云端地址以v1结尾；维修调用切换到v2，释放仍保留v1。
+        String maintenanceUrl=baseUrl.replaceAll("/v1/?$", "/v2");
+        this.maintenanceClient = RestClient.builder().baseUrl(maintenanceUrl).requestFactory(factory).build();
         this.serviceToken = serviceToken;
     }
 
@@ -106,7 +110,7 @@ public class M1RoomBlockClient implements RoomBlockPort {
         RuntimeException last = null;
         for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
             try {
-                return client.post()
+                return (path.equals("/room-blocks:block") ? maintenanceClient : client).post()
                         .uri(path)
                         .header("Authorization", "Bearer " + serviceToken)
                         .header("X-Caller-Service", CALLER_SERVICE)
