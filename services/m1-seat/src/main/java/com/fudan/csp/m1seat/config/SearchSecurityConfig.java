@@ -23,7 +23,7 @@ import org.springframework.web.client.RestTemplate;
 public class SearchSecurityConfig {
     @Bean @org.springframework.core.annotation.Order(1)
     SecurityFilterChain deviceSecurity(HttpSecurity http,BuildProperties build) throws Exception {
-        // Device credentials must never enter the student JWT decoder or be forwarded to D-identity.
+        // 设备凭据不能进入学生JWT解码器，也不能转发到身份服务。
         http.securityMatcher(new org.springframework.security.web.util.matcher.AntPathRequestMatcher(
                 "/api/m1/v1/rooms/*/checkin-code","GET"))
                 .csrf(c->c.disable()).sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -71,6 +71,7 @@ public class SearchSecurityConfig {
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/reservations/*:cancel").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/checkins").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:block").authenticated()
+                        .requestMatchers(HttpMethod.POST,"/api/m1/v2/room-blocks:block").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:claim").authenticated()
                         .requestMatchers(HttpMethod.POST,"/api/m1/v1/room-blocks:release").authenticated()
                         .anyRequest().denyAll())

@@ -9,6 +9,7 @@
 # ==============================================================================
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
+set -e
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 1
 cd "${REPO_ROOT}" || exit 1
@@ -33,25 +34,28 @@ if [ ! -d "services/${SVC}" ]; then
   exit 1
 fi
 
-# 宿主机端口段（ADR-0007）
-declare -A PORT_BASE=([dev]=1 [test]=2 [prod]=3)
-declare -A SVC_OFFSET=(
-  ["m1-seat"]=81 ["m2-room"]=82 ["m3-ticket"]=83
-  ["d-identity"]=84 ["d-space"]=85 ["d-notify"]=86
-)
-declare -A DB_PORT=([dev]=15432 [test]=25432 [prod]=35432)
-declare -A DB_NAME=(
-  ["m1-seat"]=db_m1 ["m2-room"]=db_m2 ["m3-ticket"]=db_m3
-  ["d-identity"]=db_d_identity ["d-space"]=db_d_space ["d-notify"]=db_d_notify
-)
+# 使用 Bash 3 也支持的分支，避免 macOS 默认 shell 静默丢失数据库配置。
+case "$ENV" in
+  dev) PORT_PREFIX=18000; SERVICE_DB_PORT=15432 ;;
+  test) PORT_PREFIX=28000; SERVICE_DB_PORT=25432 ;;
+esac
+case "$SVC" in
+  m1-seat) SVC_OFFSET=81; SERVICE_DB_NAME=db_m1 ;;
+  m2-room) SVC_OFFSET=82; SERVICE_DB_NAME=db_m2 ;;
+  m3-ticket) SVC_OFFSET=83; SERVICE_DB_NAME=db_m3 ;;
+  d-identity) SVC_OFFSET=84; SERVICE_DB_NAME=db_d_identity ;;
+  d-space) SVC_OFFSET=85; SERVICE_DB_NAME=db_d_space ;;
+  d-notify) SVC_OFFSET=86; SERVICE_DB_NAME=db_d_notify ;;
+  *) echo "INVALID_SERVICE" >&2; exit 1 ;;
+esac
 
-HOST_PORT="$(( PORT_BASE[$ENV] * 10000 + 8000 + SVC_OFFSET[$SVC] ))"
+HOST_PORT="$(( PORT_PREFIX + SVC_OFFSET ))"
 
 export SPRING_PROFILES_ACTIVE="${ENV}"
 export SERVER_PORT="${HOST_PORT}"
 export DB_HOST="localhost"
-export DB_PORT="${DB_PORT[$ENV]}"
-export DB_NAME="${DB_NAME[$SVC]}_${ENV}"
+export DB_PORT="${SERVICE_DB_PORT}"
+export DB_NAME="${SERVICE_DB_NAME}_${ENV}"
 export DB_USER="csp"
 export DB_PASSWORD="csp"
 

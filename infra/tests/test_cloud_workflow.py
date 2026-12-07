@@ -7,14 +7,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class CloudWorkflowTest(unittest.TestCase):
-    def test_req_p_014_main_and_develop_push_deploy_test_after_quality_gate(self):
+    def test_req_p_014_main_push_deploy_test_after_quality_gate(self):
         workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
         job = workflow["jobs"]["deploy-test"]
         self.assertEqual("quality-gate", job["needs"])
         condition = job["if"]
         self.assertIn("github.event_name == 'push'", condition)
         self.assertIn("github.ref == 'refs/heads/main'", condition)
-        self.assertIn("github.ref == 'refs/heads/develop'", condition)
+        self.assertNotIn("refs/heads/develop", condition)
+        self.assertEqual(["main"], workflow["on"]["push"]["branches"])
+        self.assertEqual(["main"], workflow["on"]["pull_request"]["branches"])
         self.assertNotIn("refs/tags/", condition)
         self.assertNotIn("pull_request", condition)
 

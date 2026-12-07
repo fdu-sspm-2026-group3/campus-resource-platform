@@ -57,9 +57,9 @@ class RepoReadinessTest(unittest.TestCase):
                         "require_last_push_approval": True, "bypass_pull_request_allowances": {}},
                       "enforce_admins": {"enabled": True}, "allow_force_pushes": {"enabled": False},
                       "allow_deletions": {"enabled": False}}
-        for branch in ("main", "develop"):
+        for branch in ("main",):
             self.responses[prefix + "/branches/" + branch + "/protection"] = (200, protection)
-        self.responses[prefix + "/contents/CODEOWNERS?ref=develop"] = (200, {
+        self.responses[prefix + "/contents/CODEOWNERS?ref=main"] = (200, {
             "encoding": "base64", "content": b64encode(b"* @real-owner\n").decode()})
         workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
         # The integration branch already uses this adapter; this worktree's workflow is older.
@@ -68,10 +68,8 @@ class RepoReadinessTest(unittest.TestCase):
         self.test_step["env"].update(ENV="test", CLOUD="1")
         self.test_step["run"] = "make -f Makefile -f scripts/cloud-tools.mk cloud-deploy-test-ci ENV=test CLOUD=1"
         self.workflow_fixture = workflow
-        self.responses[prefix + "/contents/.github/workflows/ci.yml?ref=develop"] = (200, {
+        self.responses[prefix + "/contents/.github/workflows/ci.yml?ref=main"] = (200, {
             "encoding": "base64", "content": b64encode(yaml.safe_dump(workflow).encode()).decode()})
-        self.responses[prefix + "/contents/.github/workflows/ci.yml?ref=main"] = self.responses[
-            prefix + "/contents/.github/workflows/ci.yml?ref=develop"]
         self.responses[prefix + "/actions/runners?per_page=100&page=1"] = (200, {"runners": [
             {"status": "online", "labels": [{"name": name} for name in ("self-hosted", "Linux", "X64", "csp-cloud")]}]})
         variables = {name: "/private/fixture" for name in self.module.TEST_PATHS | self.module.PROD_PATHS}
@@ -108,7 +106,7 @@ class RepoReadinessTest(unittest.TestCase):
         prefix = self.module.PREFIX
         protection = self.responses[prefix + "/branches/main/protection"][1]
         protection["required_pull_request_reviews"]["require_last_push_approval"] = False
-        self.responses[prefix + "/contents/CODEOWNERS?ref=develop"][1]["content"] = b64encode(
+        self.responses[prefix + "/contents/CODEOWNERS?ref=main"][1]["content"] = b64encode(
             b"* @csp/all\n").decode()
         value = self.inspect()
         self.assertFalse(value["repoReady"])
@@ -153,7 +151,7 @@ class RepoReadinessTest(unittest.TestCase):
     def test_req_p_014_wrong_test_environment_and_malformed_response_are_not_ready(self):
         prefix = self.module.PREFIX
         self.test_step["env"]["ENV"] = "dev"
-        self.responses[prefix + "/contents/.github/workflows/ci.yml?ref=develop"] = (200, {
+        self.responses[prefix + "/contents/.github/workflows/ci.yml?ref=main"] = (200, {
             "encoding": "base64", "content": b64encode(yaml.safe_dump(self.workflow_fixture).encode()).decode()})
         self.assertEqual("blocked", self.inspect()["checks"]["workflow"]["state"])
         self.responses[prefix + "/actions/runners?per_page=100&page=1"] = (200, {"runners": [None]})

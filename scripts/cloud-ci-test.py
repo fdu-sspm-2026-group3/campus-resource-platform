@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     try:
         if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("GITHUB_EVENT_NAME") != "push"
-                or os.getenv("GITHUB_REF") not in ("refs/heads/main", "refs/heads/develop")):
+                or os.getenv("GITHUB_REF") != "refs/heads/main"):
             raise ValueError("CLOUD_TEST_CI_EVENT_REQUIRED")
         sha = os.getenv("GITHUB_SHA", "")
         if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha):

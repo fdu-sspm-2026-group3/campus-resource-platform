@@ -55,7 +55,7 @@ info:
 
     | 状态迁移 | 必须触发的下游动作 | 幂等键 |
     |---|---|---|
-    | `DISPATCHED → IN_REPAIR` | 调 M1 `POST /api/m1/v1/room-blocks:block`，`source=M3_MAINTENANCE`、`sourceRef=<ticketId>`、`timeFrom=timeTo=null`（**无限期**） | `M3_MAINTENANCE:{ticketId}:block` |
+    | `DISPATCHED → IN_REPAIR` | 调 M1 `POST /api/m1/v2/room-blocks:block`，`source=M3_MAINTENANCE`、`sourceRef=<ticketId>`、`timeFrom=timeTo=null`（**无限期**）；ADR-0028取消受影响座位预约、不计违约 | `M3_MAINTENANCE:{ticketId}:block` |
     | `COMPLETED → ACCEPTED` | 调 M1 `POST /api/m1/v1/room-blocks:release` | `M3_MAINTENANCE:{ticketId}:release` |
     | `REPORTED/DISPATCHED → CANCELLED` | 若此前已下架则 release；未下架则不调用 | 同上 |
 
@@ -672,7 +672,7 @@ paths:
         `DISPATCHED → IN_REPAIR`。仅**被派维修人员**本人可操作，否则 `403 NOT_ASSIGNEE`。
 
         ★ **本状态迁移必须触发对 M1 的维修下架**（REQ-X-001）：
-        `POST /api/m1/v1/room-blocks:block`，`source=M3_MAINTENANCE`、
+        `POST /api/m1/v2/room-blocks:block`，`source=M3_MAINTENANCE`、
         `sourceRef=<ticketId>`、`timeFrom=null` + `timeTo=null`（无限期）。
 
         执行顺序（docs/02 §9.3）：同一事务提交 `IN_REPAIR` 和原始下架请求，

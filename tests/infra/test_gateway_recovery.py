@@ -10,7 +10,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVICES = ("m1-seat", "m2-room", "m3-ticket", "d-identity", "d-space", "d-notify")
-PATHS = ("/api/m1/v1/rooms", "/api/m2/v1/room-bookings", "/api/m2/v2/room-bookings",
+PATHS = ("/api/m1/v1/rooms", "/api/m1/v2/room-blocks:block", "/api/m2/v1/room-bookings", "/api/m2/v2/room-bookings",
          "/api/m3/v1/tickets", "/api/d/identity/v1/me", "/api/d/space/v1/rooms",
          "/api/d/space/v2/rooms", "/api/d/notify/v1/inbox")
 

@@ -19,10 +19,13 @@ public class RoomBlockService {
     private final DspaceSearchClient space;
     private final Clock clock;
     private final SeatSearchRepository states;
+    private final MaintenanceRepository maintenance;
     private final AvailabilityCalculator availability=new AvailabilityCalculator();
     public RoomBlockService(RoomBlockRepository repository,RoomBlockCallerPolicy callers,
-            ReservationCreationRepository roomLocks,DspaceSearchClient space,Clock clock,SeatSearchRepository states) {
+            ReservationCreationRepository roomLocks,DspaceSearchClient space,Clock clock,SeatSearchRepository states,
+            MaintenanceRepository maintenance) {
         this.repository=repository; this.callers=callers; this.roomLocks=roomLocks; this.space=space; this.clock=clock; this.states=states;
+        this.maintenance=maintenance;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -49,7 +52,7 @@ public class RoomBlockService {
         var seats=space.seats(target.roomId(),jwt,trace).stream().filter(DspaceSearchClient.Seat::active)
                 .sorted(Comparator.comparingLong(DspaceSearchClient.Seat::id)).toList();
         roomLocks.lockRoom(target.roomId());
-        // PostgreSQL stores microseconds: [now, now+1us) represents a point snapshot at its stored precision.
+        // PostgreSQL按微秒保存，使用[now,now+1微秒)表达当前时点快照。
         Instant now=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         Instant from=target.from()==null?now:target.from(),to=target.to()==null?now.plusNanos(1000):target.to();
         repository.release(target.id(),now);
@@ -74,24 +77,36 @@ public class RoomBlockService {
     }
     @Transactional(isolation=Isolation.READ_COMMITTED,timeout=40)
     public JsonNode block(Block q,String key,String caller,Jwt jwt,String trace) {
+        return applyBlock(q,key,caller,jwt,trace,false);
+    }
+    @Transactional(isolation=Isolation.READ_COMMITTED,timeout=40)
+    public JsonNode blockMaintenance(Block q,String key,String caller,Jwt jwt,String trace) {
+        if(q.source()!=Source.M3_MAINTENANCE)
+            throw new SearchFailure(403,"FORBIDDEN_MISSING_PERMISSION","维修接口仅允许M3来源");
+        return applyBlock(q,key,caller,jwt,trace,true);
+    }
+    private JsonNode applyBlock(Block q,String key,String caller,Jwt jwt,String trace,boolean protect) {
         String operator=callers.authorize(q.source(),caller,jwt);
         validateKey(q.source(),q.sourceRef(),"block",key);
         repository.lockSource(q.source(),q.sourceRef());
-        String hash=repository.hash(q);
+        // 使用有序结构，保证服务重启后请求摘要不受Map迭代顺序影响。
+        String hash=protect?repository.hash(List.of(2,q)):repository.hash(q);
         repository.requireNoRejectedClaim(key,hash);
         var replay=repository.replay("block",key,hash);
         if(replay.isPresent()) return replay.get();
         if(repository.find(q.source(),q.sourceRef()).isPresent())
             throw new SearchFailure(409,"ROOM_BLOCK_SOURCE_CONFLICT","该来源业务单号已有阻断生命周期");
-        space.room(q.roomId(),jwt,trace);
+        var room=space.room(q.roomId(),jwt,trace);
         var seats=space.seats(q.roomId(),jwt,trace).stream().filter(DspaceSearchClient.Seat::active).toList();
         roomLocks.lockRoom(q.roomId());
         Instant now=clock.instant(); long id=repository.insert(q,key,now);
         for(var seat:seats) repository.log(seat.id(),q.roomId(),null,blockedStatus(q.source()),q.source(),q.sourceRef(),
                 q.reason(),operator+":"+q.requestedBy(),now);
-        return repository.complete("block",key,hash,Map.of("blockId",id,"roomId",q.roomId(),"affectedSeatCount",seats.size(),
+        var response=new LinkedHashMap<String,Object>(Map.of("blockId",id,"roomId",q.roomId(),"affectedSeatCount",seats.size(),
                 "status","ACTIVE","source",q.source().name(),"sourceRef",q.sourceRef(),"alreadyApplied",false,
-                "stateLogCount",seats.size()),now,trace);
+                "stateLogCount",seats.size()));
+        if(protect) response.put("cancelledReservationCount",maintenance.protectRoom(q.roomId(),now,room.name(),trace));
+        return repository.complete("block",key,hash,response,now,trace);
     }
     static void validateKey(Source source,String ref,String operation,String key) {
         if(key==null || key.length()>128 || !key.equals(source+":"+ref+":"+operation))

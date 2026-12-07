@@ -17,15 +17,18 @@ public class SeatExpiryWorker {
     private final BookingConfigClient config;
     private final Clock clock;
     private final ReservationDeadlineRepository deadlines;
+    private final MaintenanceRepository maintenance;
     private final String token;
     private final TransactionTemplate transactions;
     private final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(getClass());
     public SeatExpiryWorker(SeatExpiryRepository expiry,CheckinRepository checkins,ReservationCreationRepository rooms,
             SeatViolationRepository violations,BookingConfigClient config,Clock clock,PlatformTransactionManager manager,
-            @Value("${m1.checkin.config-token:}") String token, ReservationDeadlineRepository deadlines) {
+            @Value("${m1.checkin.config-token:}") String token, ReservationDeadlineRepository deadlines,
+            MaintenanceRepository maintenance) {
         this.expiry=expiry; this.checkins=checkins; this.rooms=rooms; this.violations=violations;
         this.config=config; this.clock=clock; this.token=token;
         this.deadlines=deadlines;
+        this.maintenance=maintenance;
         transactions=new TransactionTemplate(manager); transactions.setTimeout(15);
         transactions.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -45,6 +48,10 @@ public class SeatExpiryWorker {
                 var current=checkins.booking(candidate.id());
                 if(current.isEmpty() || !current.get().status().equals("RESERVED")) return;
                 var b=current.get(); var now=clock.instant();
+                if(maintenance.blocked(b)) {
+                    maintenance.protectRoom(b.room(),now,null,null);
+                    return;
+                }
                 java.time.Instant deadline;
                 try { deadline=deadlines.saved(b).orElseGet(() -> legacyMinutes==null ? null : b.from().plusSeconds(legacyMinutes*60L)); }
                 catch(com.fudan.csp.m1seat.api.SearchFailure invalid) { log.warn("预约截止快照无效，延后处理"); return; }

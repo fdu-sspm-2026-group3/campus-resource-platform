@@ -23,13 +23,18 @@ public class CheckinService {
     private final Clock clock;
     private final ReservationDeadlineRepository deadlines;
     private final ReservationAuditRepository audit;
+    private final ReservationCreationRepository rooms;
+    private final ReservationCancellationRepository previews;
+    private final MaintenanceRepository maintenance;
     private final Map<Long,String> devices;
     private final SecureRandom random=new SecureRandom();
     public CheckinService(CheckinRepository repository,BookingConfigClient config,Clock clock,ObjectMapper json,
-            @Value("${m1.checkin.device-hashes:{}}") String hashes,ReservationAuditRepository audit, ReservationDeadlineRepository deadlines) {
+            @Value("${m1.checkin.device-hashes:{}}") String hashes,ReservationAuditRepository audit, ReservationDeadlineRepository deadlines,
+            ReservationCreationRepository rooms,ReservationCancellationRepository previews,MaintenanceRepository maintenance) {
         this.repository=repository; this.config=config; this.clock=clock;
         this.audit=audit;
         this.deadlines=deadlines;
+        this.rooms=rooms; this.previews=previews; this.maintenance=maintenance;
         try {
             Map<Long,String> parsed=hashes.isBlank()?Map.of():json.readValue(hashes,new TypeReference<Map<Long,String>>() {});
             if(parsed==null || parsed.entrySet().stream().anyMatch(e->e.getKey()<1 || e.getValue()==null
@@ -71,7 +76,11 @@ public class CheckinService {
             if(!receipt.get().hash().equals(fingerprint)) throw failure(409,"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY");
             return receipt.get().result();
         }
+        var preview=previews.preview(id,user).orElseThrow(()->failure(404,"RESOURCE_NOT_FOUND"));
+        rooms.lockRoom(preview.room());
         var b=repository.booking(id).filter(r->r.user()==user).orElseThrow(()->failure(404,"RESOURCE_NOT_FOUND"));
+        if(List.of("RESERVED","CHECKED_IN").contains(b.status()) && maintenance.blocked(b))
+            throw failure(409,"SEAT_BLOCKED_BY_ROOM");
         Instant now=clock.instant();
         if(!b.status().equals("CHECKED_IN")) {
             if(!b.status().equals("RESERVED") || now.isBefore(b.from())) throw failure(409,"CONFLICT");
