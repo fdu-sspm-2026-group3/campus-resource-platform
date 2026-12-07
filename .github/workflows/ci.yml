@@ -8,7 +8,7 @@
 #    contract      契约检查（含破坏性变更拦截）
 #    static        跨库 / 伪测试 / 需求追踪矩阵
 #    commit        提交规范 C-01 ~ C-09（仅 PR）
-#    deploy-test   合并到 main/develop 后自动部署测试环境
+#    deploy-test   合并到 main 后自动部署测试环境
 #    deploy-prod   main 正式标签镜像经人工审批发布，可回滚
 #
 #  ★ 部署作业使用 ECS 的 self-hosted runner，test/prod 保持环境隔离。
@@ -20,10 +20,10 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
     tags: ['v*']
   pull_request:
-    branches: [main, develop]
+    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -291,13 +291,13 @@ jobs:
           retention-days: 90
 
   # ============================================================================
-  # 部署到测试环境（main/develop 合并后自动 —— REQ-P-014）
+  # 部署到测试环境（main 合并后自动 —— REQ-P-014）
   # ============================================================================
   deploy-test:
     name: 部署到测试环境
     runs-on: [self-hosted, Linux, X64, csp-cloud]
     needs: quality-gate
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && vars.CLOUD_RUNNER_READY == 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUD_RUNNER_READY == 'true'
     timeout-minutes: 60
     concurrency:
       group: csp-cloud-deployment
