@@ -1,6 +1,7 @@
 package com.fudan.csp.m1seat;
 
 import com.fudan.csp.m1seat.application.SeatExpiryWorker;
+import com.fudan.csp.m1seat.application.MaintenanceWorker;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
@@ -22,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest @AutoConfigureMockMvc @Testcontainers @Import(CheckinHttpTest.TimeConfig.class)
 class MaintenanceHttpTest {
-    static final RoomBlockFixture HTTP = new RoomBlockFixture();
+    static final ReminderFixture HTTP = new ReminderFixture();
     @Container @ServiceConnection static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
         HTTP.properties(p);
@@ -33,9 +34,10 @@ class MaintenanceHttpTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired SeatExpiryWorker expiry;
+    @Autowired MaintenanceWorker maintenance;
     @Autowired CheckinHttpTest.MovingClock clock;
     @BeforeEach void reset() {
-        HTTP.reset(); clock.time.set(NOW);
+        HTTP.resetReminder(); clock.time.set(NOW);
         if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT to_regclass('seat_maintenance_notice') IS NOT NULL", Boolean.class)))
             jdbc.update("DELETE FROM seat_maintenance_notice");
         clear(jdbc);
@@ -112,5 +114,38 @@ class MaintenanceHttpTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block", Integer.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_audit_outbox", Integer.class)).isZero();
         } finally { jdbc.execute("ALTER TABLE seat_maintenance_notice DROP CONSTRAINT fixture_reject"); }
+    }
+    @Test void req_x_008_lostNotifyAcknowledgementRetriesSameBodyAndStopsReminder() throws Exception {
+        long id=booking(101,NOW,NOW.plusSeconds(3600),"RESERVED");
+        jdbc.update("INSERT INTO seat_reminder(reservation_id,kind,payload,send_at,next_attempt_at) "
+                +"VALUES (?,'GRACE','{}'::jsonb,?,?)",id,Timestamp.from(NOW),Timestamp.from(NOW));
+        block("v2","M3_MAINTENANCE","delivery",null,null).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT state FROM seat_reminder WHERE reservation_id=?",String.class,id))
+                .isEqualTo("SUPPRESSED");
+        HTTP.loseAck=true; maintenance.deliver();
+        assertThat(jdbc.queryForObject("SELECT status FROM seat_maintenance_notice",String.class)).isEqualTo("PENDING");
+        assertThat(HTTP.bodies).hasSize(1);
+        var body=HTTP.bodies.values().iterator().next();
+        assertThat(body.path("templateCode").asText()).isEqualTo("SEAT_MAINTENANCE_CANCELLED");
+        HTTP.loseAck=false; clock.time.set(NOW.plusSeconds(31));
+        maintenance.deliver(); maintenance.deliver();
+        assertThat(jdbc.queryForObject("SELECT status FROM seat_maintenance_notice",String.class)).isEqualTo("SENT");
+        assertThat(HTTP.bodies.values()).containsExactly(body);
+        assertThat(HTTP.notifyCaller).isEqualTo("m1-seat");
+    }
+    @Test void req_x_006_releaseDoesNotReviveCancellationOrRemoveOtherSource() throws Exception {
+        long id=booking(101,NOW,NOW.plusSeconds(3600),"RESERVED");
+        block("v2","M3_MAINTENANCE","first",null,null).andExpect(status().isOk());
+        block("v2","M3_MAINTENANCE","second",null,null).andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancelledReservationCount").value(0));
+        mvc.perform(post("/api/m1/v1/room-blocks:release")
+                .header("Authorization","Bearer "+HTTP.token("300",300))
+                .header("X-Caller-Service","m3-ticket").header("Idempotency-Key","M3_MAINTENANCE:first:release")
+                .contentType("application/json").content(JSON.writeValueAsString(
+                        Map.of("source","M3_MAINTENANCE","sourceRef","first","reason","完成"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.restoredSeatCount").value(0));
+        assertThat(jdbc.queryForObject("SELECT status FROM seat_reservation WHERE id=?",String.class,id)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_maintenance_notice",Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block WHERE status='ACTIVE'",Integer.class)).isEqualTo(1);
     }
 }
