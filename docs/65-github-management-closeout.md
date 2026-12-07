@@ -1,5 +1,11 @@
 # GitHub 管理落地：三项外部操作（REQ-P-013/014/015）
 
+2026-12-07：按 ADR-0028，当前仅核验 main 集成保护；自动测试部署接受
+main 质量门禁成功的 push。CODEOWNERS 已按已合入提交中的真实贡献者替换占位，
+仍需 Administration API 核验写权限、owner 生效和非作者评审。
+本机 gh 未登录，ECS 无管理及注册令牌；runner 安装完成但仍未注册。
+下方 develop 和占位描述是历史记录，当前执行以此段和工作流为准。
+
 本轮交付清单与 GET 核验入口，并已在 ECS 完成 runner 正式安装。
 gh 未登录、runner 未注册；test/production Environment 与 main/develop
 分支保护尚未通过管理员认证核验，保留待办，不能从未认证的结果推断实际配置。
