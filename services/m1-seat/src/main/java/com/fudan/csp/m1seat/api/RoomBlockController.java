@@ -41,6 +41,14 @@ public class RoomBlockController {
             @AuthenticationPrincipal Jwt jwt,HttpServletRequest r) {
         return service.release(new Release(q.source(),q.sourceRef(),q.reason()),key,caller,jwt,(String)r.getAttribute("traceId"));
     }
+    @PostMapping("/api/m1/v2/room-blocks:block")
+    public JsonNode maintenance(@Valid @RequestBody BlockRequest q,
+            @RequestHeader(value="Idempotency-Key",required=false) String key,
+            @RequestHeader(value="X-Caller-Service",required=false) String caller,
+            @AuthenticationPrincipal Jwt jwt,HttpServletRequest r) {
+        return service.blockMaintenance(new Block(q.roomId(),q.timeFrom(),q.timeTo(),q.source(),q.sourceRef(),q.reason(),q.requestedBy()),
+                key,caller,jwt,(String)r.getAttribute("traceId"));
+    }
     @PostMapping("/api/m1/v1/room-blocks:block")
     public JsonNode block(@Valid @RequestBody BlockRequest q,
             @RequestHeader(value="Idempotency-Key",required=false) String key,

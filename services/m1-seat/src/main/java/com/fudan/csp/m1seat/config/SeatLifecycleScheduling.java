@@ -7,7 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
-/** Independent lifecycle avoids enabling other services' disabled test schedulers. */
+/** 独立生命周期避免开启其他服务在测试中禁用的调度器。 */
 @Component
 public class SeatLifecycleScheduling implements SmartLifecycle {
     private final SeatExpiryWorker expiry;
