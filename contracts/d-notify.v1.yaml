@@ -139,6 +139,11 @@ x-smtp-config:
   availability: enabled为配置开关与完整SMTP配置交集，不代表外部服务器实时健康
 
 x-notification-templates:
+  SEAT_MAINTENANCE_CANCELLED:
+    caller: m1-seat
+    recipientRole: reservation-owner
+    requiredVariables: [roomName, reason, blockSource]
+    description: ADR-0028；维修取消预约，不计违约。M1提供事实与稳定bizKey，D-notify只投递。
   M2_WORKFLOW_EVENT:
     caller: m2-room
     requiredVariables: [bookingId, roomId, action, status, level, timeFrom, timeTo]
