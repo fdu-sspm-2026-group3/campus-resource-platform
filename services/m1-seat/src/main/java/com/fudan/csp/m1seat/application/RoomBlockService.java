@@ -89,7 +89,8 @@ public class RoomBlockService {
         String operator=callers.authorize(q.source(),caller,jwt);
         validateKey(q.source(),q.sourceRef(),"block",key);
         repository.lockSource(q.source(),q.sourceRef());
-        String hash=protect?repository.hash(Map.of("version",2,"command",q)):repository.hash(q);
+        // 使用有序结构，保证服务重启后请求摘要不受Map迭代顺序影响。
+        String hash=protect?repository.hash(List.of(2,q)):repository.hash(q);
         repository.requireNoRejectedClaim(key,hash);
         var replay=repository.replay("block",key,hash);
         if(replay.isPresent()) return replay.get();
