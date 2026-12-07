@@ -29,14 +29,14 @@ class CloudCIOfflineTest(unittest.TestCase):
             "Path(os.environ['CI_CAPTURE']).write_text(json.dumps({'args':sys.argv[1:],"
             "'env':{k:v for k,v in os.environ.items() if k in ('ENV','CLOUD','CLOUD_OFFLINE_TEST',"
             "'CLOUD_OFFLINE_ENV_FILE','CLOUD_OFFLINE_CONTEXTS','CLOUD_KEY_PROBE_IMAGE','CLOUD_WATCH_DEPLOY_FILE')}}))\n")
-        for args in (["init", "-b", "develop"], ["config", "user.name", "CI Fixture"],
+        for args in (["init", "-b", "main"], ["config", "user.name", "CI Fixture"],
                      ["config", "user.email", "ci@example.invalid"], ["add", "."],
                      ["-c", "commit.gpgsign=false", "commit", "-m", "fixture"]):
             subprocess.run(["git", *args], cwd=self.repo, capture_output=True, check=True)
         self.sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.repo, text=True).strip()
         self.capture = self.folder / "capture.json"
         self.child = dict(os.environ, GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="push",
-                          GITHUB_REF="refs/heads/develop", GITHUB_SHA=self.sha, CI_CAPTURE=str(self.capture),
+                          GITHUB_REF="refs/heads/main", GITHUB_SHA=self.sha, CI_CAPTURE=str(self.capture),
                           CLOUD_OFFLINE_TEST="yes", CLOUD_OFFLINE_ENV_FILE="/stale/prod/env",
                           CLOUD_OFFLINE_CONTEXTS='{"fake":"untrusted"}', CLOUD="0", ENV="dev",
                           CLOUD_WATCH_DEPLOY_FILE="/stale/prod/watch-deploy.json")
@@ -69,8 +69,6 @@ class CloudCIOfflineTest(unittest.TestCase):
         self.assertFalse(value["env"].get("CLOUD_OFFLINE_ENV_FILE"))
 
     def test_req_p_014_main_push_uses_exact_checked_out_commit_and_test_runtime(self):
-        subprocess.run(["git", "branch", "-m", "main"], cwd=self.repo,
-                       capture_output=True, check=True)
         result = self.invoke(GITHUB_REF="refs/heads/main")
         self.assertEqual(0, result.returncode, result.stderr)
         value = json.loads(self.capture.read_text())
@@ -80,6 +78,7 @@ class CloudCIOfflineTest(unittest.TestCase):
 
     def test_req_p_014_untrusted_event_commit_and_partial_offline_configuration_reject_before_runtime(self):
         for changes in ({"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_REF": "refs/tags/v1.0.0"},
+                        {"GITHUB_REF": "refs/heads/develop"},
                         {"GITHUB_REF": "refs/heads/feature/unreviewed"},
                         {"GITHUB_SHA": "b" * 40}, {"GITHUB_ACTIONS": "false"},
                         {"TEST_CLOUD_OFFLINE_ENABLED": "true"},
