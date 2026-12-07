@@ -1,10 +1,21 @@
 # GitHub 管理落地：三项外部操作（REQ-P-013/014/015）
 
-2026-12-07：按 ADR-0028，当前仅核验 main 集成保护；自动测试部署接受
-main 质量门禁成功的 push。CODEOWNERS 已按已合入提交中的真实贡献者替换占位，
-仍需 Administration API 核验写权限、owner 生效和非作者评审。
-本机 gh 未登录，ECS 无管理及注册令牌；runner 安装完成但仍未注册。
-下方 develop 和占位描述是历史记录，当前执行以此段和工作流为准。
+2026-12-07，按 ADR-0028，测试部署在 `main` 的 push 通过质量门禁后运行。
+GitHub 已确认 `CODEOWNERS` 列出的四位成员均具有写权限。现有分支保护和
+Rulesets 在当前私有组织套餐下未执行。
+
+- ECS 上的 `csp-cloud-test` 已注册并在线。专用
+  [Runner Group](https://github.com/organizations/fdu-sspm-2026-group3/settings/actions/runner-groups/3)
+  仅允许本仓库 `.github/workflows/ci.yml@refs/heads/main` 使用。
+- GitHub `test` 环境仅允许 `main`，测试路径与离线镜像变量已核验，ECS
+  测试部署预检通过，仓库变量 `CLOUD_RUNNER_READY` 已启用。
+- [PR #84 合入后的第二次 CI](https://github.com/fdu-sspm-2026-group3/campus-resource-platform/actions/runs/47803461613/attempts/2)
+  通过质量门禁，测试部署作业仍显示跳过。自动部署验收需要一次新的 `main`
+  push，核对部署作业由 `csp-cloud-test` 执行、八个核心容器健康、六个服务
+  报告这次 push 的完整提交号。
+- `production` 审批、正式生产发布和回退演练仍待完成。
+
+以下各节保留此前的配置过程和历史记录。
 
 本轮交付清单与 GET 核验入口，并已在 ECS 完成 runner 正式安装。
 gh 未登录、runner 未注册；test/production Environment 与 main/develop
