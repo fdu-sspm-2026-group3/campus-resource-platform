@@ -1,0 +1,76 @@
+openapi: 3.1.0
+info:
+  title: M1 v2 维修阻断与预约保护
+  version: "2.0.0"
+  description: |
+    ADR-0028；REQ-X-003/005/006/008。v1保持兼容。
+    仅M3当前服务身份，来源M3_MAINTENANCE。阻断及重叠、尚未结束的
+    RESERVED/CHECKED_IN预约取消、提醒停止、SYSTEM审计、AUTO通知同事务，
+    不记违约、不删除记录、保留checkedInAt。释放不复活；旧维修后台补偿。
+    通知SEAT_MAINTENANCE_CANCELLED，变量roomName/reason/blockSource，
+    bizKey=m1:reservation:<id>:maintenance-cancelled。
+    审计action=SEAT_RESERVATION_MAINTENANCE_CANCELLED，actorId显式null，
+    eventId=m1-seat:reservation:<id>:maintenance-cancelled，
+    after为status=CANCELLED/source=M3_MAINTENANCE/reason=ROOM_MAINTENANCE。
+servers:
+  - url: /api/m1/v2
+security:
+  - bearerAuth: []
+paths:
+  /room-blocks:block:
+    post:
+      operationId: blockMaintenanceRoomV2
+      summary: 维修阻断并取消受影响预约
+      description: |
+        认证复用v1；M2来源403；幂等键M3_MAINTENANCE:<sourceRef>:block。
+        同键同体重放首次计数，仅alreadyApplied变true，不重复副作用。
+        跨版本同键409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY。
+        时段左闭右开，无限期覆盖当前及未来未结束预约。
+        cancelledReservationCount为首次取消数；释放继续调用v1。
+      parameters:
+        - {name: X-Caller-Service, in: header, required: true, schema: {type: string, const: m3-ticket}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roomId, scope, timeFrom, timeTo, source, sourceRef, reason, requestedBy]
+              properties:
+                roomId: {type: integer, minimum: 1}
+                scope: {type: string, const: WHOLE_ROOM}
+                timeFrom: {type: [string, "null"], format: date-time}
+                timeTo: {type: [string, "null"], format: date-time}
+                source: {type: string, const: M3_MAINTENANCE}
+                sourceRef: {type: string, minLength: 1, maxLength: 64}
+                reason: {type: string, minLength: 1, maxLength: 255}
+                requestedBy: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: 原子提交成功
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [blockId, roomId, affectedSeatCount, cancelledReservationCount, status, source, sourceRef, alreadyApplied, stateLogCount]
+                properties:
+                  blockId: {type: integer, minimum: 1}
+                  roomId: {type: integer, minimum: 1}
+                  affectedSeatCount: {type: integer, minimum: 0}
+                  cancelledReservationCount: {type: integer, minimum: 0}
+                  status: {type: string, const: ACTIVE}
+                  source: {type: string, const: M3_MAINTENANCE}
+                  sourceRef: {type: string}
+                  alreadyApplied: {type: boolean}
+                  stateLogCount: {type: integer, minimum: 0}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+        '404': {description: RESOURCE_NOT_FOUND}
+        '409': {description: IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY 或 ROOM_BLOCK_SOURCE_CONFLICT}
+        '503': {description: UPSTREAM_UNAVAILABLE}
+        '500': {description: INTERNAL_ERROR}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
