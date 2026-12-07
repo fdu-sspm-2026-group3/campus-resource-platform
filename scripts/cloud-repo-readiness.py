@@ -119,7 +119,7 @@ def protection(api, branch):
 
 
 def owners(api):
-    text = api.content("CODEOWNERS", "develop")
+    text = api.content("CODEOWNERS", "main")
     lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
     ok = bool(lines) and not any(re.search(r"@csp/", line) for line in lines)
     return result(ok, "CODEOWNERS_PLACEHOLDERS", scope="placeholders-only")
@@ -127,17 +127,16 @@ def owners(api):
 
 def workflow(api):
     try:
-        develop = yaml.load(api.content(".github/workflows/ci.yml", "develop"), Loader=yaml.BaseLoader)
         main = yaml.load(api.content(".github/workflows/ci.yml", "main"), Loader=yaml.BaseLoader)
-        test, production = develop["jobs"]["deploy-test"], main["jobs"]["deploy-prod"]
-        quality = develop["jobs"]["quality-gate"]
+        test, production = main["jobs"]["deploy-test"], main["jobs"]["deploy-prod"]
+        quality = main["jobs"]["quality-gate"]
         step = next(item for item in test["steps"] if "cloud-deploy-test-ci" in item.get("run", ""))
         test_if, prod_if = test["if"], production["if"]
         labels = {"self-hosted", "Linux", "X64", "csp-cloud"}
         def needs(job):
             return set(job["needs"] if isinstance(job["needs"], list) else [job["needs"]])
-        ok = ("develop" in develop["on"]["push"]["branches"]
-              and "github.event_name == 'push'" in test_if and "refs/heads/develop" in test_if
+        ok = ("main" in main["on"]["push"]["branches"]
+              and "github.event_name == 'push'" in test_if and "refs/heads/main" in test_if
               and "CLOUD_RUNNER_READY" in test_if and needs(test) == {"quality-gate"}
               and labels <= set(test["runs-on"]) and step["env"]["ENV"] == "test"
               and step["env"]["CLOUD"] == "1"
@@ -200,7 +199,6 @@ def production_tags(api):
 
 def inspect(api):
     checks = {"mainProtection": lambda: protection(api, "main"),
-              "developProtection": lambda: protection(api, "develop"),
               "codeowners": lambda: owners(api), "workflow": lambda: workflow(api),
               "runner": lambda: runners(api), "testVariables": lambda: variables(api, "test"),
               "productionVariables": lambda: variables(api, "production"),
