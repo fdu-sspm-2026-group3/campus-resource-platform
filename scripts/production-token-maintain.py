@@ -68,7 +68,8 @@ def register(run):
 
 
 def cycle():
-    with deployment_lock(LOCK), locked(STATE):
+    # 与发布入口使用同一源码锁及部署锁顺序，维护过程中不切换checkout。
+    with deployment_lock(SOURCE.parent / ".codearts-source.lock"), deployment_lock(LOCK), locked(STATE):
         registered = read_json(STATE)
         if registered.get("source") != source_proof():
             raise Failure("PRODUCTION_MAINTENANCE_SOURCE_CHANGED")
