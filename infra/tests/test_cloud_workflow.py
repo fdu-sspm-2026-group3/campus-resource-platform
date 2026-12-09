@@ -1,5 +1,6 @@
 """REQ-P-014：核验真实作业，保留来源和审批门禁。"""
 from pathlib import Path
+import re
 import unittest
 import yaml
 
@@ -7,6 +8,43 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class CloudWorkflowTest(unittest.TestCase):
+    def test_req_p_015_tag_release_survives_skipped_commit_check(self):
+        jobs = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
+        for name in ("publish-images", "deploy-prod"):
+            condition = jobs[name]["if"]
+            for cancelled, quality, publication, event, ref, ready, expected in (
+                (False, "success", "success", "push", "refs/tags/v0.4.17", "true", True),
+                (True, "success", "success", "push", "refs/tags/v0.4.17", "true", False),
+                (False, "failure", "success", "push", "refs/tags/v0.4.17", "true", False),
+                (False, "success", "success", "push", "refs/heads/main", "true", False),
+                (False, "success", "success", "pull_request", "refs/tags/v0.4.17", "true", False),
+            ):
+                with self.subTest(job=name, cancelled=cancelled, quality=quality, event=event, ref=ref):
+                    self.assertEqual(expected, self.release_job_selected(
+                        condition, cancelled, quality, publication, event, ref, ready))
+            if name == "deploy-prod":
+                self.assertFalse(self.release_job_selected(
+                    condition, False, "success", "skipped", "push", "refs/tags/v0.4.17", "true"))
+                self.assertFalse(self.release_job_selected(
+                    condition, False, "success", "success", "push", "refs/tags/v0.4.17", "false"))
+
+    @staticmethod
+    def release_job_selected(condition, cancelled, quality, publication, event, ref, ready):
+        # 标签推送会跳过 commit；未显式指定状态函数时，Actions 的隐含 success() 为假。
+        if not re.search(r"\b(?:always|cancelled|failure|success)\(", condition):
+            return False
+        expression = condition.replace("${{", "").replace("}}", "").strip()
+        values = {
+            "needs.quality-gate.result": quality, "needs.publish-images.result": publication,
+            "github.event_name": event, "github.ref": ref, "vars.CLOUD_RUNNER_READY": ready,
+        }
+        for key, value in values.items():
+            expression = expression.replace(key, repr(value))
+        expression = expression.replace("!cancelled()", repr(not cancelled))
+        expression = expression.replace("&&", " and ").replace("||", " or ")
+        return bool(eval(expression, {"__builtins__": {}},
+                         {"startsWith": lambda value, prefix: value.startswith(prefix)}))
+
     def test_req_p_014_main_push_deploy_test_after_quality_gate(self):
         workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
         job = workflow["jobs"]["deploy-test"]
