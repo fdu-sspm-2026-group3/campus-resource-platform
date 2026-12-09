@@ -426,7 +426,7 @@ jobs:
           PIT_EVIDENCE: ${{ runner.temp }}/pit-${{ matrix.stage }}-${{ github.run_attempt }}
           PIT_PREPARE_BUDGET_SECONDS: '600'
           PIT_BUDGET_SECONDS: '900'
-          PIT_THREADS: '2'
+          PIT_THREADS: ${{ matrix.stage == 'm2-writer-followup' && '2' || '1' }}
           TMPDIR: ${{ runner.temp }}
         run: make -f Makefile -f tests/quality/core-pit.mk core-pit
       - name: 上传变异测试报告
