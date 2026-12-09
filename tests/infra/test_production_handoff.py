@@ -17,12 +17,11 @@ class HandoffTest(unittest.TestCase):
         self.fixture = artifacts.ArtifactTest()
         self.fixture.setUp()
         self.addCleanup(self.fixture.fixture.tearDown)
-        self.root = self.fixture.fixture.repo
+        self.root = self.fixture.fixture.root
         self.manifests = {}
         self.runs = {}
         self.archives = {}
         self.calls = []
-        self.git("remote", "add", "origin", "https://github.com/" + self.fixture.data["repository"] + ".git")
         for service in self.fixture.data["images"]:
             if service == "web":
                 continue
@@ -140,7 +139,7 @@ class HandoffTest(unittest.TestCase):
             self.mod.build(self.root, "v4.0.0", 400, request=self.request)
 
     def test_req_p_032_handoff_output_is_exclusive_and_not_a_symlink(self):
-        output = self.fixture.fixture.folder / "handoff.json"
+        output = self.root / "handoff.json"
         self.mod.write(output, self.build())
         self.assertEqual("v2.0.0", json.loads(output.read_text())["release"]["manifest"]["version"])
         with self.assertRaisesRegex(self.mod.ReleaseError, "RELEASE_HANDOFF_OUTPUT_EXISTS"):
