@@ -23,6 +23,11 @@ class WorkflowTest(unittest.TestCase):
         checkout = [s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
         self.assertEqual("0", checkout[0].get("with", {}).get("fetch-depth"))
 
+    def test_req_p_032_publication_checks_out_commit_without_rewriting_annotated_tag(self):
+        checkout = next(s for s in self.jobs["publish-images"]["steps"]
+                        if s.get("uses", "").startswith("actions/checkout@"))
+        self.assertEqual("${{ github.sha }}", checkout["with"].get("ref"))
+
     def test_req_p_032_release_manifest_upload_failure_blocks_publication(self):
         job = self.jobs.get("publish-images", {})
         uploads = [s for s in job.get("steps", []) if s.get("uses", "").startswith("actions/upload-artifact@")]
