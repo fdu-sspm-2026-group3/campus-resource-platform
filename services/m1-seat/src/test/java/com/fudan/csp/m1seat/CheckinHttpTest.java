@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@ActiveProfiles("test")
 @SpringBootTest @AutoConfigureMockMvc @Testcontainers @Import(CheckinHttpTest.TimeConfig.class)
 class CheckinHttpTest {
     static final RoomBlockFixture HTTP=new RoomBlockFixture();
@@ -60,6 +61,49 @@ class CheckinHttpTest {
                 .header("Idempotency-Key",key).contentType("application/json")
                 .content(JSON.writeValueAsString(Map.of("reservationId",id,"code",code))));
     }
+    private ResultActions immediate(String key, int hours) throws Exception {
+        return mvc.perform(post("/api/m1/v1/reservations:immediate")
+                .header("Authorization","Bearer "+HTTP.token("900",200000))
+                .header("Idempotency-Key",key).contentType("application/json")
+                .content(JSON.writeValueAsString(Map.of("seatId",101,"durationHours",hours))));
+    }
+
+    @Test void req_m1_003_immediateStartsOffHourAndReplaysOriginalWindow() throws Exception {
+        Instant start=NOW.plusSeconds(7*60+24);
+        clock.time.set(start);
+        mvc.perform(get("/api/m1/v1/reservations:immediate")
+                .header("Authorization","Bearer "+HTTP.token("900",200000)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true));
+
+        String response=immediate("immediate",1).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.timeFrom").value(start.toString()))
+                .andExpect(jsonPath("$.timeTo").value(start.plusSeconds(3600).toString()))
+                .andExpect(jsonPath("$.checkinDeadline").value(start.plusSeconds(900).toString()))
+                .andReturn().getResponse().getContentAsString();
+        long id=JSON.readTree(response).path("reservationId").asLong();
+        check(id,code(),"immediate-check","900").andExpect(status().isOk());
+
+        clock.time.set(start.plusSeconds(60));
+        String replay=immediate("immediate",1).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(JSON.readTree(replay)).isEqualTo(JSON.readTree(response));
+        immediate("immediate",2).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_reservation",Integer.class)).isOne();
+    }
+
+    @Test void req_m1_006_immediateRejectsAtTheExactDeadline() throws Exception {
+        Instant start=NOW.plusSeconds(11*60);
+        clock.time.set(start);
+        String response=immediate("deadline",1).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long id=JSON.readTree(response).path("reservationId").asLong();
+        String dailyCode=code();
+        clock.time.set(start.plusSeconds(900));
+        check(id,dailyCode,"deadline-check","900").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CHECKIN_WINDOW_EXPIRED"));
+    }
+
     @Test void req_m1_005_deviceBindingAndStudentCannotFetchCode() throws Exception {
         mvc.perform(get("/api/m1/v1/rooms/7/checkin-code")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/m1/v1/rooms/7/checkin-code").header("Authorization","Bearer "+HTTP.token("900",300)))

@@ -57,10 +57,19 @@ public class ReservationCreationService {
         return create(command, key, jwt, trace);
     }
 
+    public ReservationCreated createImmediate(long seatId,int hours,String key,Jwt jwt,String trace) {
+        Instant start=clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        return create(new ReservationCommand(seatId,start,start.plus(Duration.ofHours(hours)),null),key,jwt,trace,hours);
+    }
+
     public ReservationCreated create(ReservationCommand q,String key,Jwt jwt,String trace) {
+        return create(q,key,jwt,trace,null);
+    }
+
+    private ReservationCreated create(ReservationCommand q,String key,Jwt jwt,String trace,Integer immediateHours) {
         long user=bookingUser(jwt),department=positiveIdentity(jwt.getClaims().get("departmentId"));
         validateKey(key);
-        String hash=fingerprint(q);
+        String hash=fingerprint(q,immediateHours);
 
         // ① 事务外快路径：命中回执直接返回首次快照，不触碰任何上游
         var replayed=readOnly().execute(status->repository.receipt(user,key));
@@ -70,7 +79,7 @@ public class ReservationCreationService {
         }
 
         // ② 事务外完成全部校验与跨服务读取
-        if(!time.wholeHours(q)) throw new SearchFailure(400,"BOOKING_NOT_ON_HOUR","预约须从整点开始且为整数小时");
+        if(immediateHours==null && !time.wholeHours(q)) throw new SearchFailure(400,"BOOKING_NOT_ON_HOUR","预约须从整点开始且为整数小时");
         int max=config.positiveInteger("m1.booking.max-hours",jwt,trace);
         if(!time.withinLimit(q,max)) throw new SearchFailure(400,"BOOKING_DURATION_EXCEEDED","预约时长超过当前上限");
         var policy=violations.policy(jwt,trace);
@@ -81,7 +90,7 @@ public class ReservationCreationService {
             if(!receipt.get().hash().equals(hash)) throw reusedKey();
             return receipt.get().response();
         }
-        int checkin=config.positiveInteger("m1.checkin.window-minutes",jwt,trace);
+        int checkin=immediateHours==null ? config.positiveInteger("m1.checkin.window-minutes",jwt,trace) : 15;
         int before=config.positiveInteger("m1.remind.before-minutes",jwt,trace);
         int grace=config.positiveInteger("m1.remind.grace-minutes",jwt,trace);
         if(q.reuseFromReservationId()!=null && !repository.matchesHistory(q.reuseFromReservationId(),user,q))
@@ -94,12 +103,12 @@ public class ReservationCreationService {
                 ?space.windows(criteria,jwt,trace):List.<OpenWindow>of();
 
         // ③ 事务内：取锁 → 重读本库状态 → 用同一判定器重判 → 写入
-        return writes.execute(status->persist(user,key,hash,q,room,located,windows,checkin,before,grace,policy,trace));
+        return writes.execute(status->persist(user,key,hash,q,room,located,windows,checkin,before,grace,policy,trace,immediateHours));
     }
 
     private ReservationCreated persist(long user,String key,String hash,ReservationCommand q,
             DspaceSearchClient.Room room,DspaceSearchClient.LocatedSeat located,List<OpenWindow> windows,
-            int checkin,int before,int grace,ViolationBanPolicy policy,String trace) {
+            int checkin,int before,int grace,ViolationBanPolicy policy,String trace,Integer immediateHours) {
         repository.lockRequest(user,key);
         // 并发同键：另一个事务可能已经写入回执
         var receipt=repository.receipt(user,key);
@@ -112,13 +121,21 @@ public class ReservationCreationService {
         violations.suspension(user,policy).ifPresent(end->{throw SeatViolationService.suspended(end);});
         // 教室锁只保护本地读写：与 room-blocks 的写入共享同一把锁（7102）
         repository.lockRoom(room.id());
+        Instant now=clock.instant();
+        if(immediateHours!=null) {
+            Instant start=now.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            var actual=new ReservationCommand(q.seatId(),start,start.plus(Duration.ofHours(immediateHours)),null);
+            var zone=ZoneId.of("Asia/Shanghai");
+            if(!time.sameOpeningDay(actual) || !q.timeFrom().atZone(zone).toLocalDate().equals(start.atZone(zone).toLocalDate()))
+                throw new SearchFailure(409,"SEAT_OUT_OF_OPEN_WINDOW","预约时段超出教室开放时间，请重新查询");
+            q=actual;
+        }
         var criteria=new SeatSearchCriteria(room.id(),q.timeFrom(),q.timeTo(),null,null,null);
         var state=stateRepository.state(criteria);
         var decision=availability.evaluate(new AvailabilityContext(new SeatSnapshot(q.seatId(),located.seat().active()),
                 new RoomSnapshot(room.id(),room.active()),q.timeFrom(),q.timeTo(),windows,state.blocks(),
                 state.reservations().getOrDefault(q.seatId(),List.of())));
         if(!decision.bookable()) throw new SearchFailure(409,decision.errorCode(),"该时段座位不可预约",decision.details());
-        Instant now=clock.instant();
         long id=repository.insert(user,room.id(),q,now);
         var result=new ReservationCreated(id,q.seatId(),room.id(),room.name(),located.seat().number(),located.seat().socket(),
                 q.timeFrom(),q.timeTo(),"RESERVED",q.timeFrom().plusSeconds(checkin*60L));
@@ -159,8 +176,9 @@ public class ReservationCreationService {
         return new SearchFailure(403,"FORBIDDEN_MISSING_PERMISSION","身份信息或预约权限不足");
     }
 
-    private static String fingerprint(ReservationCommand q) {
-        String value=q.seatId()+"|"+q.timeFrom()+"|"+q.timeTo()+"|"+q.reuseFromReservationId();
+    private static String fingerprint(ReservationCommand q,Integer immediateHours) {
+        String value=immediateHours==null ? q.seatId()+"|"+q.timeFrom()+"|"+q.timeTo()+"|"+q.reuseFromReservationId()
+                : "immediate|"+q.seatId()+"|"+immediateHours;
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
         catch(NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }

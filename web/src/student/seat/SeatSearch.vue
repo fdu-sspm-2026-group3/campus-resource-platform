@@ -3,7 +3,7 @@ import { onMounted, onBeforeUnmount } from 'vue'
 import { formatRange, formatTime, hours, localDay, powerLabels } from './seatApi'
 import { useSeatSearch } from './search-model'
 const model = useSeatSearch()
-const { date, hour, duration, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
+const { date, hour, duration, immediate, immediateEnabled, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
   range, loading, error, booked, saving, writeError, selectedRoom } = model
 const { roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy } = model
 const { findRooms, findSeats, book } = model
@@ -17,9 +17,11 @@ onBeforeUnmount(model.dispose)
     <p class="m1-muted">预约时段以北京时间为准。当前最多 {{ maxHours ?? '正在加载' }} 小时，选教室和插座后自动更新座位。</p>
     <form class="m1-form" @submit.prevent="findRooms">
       <fieldset :disabled="loading || saving">
+        <label v-if="immediateEnabled"><input v-model="immediate" type="checkbox" />立即预约</label>
+        <p v-if="immediate" class="m1-muted">确认预约后立即开始，请在 15 分钟内完成签到。</p>
         <div class="m1-fields">
-          <label>预约日期<input v-model="date" name="bookingDate" type="date" :min="localDay()" required /></label>
-          <label>开始时间
+          <label v-if="!immediate">预约日期<input v-model="date" name="bookingDate" type="date" :min="localDay()" required /></label>
+          <label v-if="!immediate">开始时间
             <select v-model="hour" name="bookingHour">
               <option v-for="value in hours" :key="value" :value="value">{{ String(value).padStart(2, '0') }}:00</option>
             </select>
@@ -77,7 +79,7 @@ onBeforeUnmount(model.dispose)
   <section v-if="seats || booked" class="m1-panel">
     <h2><span class="m1-step">03</span> 可预约座位</h2>
     <p v-if="booked" class="m1-success" role="status">
-      预约成功：{{ booked.roomName }} {{ booked.seatNo }}。<RouterLink to="/student/booking">查看我的安排</RouterLink><br />签到截止 {{ formatTime(booked.checkinDeadline) }}，请到教室输入屏幕签到码。
+      预约成功：{{ booked.roomName }} {{ booked.seatNo }}。<RouterLink to="/student/booking">查看我的安排</RouterLink> · <RouterLink to="/student/checkin">前往签到</RouterLink><br />签到截止 {{ formatTime(booked.checkinDeadline) }}，请到教室输入屏幕签到码。
     </p>
     <p v-if="seats && !seats.length">没有符合条件的剩余座位。<button class="csp-btn" @click="model.clearFilters">清除插座等筛选</button>也可换教室或时段。</p>
     <ul v-else-if="seats" class="m1-list m1-seat-grid">
@@ -89,7 +91,7 @@ onBeforeUnmount(model.dispose)
       </li>
     </ul>
     <template v-if="selection && range">
-      <p>确认 {{ selectedRoom?.name }} {{ selection.seatNo }} · {{ formatRange(range.from, range.to) }}</p>
+      <p>确认 {{ selectedRoom?.name }} {{ selection.seatNo }} · {{ immediate ? '立即开始，预约 ' + duration + ' 小时' : formatRange(range.from, range.to) }}</p>
       <div class="m1-actions">
         <button type="button" class="m1-button" :disabled="saving" @click="book">确认预约</button>
         <button type="button" class="m1-button m1-secondary" :disabled="saving"

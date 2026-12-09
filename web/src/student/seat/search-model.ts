@@ -9,6 +9,7 @@ const FILTER_KEY = 'csp.seat.filters'
 export function useSeatSearch() {
   const initial = nextHour()
   const date = ref(initial.date), hour = ref(initial.hour), duration = ref(1)
+  const immediateEnabled = ref(false), immediate = ref(false)
   const socket = ref<Power | ''>(''), floor = ref<number | ''>(''), capacity = ref<number | ''>('')
   const maxHours = ref<number | null>(null), rooms = ref<Room[] | null>(null), roomId = ref<number | null>(null)
   const seats = ref<Seat[] | null>(null), selection = ref<Seat | null>(null), range = ref<WindowRange | null>(null)
@@ -32,7 +33,7 @@ export function useSeatSearch() {
     roomId.value = null; booked.value = null; range.value = null
     loading.value = false; error.value = ''
   }, { flush: 'sync' })
-  const stopTime = watch([date, hour, duration], () => {
+  const stopTime = watch([date, hour, duration, immediate], () => {
     revision++; range.value = null; seats.value = null; selection.value = null
   }, { flush: 'sync' })
   const stopFilter = watch([roomId, socket, floor, capacity], () => {
@@ -67,6 +68,10 @@ export function useSeatSearch() {
       if (config.key !== key || !Number.isInteger(config.version) || config.version < 1
         || !Number.isInteger(config.value) || config.value < 1) throw new Error('预约时长配置暂不可用。')
       maxHours.value = config.value; duration.value = Math.min(duration.value, config.value)
+      const availability = await readSeat<{ enabled: boolean }>('/reservations:immediate').catch(() => null)
+      if (!alive || !currentActor()) return
+      immediateEnabled.value = availability?.enabled === true
+      if (!immediateEnabled.value) immediate.value = false
       await findRooms()
     } catch (failure) { if (alive && currentActor()) error.value = errorMessage(failure) }
   }
@@ -74,11 +79,11 @@ export function useSeatSearch() {
     if (!alive || !currentActor() || saving.value || readingRooms) return
     error.value = ''; selection.value = null; booked.value = null
     try {
-      const from = futureStart(date.value, hour.value)
+      const from = immediate.value ? new Date() : futureStart(date.value, hour.value)
       if (!maxHours.value) throw new Error('预约时长上限尚未加载，请重试。')
       if (!Number.isInteger(duration.value) || duration.value < 1 || duration.value > maxHours.value)
         throw new Error(`当前最多预约 ${maxHours.value} 小时。`)
-      if (hour.value + duration.value > 24) throw new Error('预约结束不能跨过当天午夜，请调整开始时间或时长。')
+      if (!immediate.value && hour.value + duration.value > 24) throw new Error('预约结束不能跨过当天午夜，请调整开始时间或时长。')
       range.value = { from: from.toISOString(), to: new Date(from.getTime() + duration.value * 3600_000).toISOString() }
     } catch (failure) { error.value = failure instanceof Error ? failure.message : '请选择有效时段。'; return }
     const version = ++revision
@@ -111,7 +116,9 @@ export function useSeatSearch() {
   async function book() {
     if (!alive || !currentActor() || !selection.value || !range.value) return
     const seatId = selection.value.seatId
-    const result = await run<Booking>('/reservations', { seatId, timeFrom: range.value.from, timeTo: range.value.to })
+    const result = immediate.value
+      ? await run<Booking>('/reservations:immediate', { seatId, durationHours: duration.value })
+      : await run<Booking>('/reservations', { seatId, timeFrom: range.value.from, timeTo: range.value.to })
     if (!result || !alive || !currentActor()) return
     booked.value = result; seats.value = seats.value?.filter(s => s.seatId !== seatId) ?? null; selection.value = null
   }
@@ -126,7 +133,7 @@ export function useSeatSearch() {
     catch (failure) { error.value = errorMessage(failure) }
     finally { favoriteBusy.value = false }
   }
-  return { date, hour, duration, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
+  return { date, hour, duration, immediate, immediateEnabled, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
     range, loading, error, booked, saving, writeError, selectedRoom, initialize, findRooms, findSeats, book,
     roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy, toggleFavorite, clearFilters,
     dispose() { alive = false; revision++; stopTime(); stopFilter(); stopActor() } }
