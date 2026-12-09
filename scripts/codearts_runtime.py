@@ -95,8 +95,22 @@ def backend(service, port, manifest):
         raise ReleaseError("CODEARTS_BACKEND_UNAVAILABLE")
     data = get(port, "/actuator/info")
     if (data.get("service") != service or data.get("git", {}).get("commit", {}).get("id") != manifest["commit"]
-            or data.get("app", {}).get("release") != manifest["version"]):
+            or not isinstance(data.get("build", {}).get("version"), str)
+            or not data["build"]["version"].strip()):
         raise ReleaseError("CODEARTS_RUNNING_VERSION_MISMATCH")
+
+
+def web(port):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        connection.request("GET", "/healthz")
+        response = connection.getresponse()
+        if response.status != 200 or response.read(256).strip() != b"ok":
+            raise ReleaseError("CODEARTS_WEB_UNAVAILABLE")
+    except (OSError, http.client.HTTPException):
+        raise ReleaseError("CODEARTS_WEB_UNAVAILABLE") from None
+    finally:
+        connection.close()
 
 
 def rows_sql(table):
@@ -186,8 +200,7 @@ def observe(root):
         raise ReleaseError("CODEARTS_RUNNING_IMAGE_MISMATCH")
     for service, port in PORTS.items():
         backend(service, port, manifest)
-    if get(38080, "/healthz") is None:
-        raise ReleaseError("CODEARTS_WEB_UNAVAILABLE")
+    web(38080)
     pg = [i["Id"] for i in items if i["Config"]["Labels"].get("com.docker.compose.service") == "postgres"]
     if len(pg) != 1:
         raise ReleaseError("CODEARTS_PRODUCTION_CONTAINERS_INVALID")

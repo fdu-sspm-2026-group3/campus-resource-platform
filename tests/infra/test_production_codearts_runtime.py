@@ -38,6 +38,11 @@ class RuntimeTest(unittest.TestCase):
             def do_GET(self):
                 if self.path.endswith("health"):
                     data = {"status": "UP"}
+                elif self.path == "/healthz" and outer.plain_web:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ok\n")
+                    return
                 else:
                     data = {"service": outer.service, "build": {"version": "0.0.1"},
                             "git": {"commit": {"id": outer.commit}},
@@ -50,6 +55,7 @@ class RuntimeTest(unittest.TestCase):
                 pass
 
         self.service, self.commit = "d-identity", self.manifest["commit"]
+        self.plain_web = False
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         worker = threading.Thread(target=self.server.serve_forever, daemon=True)
         worker.start()
@@ -98,6 +104,8 @@ class RuntimeTest(unittest.TestCase):
     def test_req_p_015_web_health_accepts_plain_text_and_rejects_wrong_body(self):
         with self.assertRaises(ReleaseError):
             self.mod.web(self.server.server_address[1])
+        self.plain_web = True
+        self.mod.web(self.server.server_address[1])
 
     def test_req_p_015_runtime_identity_requires_all_equal_oci_labels(self):
         def image(service):

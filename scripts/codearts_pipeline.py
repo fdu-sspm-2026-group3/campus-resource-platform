@@ -127,6 +127,9 @@ def apply(run, root=ROOT, state=STATE, request=None, runtime=None, deploy=None):
                 raise ReleaseError("CODEARTS_RUN_EXPIRED_OR_INVALID")
             if current != record["before"]:
                 raise ReleaseError("CODEARTS_RUN_STATE_CHANGED")
+            if request is None:
+                from release_manifest import refresh
+                refresh(root, manifest["version"])
             release = verified(root, manifest["version"], manifest["runId"], request)
             if release != record["handoff"]["release"]:
                 raise ReleaseError("CODEARTS_REVIEWED_RELEASE_CHANGED")
