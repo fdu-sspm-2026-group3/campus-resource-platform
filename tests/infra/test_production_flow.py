@@ -161,6 +161,19 @@ with Path(os.environ['CAPTURE_DOCKER']).open('a') as stream: stream.write(json.d
             self.execute("restart", ["m1-seat"])
         self.assertFalse(any("up" in row["args"] for row in self.calls()))
 
+    def test_req_p_032_reviewed_manifest_digest_mismatch_prevents_docker_mutations(self):
+        with patch.dict(os.environ, RELEASE_MANIFEST_SHA256="sha256:" + "0" * 64):
+            with self.assertRaisesRegex(self.mod.ReleaseError, "REVIEWED_RELEASE_MANIFEST_MISMATCH"):
+                self.execute("up")
+        self.assertEqual([], self.calls())
+
+    def test_req_p_032_matching_reviewed_manifest_digest_allows_the_original_release(self):
+        raw = json.dumps(self.data, sort_keys=True, separators=(",", ":")).encode()
+        digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+        with patch.dict(os.environ, RELEASE_MANIFEST_SHA256=digest):
+            self.execute("up")
+        self.assertEqual(1, len([row for row in self.calls() if "up" in row["args"]]))
+
 
 if __name__ == "__main__":
     unittest.main()
