@@ -283,6 +283,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # 检出提交保留远端带注释标签，避免checkout按SHA改写本地标签。
+          ref: ${{ github.sha }}
       - name: 从已核验标签归档构建并发布七个镜像
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
