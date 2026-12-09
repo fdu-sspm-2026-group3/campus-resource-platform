@@ -1,11 +1,14 @@
 """验证专用 SSH 发布入口拒绝任意命令及不完整发布参数。"""
 import importlib
 import os
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 
 class CodeArtsSSHTest(unittest.TestCase):
@@ -13,7 +16,7 @@ class CodeArtsSSHTest(unittest.TestCase):
         self.mod = importlib.import_module("codearts_ssh")
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.capture = self.root / "calls"
@@ -21,10 +24,12 @@ class CodeArtsSSHTest(unittest.TestCase):
             script = self.bin / name
             script.write_text("#!/usr/bin/env python3\n"
                               "import json,os,sys\n"
-                              "with open(os.environ['CAPTURE'], 'a') as f:\n"
+                              "with open(" + repr(str(self.capture)) + ", 'a') as f:\n"
                               " f.write(json.dumps({'tool':sys.argv[0].split('/')[-1],'args':sys.argv[1:],"
                               "'digest':os.getenv('RELEASE_MANIFEST_SHA256'),"
                               "'approved':os.getenv('APPROVED'),'cloud':os.getenv('CLOUD')})+'\\n')\n")
+            if name == "make":
+                script.write_text(script.read_text() + "print('CLOUD_DEPLOYED environment=prod operation=deploy')\n")
             script.chmod(0o700)
         self.key = self.root / "github.json"
         self.key.write_text('{"username":"fixture-reader","token":"fixture-private-token"}')
@@ -96,6 +101,11 @@ class CodeArtsSSHTest(unittest.TestCase):
         with self.assertRaises(self.mod.ReleaseError):
             self.mod.execute("release v1.2.3 123 " + self.digest, source_link, self.key)
         self.assertEqual([], self.calls())
+
+    def test_req_p_015_success_exit_without_runtime_confirmation_is_rejected(self):
+        (self.bin / "make").write_text("#!/bin/sh\nexit 0\n")
+        with self.assertRaisesRegex(self.mod.ReleaseError, "CODEARTS_RELEASE_RESULT_UNCONFIRMED"):
+            self.mod.execute("release v1.2.3 123 " + self.digest, self.root, self.key)
 
 
 if __name__ == "__main__":
