@@ -7,8 +7,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import test_production_publisher as fixtures
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,28 +59,31 @@ class PublishDiagnosticsTest(unittest.TestCase):
                 "sys.exit(0 if count == 3 else 1)\n")
             script.chmod(0o700)
             child = dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"])
-            with patch("time.sleep") as wait, redirect_stderr(io.StringIO()):
+            clock = SimpleNamespace(monotonic=time.monotonic, sleep=Mock())
+            with patch.object(self.mod, "time", clock), redirect_stderr(io.StringIO()):
                 self.mod.run(["docker", "push", "ghcr.io/fixture/service:v1.0.0"], child)
             self.assertEqual("3", state.read_text())
-            self.assertEqual(2, wait.call_count)
+            self.assertEqual(2, clock.sleep.call_count)
             state.unlink()
             script.write_text(script.read_text().replace("0 if count == 3 else 1", "1"))
-            with patch("time.sleep") as wait, redirect_stderr(io.StringIO()):
+            clock = SimpleNamespace(monotonic=time.monotonic, sleep=Mock())
+            with patch.object(self.mod, "time", clock), redirect_stderr(io.StringIO()):
                 with self.assertRaises(self.mod.ReleaseError):
                     self.mod.run(["docker", "push", "ghcr.io/fixture/service:v1.0.0"], child)
             self.assertEqual("3", state.read_text())
-            self.assertEqual(2, wait.call_count)
+            self.assertEqual(2, clock.sleep.call_count)
 
     def test_req_p_032_auth_denial_and_build_failure_never_retry(self):
         for command, error in ((["docker", "push", "fixture"], "denied: permission denied"),
                                (["docker", "build", "fixture"], "503 Service Unavailable")):
-            with self.subTest(command=command), patch("time.sleep") as wait:
+            clock = SimpleNamespace(monotonic=time.monotonic, sleep=Mock())
+            with self.subTest(command=command), patch.object(self.mod, "time", clock):
                 with patch.object(self.mod.subprocess, "run",
                                   return_value=subprocess.CompletedProcess(command, 1, "", error)) as runner:
                     with redirect_stderr(io.StringIO()), self.assertRaises(self.mod.ReleaseError):
                         self.mod.run(command)
                 self.assertEqual(1, runner.call_count)
-                wait.assert_not_called()
+                clock.sleep.assert_not_called()
 
     def test_req_p_032_each_image_records_build_push_inspect_phases(self):
         fixture = fixtures.PublisherTest(methodName="runTest")
