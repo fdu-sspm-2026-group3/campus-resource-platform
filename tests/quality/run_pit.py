@@ -43,20 +43,28 @@ STAGES["notify-followup"] = (STAGES["notify"][0], STAGES["notify"][1], STAGES["n
 
 
 def run_bounded(command, root, logfile, budget):
-    """超时后终止整个进程组，避免 Maven 子进程在后台继续运行。"""
+    """即使 Maven 已退出，仍清理该次运行留下的全部子进程。"""
     with logfile.open("w") as log:
         process = subprocess.Popen(command, cwd=root, stdout=log, stderr=subprocess.STDOUT,
                                    start_new_session=True)
         try:
             return process.wait(timeout=budget)
         except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait(timeout=10)
             return 124
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def main():
