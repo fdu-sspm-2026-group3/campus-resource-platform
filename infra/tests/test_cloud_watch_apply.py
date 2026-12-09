@@ -1,8 +1,9 @@
-"""REQ-P-014: actual HTTP renewal waits for the shared lock, then applies without another login."""
+"""REQ-P-014：真实HTTP续期等待共享锁，解锁后复用令牌应用。"""
 import importlib.util
 import json
 import os
 from pathlib import Path
+import selectors
 import subprocess
 import sys
 import time
@@ -70,7 +71,7 @@ class WatchApplyTest(unittest.TestCase):
                 "apply_mode": "cloud-test", "apply_commit": cloud.COMMIT, "state_dir": str(fixture.state),
                 "env_file": str(fixture.env_file), "cycles": 1}))
             config.chmod(0o600)
-            # Test transport locations live in this private executable; watch drops inherited env secrets.
+            # watch丢弃继承的秘密；测试传输路径写入私有可执行夹具。
             binary = Path(fixture.child["PATH"].split(os.pathsep)[0]) / "docker"
             code = binary.read_text()
             for name, path in (("DOCKER_FIXTURE", fixture.fixture), ("DOCKER_CAPTURE", fixture.capture),
@@ -78,17 +79,27 @@ class WatchApplyTest(unittest.TestCase):
                 code = code.replace("os.environ['" + name + "']", repr(str(path)))
             binary.write_text(code)
             from cloud_lock import deployment_lock
+            pending = b""
             with deployment_lock(fixture.state / "deploy.lock"):
                 process = subprocess.Popen([sys.executable, "-B", str(ROOT / "scripts/cloud-identity-watch.py"),
                                             "run", "--config", str(config)], env=fixture.child,
                                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                deadline = time.monotonic() + 5
-                while not (directory / "token.json").exists() and time.monotonic() < deadline:
-                    time.sleep(.02)
+                # 文件落盘早于取锁，必须看到真实锁忙结果后才允许解锁。
+                deadline = time.monotonic() + 10
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    while b"reason=CLOUD_DEPLOYMENT_BUSY" not in pending and time.monotonic() < deadline:
+                        if selector.select(timeout=min(.1, max(0, deadline - time.monotonic()))):
+                            chunk = os.read(process.stdout.fileno(), 4096)
+                            if not chunk:
+                                break
+                            pending += chunk
+                self.assertIn(b"reason=CLOUD_DEPLOYMENT_BUSY", pending)
                 self.assertTrue((directory / "token.json").is_file(), "watch must renew before awaiting application")
                 self.assertIsNone(process.poll())
                 self.assertFalse(fixture.model.exists())
             stdout, stderr = process.communicate(timeout=12)
+            stdout = pending + stdout
             self.assertEqual(0, process.returncode, stderr.decode())
             issued = json.loads((directory / "token.json").read_text())["accessToken"]
             self.assertEqual(1, len(source.state["service_tokens"]), "lock retry must reuse renewed token")
