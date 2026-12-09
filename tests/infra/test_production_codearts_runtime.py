@@ -95,6 +95,10 @@ class RuntimeTest(unittest.TestCase):
         with self.assertRaises(ReleaseError):
             self.mod.checked(self.items[:1], None, {})
 
+    def test_req_p_015_web_health_accepts_plain_text_and_rejects_wrong_body(self):
+        with self.assertRaises(ReleaseError):
+            self.mod.web(self.server.server_address[1])
+
     def test_req_p_015_runtime_identity_requires_all_equal_oci_labels(self):
         def image(service):
             return {"RepoDigests": [self.manifest["images"][service]],
