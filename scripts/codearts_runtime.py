@@ -209,5 +209,18 @@ def observe(root):
 
 def deployed(command, root):
     from codearts_ssh import parse, apply
+    maintenance_stopped()
     operation, version, ci, digest = parse(command)
     apply(operation, version, ci, digest, root, credentials(CREDENTIAL))
+
+
+def maintenance_stopped():
+    """维护只能处理登记的原版本，发布前必须显式停止。"""
+    try:
+        result = subprocess.run(
+            ["systemctl", "--user", "is-active", "csp-production-token-maintenance.service"],
+            capture_output=True, text=True, timeout=10)
+        if result.returncode not in (3, 4) or result.stdout.strip() not in ("inactive", "failed", "unknown"):
+            raise ReleaseError("CODEARTS_PRODUCTION_MAINTENANCE_STOP_REQUIRED")
+    except (OSError, subprocess.SubprocessError):
+        raise ReleaseError("CODEARTS_PRODUCTION_MAINTENANCE_STATUS_FAILED") from None

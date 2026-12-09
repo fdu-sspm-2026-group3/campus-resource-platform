@@ -32,3 +32,18 @@ test-codearts-runtime: ## 验证真实HTTP运行版本、生产隔离和只读�
 .PHONY: test-release-diagnostics
 test-release-diagnostics: ## 验证发布子进程诊断及有限推送恢复
 	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_publish_diagnostics.py' -v
+
+export CODEARTS_VERIFIED_RUN_ID
+.PHONY: production-token-register production-token-once production-token-prepare production-token-install production-token-stop test-production-tokens
+production-token-register: ## 真实CodeArts核验后固定当前生产镜像、配置及账号
+	@$(PYTHON) -B scripts/production-token-maintain.py register "$(CODEARTS_VERIFIED_RUN_ID)"
+production-token-once: ## 同镜像维护一次服务令牌，不发布新应用
+	@$(PYTHON) -B scripts/production-token-maintain.py once
+production-token-prepare: ## 生成待审阅非root维护单元，不安装
+	@$(PYTHON) -B scripts/production-token-maintain.py prepare
+production-token-install: ## 显式安装已登记版本的非root维护服务
+	@$(PYTHON) -B scripts/production-token-maintain.py install
+production-token-stop: ## 升级或回退前停止维护，待新运行核验后重新登记
+	@$(PYTHON) -B scripts/production-token-maintain.py stop
+test-production-tokens: ## 实际HTTP、配置漂移及独立真实Docker回归
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_token_*.py' -v
