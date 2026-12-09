@@ -8,7 +8,7 @@ import re
 import stat
 import subprocess
 import sys
-from release_manifest import ReleaseError
+from release_manifest import ReleaseError, SOURCE_URL
 
 SOURCE = Path("/home/csp-runner/private/codearts-release/source")
 CREDENTIAL = Path("/home/csp-runner/private/codearts-release/github.json")
@@ -81,6 +81,12 @@ def apply(operation, version, run_id, digest, root, data):
            ("HOME", "PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
            if key in os.environ}
     env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", TMPDIR="/var/tmp")
+    # 更新前先验证本地来源与洁净状态，避免向错误远端发出认证或带入被修改的入口。
+    origin = run(["git", "remote", "get-url", "origin"], root, env).strip()
+    if origin not in (SOURCE_URL, SOURCE_URL + ".git"):
+        raise ReleaseError("WRONG_RELEASE_REPOSITORY")
+    if run(["git", "status", "--porcelain", "--untracked-files=all"], root, env).strip():
+        raise ReleaseError("DIRTY_RELEASE_SOURCE")
     # 私有仓库读取令牌只进入进程环境，不写入 Git 配置或命令参数。
     env.update(GH_TOKEN=data["token"], GIT_CONFIG_COUNT="2",
                GIT_CONFIG_KEY_0="credential.helper", GIT_CONFIG_VALUE_0="",
