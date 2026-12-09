@@ -20,3 +20,7 @@ test-release-handoff: ## 验证只读正式版本交接与保守回退兼容筛�
 export ROLLBACK_VERSION ROLLBACK_RUN_ID RELEASE_HANDOFF_OUTPUT
 release-handoff: ## 核验GitHub正式版本与可选回退版本，生成独占交接包
 	@$(PYTHON) -B scripts/release_handoff.py
+
+.PHONY: test-codearts-pipeline
+test-codearts-pipeline: ## 验证审核运行记录、迁移兼容、镜像和数据保留
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_codearts_pipeline.py' -v
