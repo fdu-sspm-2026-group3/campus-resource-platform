@@ -29,6 +29,10 @@ class CodeArtsSSHTest(unittest.TestCase):
                               " f.write(json.dumps({'tool':sys.argv[0].split('/')[-1],'args':sys.argv[1:],"
                               "'digest':os.getenv('RELEASE_MANIFEST_SHA256'),"
                               "'approved':os.getenv('APPROVED'),'cloud':os.getenv('CLOUD')})+'\\n')\n")
+            if name == "git":
+                script.write_text(script.read_text()
+                                  + "if sys.argv[1:]==['remote','get-url','origin']:\n"
+                                  + " print('https://github.com/fdu-sspm-2026-group3/campus-resource-platform.git')\n")
             if name == "make":
                 script.write_text(script.read_text() + "print('CLOUD_DEPLOYED environment=prod operation=deploy')\n")
             script.chmod(0o700)
@@ -70,15 +74,16 @@ class CodeArtsSSHTest(unittest.TestCase):
         self.mod.execute("release v1.2.3 123 " + self.digest, self.root, self.key)
         calls = self.calls()
         self.assertEqual("git", calls[0]["tool"])
-        self.assertEqual("fetch", calls[0]["args"][0])
-        self.assertEqual(["checkout", "--detach", "refs/remotes/origin/main"], calls[1]["args"])
-        self.assertEqual("make", calls[2]["tool"])
-        self.assertIn("cloud-deploy-prod", calls[2]["args"])
-        self.assertIn("ENV=prod", calls[2]["args"])
-        self.assertIn("APPROVED=yes", calls[2]["args"])
+        self.assertIn(["fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"],
+                      [row["args"] for row in calls])
+        self.assertIn(["checkout", "--detach", "refs/remotes/origin/main"], [row["args"] for row in calls])
+        self.assertEqual("make", calls[-1]["tool"])
+        self.assertIn("cloud-deploy-prod", calls[-1]["args"])
+        self.assertIn("ENV=prod", calls[-1]["args"])
+        self.assertIn("APPROVED=yes", calls[-1]["args"])
         self.assertNotIn("fixture-private-token", self.capture.read_text())
-        self.assertEqual(self.digest, calls[2]["digest"])
-        self.assertEqual("1", calls[2]["cloud"])
+        self.assertEqual(self.digest, calls[-1]["digest"])
+        self.assertEqual("1", calls[-1]["cloud"])
 
     def test_req_p_016_rollback_uses_same_provenance_gate_and_shared_runtime_lock(self):
         self.mod.execute("rollback v1.2.3 123 " + self.digest, self.root, self.key)
@@ -107,6 +112,22 @@ class CodeArtsSSHTest(unittest.TestCase):
         (self.bin / "make").write_text("#!/bin/sh\nexit 0\n")
         with self.assertRaisesRegex(self.mod.ReleaseError, "CODEARTS_RELEASE_RESULT_UNCONFIRMED"):
             self.mod.execute("release v1.2.3 123 " + self.digest, self.root, self.key)
+
+    def test_req_p_015_wrong_origin_and_dirty_source_fail_before_fetch_or_make(self):
+        for condition in ("wrong-origin", "dirty"):
+            with self.subTest(condition=condition):
+                self.capture.unlink(missing_ok=True)
+                script = self.bin / "git"
+                script.write_text("#!/usr/bin/env python3\nimport sys\n"
+                                  "if sys.argv[1:]==['remote','get-url','origin']:\n"
+                                  " print(" + repr("https://other.example/unsafe.git" if condition == "wrong-origin"
+                                                   else "https://github.com/fdu-sspm-2026-group3/"
+                                                   "campus-resource-platform.git") + ")\n"
+                                  "elif sys.argv[1] == 'status':\n"
+                                  " print(" + repr(" M Makefile" if condition == "dirty" else "") + ")\n")
+                with self.assertRaises(self.mod.ReleaseError):
+                    self.mod.execute("release v1.2.3 123 " + self.digest, self.root, self.key)
+                self.assertEqual([], self.calls())
 
 
 if __name__ == "__main__":
