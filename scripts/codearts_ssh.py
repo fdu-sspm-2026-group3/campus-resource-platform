@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """供受控 CodeArts 审核后任务使用的专用 SSH 命令入口。"""
 import json
-from base64 import b64encode
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -68,16 +68,24 @@ def execute(command, root=SOURCE, credential=CREDENTIAL):
     if not root.is_dir():
         raise ReleaseError("CODEARTS_RELEASE_SOURCE_REQUIRED")
     data = credentials(credential)
+    descriptor = os.open(root.parent / ".codearts-source.lock",
+                         os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "r+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        apply(operation, version, run_id, digest, root, data)
+
+
+def apply(operation, version, run_id, digest, root, data):
     # SSH 请求只能选择发布版本；路径、Compose、环境和凭据由受控入口决定。
     env = {key: os.environ[key] for key in
            ("HOME", "PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
            if key in os.environ}
     env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", TMPDIR="/var/tmp")
     # 私有仓库读取令牌只进入进程环境，不写入 Git 配置或命令参数。
-    authorization = b64encode(("x-access-token:" + data["token"]).encode()).decode()
-    env.update(GIT_CONFIG_COUNT="1",
-               GIT_CONFIG_KEY_0="http.https://github.com/fdu-sspm-2026-group3/campus-resource-platform.git.extraheader",
-               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic " + authorization)
+    env.update(GH_TOKEN=data["token"], GIT_CONFIG_COUNT="2",
+               GIT_CONFIG_KEY_0="credential.helper", GIT_CONFIG_VALUE_0="",
+               GIT_CONFIG_KEY_1="credential.https://github.com.helper",
+               GIT_CONFIG_VALUE_1='!f() { echo username=x-access-token; echo password="$GH_TOKEN"; }; f')
     run(["git", "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"], root, env)
     run(["git", "checkout", "--detach", "refs/remotes/origin/main"], root, env)
     env.update(CLOUD="1", CLOUD_STATE_DIR="/var/lib/csp",
