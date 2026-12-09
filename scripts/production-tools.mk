@@ -15,3 +15,7 @@ check: test-production
 .PHONY: test-release-handoff release-handoff
 test-release-handoff: ## 验证只读正式版本交接与保守回退兼容筛选
 	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_handoff.py' -v
+
+export ROLLBACK_VERSION ROLLBACK_RUN_ID RELEASE_HANDOFF_OUTPUT
+release-handoff: ## 核验GitHub正式版本与可选回退版本，生成独占交接包
+	@$(PYTHON) -B scripts/release_handoff.py
