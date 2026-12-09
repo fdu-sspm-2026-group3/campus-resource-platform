@@ -392,6 +392,59 @@ paths:
         '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY]
         '500': [INTERNAL_ERROR]
         '503': [UPSTREAM_UNAVAILABLE]
+  /reservations:immediate:
+    get:
+      tags: [Reservations]
+      operationId: getImmediateSeatReservationAvailability
+      summary: 查询当前环境是否开放立即预约
+      responses:
+        '200':
+          description: 是否开放立即预约
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled]
+                properties:
+                  enabled: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [Reservations]
+      operationId: createImmediateSeatReservation
+      summary: 在测试环境立即预约当前学生的座位
+      description: >
+        仅测试环境开放。由服务器确定开始时间，结束时间为开始时间加预约时长，
+        签到截止为开始后15分钟（不含截止时刻）。沿用普通预约的权限、时长上限、
+        违约封禁、同日开放时段、维修或教室阻断、并发冲突和当日教室签到码校验。
+        相同用户和幂等键重放相同座位及预约时长时，返回首次预约及签到截止时间。
+        其他环境不可通过此入口创建预约。普通预约仍要求整点开始。
+      parameters:
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seatId, durationHours]
+              properties:
+                seatId: {$ref: '#/components/schemas/Id'}
+                durationHours:
+                  type: integer
+                  minimum: 1
+      responses:
+        '201':
+          description: 立即预约创建成功
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reservation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /reservations:reuse:
     post:
       tags: [Reservations]
