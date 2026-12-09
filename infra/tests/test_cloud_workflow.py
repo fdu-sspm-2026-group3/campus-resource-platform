@@ -29,7 +29,7 @@ class CloudWorkflowTest(unittest.TestCase):
                     condition, False, "success", "success", "push", "refs/tags/v0.4.17", "false"))
 
     @staticmethod
-    def release_job_selected(condition, cancelled, quality, publication, event, ref, ready):
+    def release_job_selected(condition, cancelled, quality, publication, event, ref, ready, provider="github"):
         # 标签推送会跳过 commit；未显式指定状态函数时，Actions 的隐含 success() 为假。
         if not re.search(r"\b(?:always|cancelled|failure|success)\(", condition):
             return False
@@ -37,6 +37,7 @@ class CloudWorkflowTest(unittest.TestCase):
         values = {
             "needs.quality-gate.result": quality, "needs.publish-images.result": publication,
             "github.event_name": event, "github.ref": ref, "vars.CLOUD_RUNNER_READY": ready,
+            "vars.PRODUCTION_RELEASE_PROVIDER": provider,
         }
         for key, value in values.items():
             expression = expression.replace(key, repr(value))
@@ -44,6 +45,14 @@ class CloudWorkflowTest(unittest.TestCase):
         expression = expression.replace("&&", " and ").replace("||", " or ")
         return bool(eval(expression, {"__builtins__": {}},
                          {"startsWith": lambda value, prefix: value.startswith(prefix)}))
+
+    def test_req_p_015_codearts_provider_keeps_github_publication_and_skips_github_deploy(self):
+        jobs = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
+        for provider in ("codearts", ""):
+            self.assertFalse(self.release_job_selected(jobs["deploy-prod"]["if"], False, "success",
+                                                      "success", "push", "refs/tags/v0.4.17", "true", provider))
+            self.assertTrue(self.release_job_selected(jobs["publish-images"]["if"], False, "success",
+                                                     "success", "push", "refs/tags/v0.4.17", "true", provider))
 
     def test_req_p_014_main_push_deploy_test_after_quality_gate(self):
         workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
