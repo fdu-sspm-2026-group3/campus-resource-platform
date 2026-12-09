@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 from release_artifact import GitHub, trusted
-from release_manifest import ReleaseError, SERVICES, source, version_checked
+from release_manifest import ReleaseError, SERVICES, refresh, source, version_checked
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = re.compile(r"services/([^/]+)/src/main/resources/db/migration/((?:V[0-9][^/]*|R__[^/]+)\.sql)\Z")
@@ -103,8 +103,13 @@ def run_id(name, optional=False):
 
 def main():
     try:
-        data = build(ROOT, os.getenv("VERSION"), run_id("RELEASE_RUN_ID"),
-                     os.getenv("ROLLBACK_VERSION") or None, run_id("ROLLBACK_RUN_ID", True))
+        version = version_checked(os.getenv("VERSION"))
+        previous = os.getenv("ROLLBACK_VERSION") or None
+        refresh(ROOT, version)
+        if previous is not None:
+            refresh(ROOT, version_checked(previous))
+        data = build(ROOT, version, run_id("RELEASE_RUN_ID"),
+                     previous, run_id("ROLLBACK_RUN_ID", True))
         output = os.getenv("RELEASE_HANDOFF_OUTPUT")
         if not output:
             raise ReleaseError("RELEASE_HANDOFF_OUTPUT_REQUIRED")
