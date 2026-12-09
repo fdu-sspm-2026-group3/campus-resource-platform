@@ -1,4 +1,4 @@
-"""Create an external Maven overlay and lifecycle jar; business source/tests stay byte-identical."""
+"""创建仓库外的 Maven 配置与生命周期插件，保持业务源码和测试不变。"""
 import os
 from pathlib import Path
 import subprocess
@@ -24,15 +24,31 @@ def child(parent, name, text=None):
 
 
 def prepare(root, service, evidence, mvn):
-    """All build/run commands remain beneath the caller's Make activity."""
+    """所有构建操作由外层 Make 入口调用。"""
     cpfile = evidence / "classpath.txt"
     subprocess.run(mvn + ["-B", "-ntp", "-pl", "services/" + service, "dependency:build-classpath",
                           "-Dmdep.outputFile=" + str(cpfile)], cwd=root, check=True)
-    repository = Path.home() / ".m2/repository"
-    jars = [repository / "org/pitest/pitest/1.15.3/pitest-1.15.3.jar",
-            repository / "org/pitest/pitest-junit5-plugin/1.2.1/pitest-junit5-plugin-1.2.1.jar",
-            repository / "org/junit/platform/junit-platform-launcher/1.10.2/junit-platform-launcher-1.10.2.jar"]
-    cp = cpfile.read_text().strip() + os.pathsep + os.pathsep.join(map(str, jars))
+    # 独立解析工具依赖，兼容冷缓存和 Maven 自定义本地仓库。
+    tool_project = ET.Element(tag("project"))
+    for name, value in [("modelVersion", "4.0.0"), ("groupId", "com.fudan.csp.quality"),
+                        ("artifactId", "pit-tool-dependencies"), ("version", "0.1-local")]:
+        child(tool_project, name, value)
+    dependencies = child(tool_project, "dependencies")
+    for group, artifact, version in [
+        ("org.pitest", "pitest", "1.15.3"),
+        ("org.pitest", "pitest-junit5-plugin", "1.2.1"),
+        ("org.junit.platform", "junit-platform-launcher", "1.10.2"),
+    ]:
+        dependency = ET.SubElement(dependencies, tag("dependency"))
+        child(dependency, "groupId", group)
+        child(dependency, "artifactId", artifact)
+        child(dependency, "version", version)
+    tool_pom = evidence / "tool-dependencies.xml"
+    ET.ElementTree(tool_project).write(tool_pom, encoding="utf-8", xml_declaration=True)
+    tool_cp = evidence / "tool-classpath.txt"
+    subprocess.run(mvn + ["-B", "-ntp", "-f", str(tool_pom), "dependency:build-classpath",
+                          "-Dmdep.outputFile=" + str(tool_cp)], cwd=root, check=True)
+    cp = cpfile.read_text().strip() + os.pathsep + tool_cp.read_text().strip()
     classes = evidence / "lifecycle-classes"
     classes.mkdir()
     sources = ["PitClassTestUnit.java", "PitClassPluginFactory.java", "PitContextIsolationListener.java"]
@@ -77,7 +93,7 @@ def prepare(root, service, evidence, mvn):
     child(dependency, "version", "0.1-local")
     config = child(plugin, "configuration")
     child(config, "mutationUnitSize", "1")
-    # One JVM per mutant avoids static @AfterAll shutdown affecting a later mutant.
+    # 每个变异独立启动 JVM，避免静态 AfterAll 关闭资源影响后续变异。
     child(config, "timeoutConstant", "60000")
     child(config, "threads", os.environ.get("PIT_THREADS", "1"))
     child(config, "mutationThreshold", "80")
