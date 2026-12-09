@@ -3,8 +3,12 @@ import copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib
 import json
+from pathlib import Path
+import sys
 import threading
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from release_manifest import SERVICES, ReleaseError
 
 
