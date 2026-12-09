@@ -16,7 +16,8 @@ class CodeArtsSSHTest(unittest.TestCase):
         self.mod = importlib.import_module("codearts_ssh")
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name).resolve()
+        self.root = Path(self.temporary.name).resolve() / "source"
+        self.root.mkdir(mode=0o700)
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.capture = self.root / "calls"
