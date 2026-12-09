@@ -23,6 +23,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -72,6 +73,17 @@ class ReservationCreationHttpTest {
         if(key!=null) request.header("Idempotency-Key",key);
         return mvc.perform(request);
     }
+    @Test void req_m1_003_immediateIsUnavailableOutsideTestProfile() throws Exception {
+        mvc.perform(get("/api/m1/v1/reservations:immediate").header("Authorization","Bearer "+bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
+        mvc.perform(post("/api/m1/v1/reservations:immediate")
+                .header("Authorization","Bearer "+bearer).header("Idempotency-Key","unavailable")
+                .contentType("application/json")
+                .content(JSON.writeValueAsString(Map.of("seatId",101,"durationHours",1))))
+                .andExpect(status().isNotFound());
+        assertThat(count("seat_reservation")).isZero();
+    }
+
     @Test void req_m1_003_createPersistsBookingAndSourceLogAtomically() throws Exception {
         String response=create("create",body(101,FROM,TO)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.seatId").value(101)).andExpect(jsonPath("$.roomId").value(7))
