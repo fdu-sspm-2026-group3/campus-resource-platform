@@ -166,21 +166,20 @@ def verify(run, state=STATE, runtime=None):
 def main():
     try:
         args = parse(sys.argv[1:])
-        from codearts_runtime import context, observe, deployed
-        root, env = context()
-        os.environ.clear()
-        os.environ.update(env)
-        runtime = lambda: observe(root)
-        if args[0] == "preflight":
-            record = preflight(*args[1:], root=root, runtime=runtime)
-            print(json.dumps({"runId": record["runId"], "operation": record["intent"][0],
-                              "release": record["handoff"]["release"],
-                              "previous": record["handoff"]["rollback"]}, ensure_ascii=False))
-        elif args[0] == "apply":
-            record = apply(args[1], root=root, runtime=runtime,
-                           deploy=lambda command: deployed(command, root))
-        else:
-            record = verify(args[1], runtime=runtime)
+        from codearts_runtime import session, observe, deployed
+        with session(args[3] if args[0] == "preflight" else None) as (root, env):
+            runtime = lambda: observe(root)
+            if args[0] == "preflight":
+                record = preflight(*args[1:], root=root, runtime=runtime)
+                print(json.dumps({"runId": record["runId"], "operation": record["intent"][0],
+                                  "release": record["handoff"]["release"],
+                                  "previous": record["handoff"]["rollback"],
+                                  "handoffDigest": record["handoffDigest"]}, ensure_ascii=False))
+            elif args[0] == "apply":
+                record = apply(args[1], root=root, runtime=runtime,
+                               deploy=lambda command: deployed(command, root))
+            else:
+                record = verify(args[1], runtime=runtime)
         print("CODEARTS_PIPELINE_" + record["status"] + " run=" + args[1])
         return 0
     except ReleaseError as error:
