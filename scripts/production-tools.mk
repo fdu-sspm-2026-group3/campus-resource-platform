@@ -28,3 +28,7 @@ test-codearts-pipeline: ## 验证审核运行记录、迁移兼容、镜像和�
 .PHONY: test-codearts-runtime
 test-codearts-runtime: ## 验证真实HTTP运行版本、生产隔离和只读数据核验
 	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_codearts_runtime.py' -v
+
+.PHONY: test-release-diagnostics
+test-release-diagnostics: ## 验证发布子进程诊断及有限推送恢复
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_publish_diagnostics.py' -v
