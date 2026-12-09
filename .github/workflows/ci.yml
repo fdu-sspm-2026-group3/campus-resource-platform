@@ -297,7 +297,11 @@ jobs:
     name: 部署到测试环境
     runs-on: [self-hosted, Linux, X64, csp-cloud]
     needs: quality-gate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLOUD_RUNNER_READY == 'true'
+    # main push 会跳过仅在 PR 上运行的提交检查，部署依据汇总后的质量门禁结果。
+    if: >-
+      ${{ !cancelled() && needs.quality-gate.result == 'success' &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          vars.CLOUD_RUNNER_READY == 'true' }}
     timeout-minutes: 60
     concurrency:
       group: csp-cloud-deployment
