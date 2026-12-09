@@ -90,8 +90,8 @@ class PitRunnerTest(unittest.TestCase):
                 runner.main()
             command = process.call_args_list[-1].args[0]
             jvm_arg = next(arg for arg in command if arg.startswith("-DjvmArgs="))
-            self.assertIn("-Djava.io.tmpdir=" + temp, jvm_arg)
-            self.assertIn("-Djunit.jupiter.tempdir.basedir=" + temp, command)
+            self.assertIn("-Djava.io.tmpdir=" + str(Path(temp).resolve()), jvm_arg)
+            self.assertIn("-Djunit.jupiter.tempdir.basedir=" + str(Path(temp).resolve()), command)
             self.assertNotIn("/private/tmp", " ".join(command))
 
     def test_req_p_026_writer_followup_preserves_original_tests_and_boundary_cases(self):
