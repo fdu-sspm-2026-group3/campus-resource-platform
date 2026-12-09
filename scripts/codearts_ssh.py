@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """供受控 CodeArts 审核后任务使用的专用 SSH 命令入口。"""
 import json
+from base64 import b64encode
 import os
 from pathlib import Path
 import re
@@ -72,6 +73,11 @@ def execute(command, root=SOURCE, credential=CREDENTIAL):
            ("HOME", "PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
            if key in os.environ}
     env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", TMPDIR="/var/tmp")
+    # 私有仓库读取令牌只进入进程环境，不写入 Git 配置或命令参数。
+    authorization = b64encode(("x-access-token:" + data["token"]).encode()).decode()
+    env.update(GIT_CONFIG_COUNT="1",
+               GIT_CONFIG_KEY_0="http.https://github.com/fdu-sspm-2026-group3/campus-resource-platform.git.extraheader",
+               GIT_CONFIG_VALUE_0="AUTHORIZATION: basic " + authorization)
     run(["git", "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"], root, env)
     run(["git", "checkout", "--detach", "refs/remotes/origin/main"], root, env)
     env.update(CLOUD="1", CLOUD_STATE_DIR="/var/lib/csp",
