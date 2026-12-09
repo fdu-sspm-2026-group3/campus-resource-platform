@@ -434,7 +434,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pit-${{ matrix.stage }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/pit-${{ matrix.stage }}-${{ github.run_attempt }}/
+          path: |
+            ${{ runner.temp }}/pit-${{ matrix.stage }}-${{ github.run_attempt }}/report/
+            ${{ runner.temp }}/pit-${{ matrix.stage }}-${{ github.run_attempt }}/summary.json
+            ${{ runner.temp }}/pit-${{ matrix.stage }}-${{ github.run_attempt }}/run.json
+            ${{ runner.temp }}/pit-${{ matrix.stage }}-${{ github.run_attempt }}/prepare.log
+            ${{ runner.temp }}/pit-${{ matrix.stage }}-${{ github.run_attempt }}/pit.log
           if-no-files-found: error
           # 报告包含存活位置、执行日志与范围元数据，限制保留时间控制存储成本。
           retention-days: 7
