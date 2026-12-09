@@ -24,3 +24,7 @@ release-handoff: ## 核验GitHub正式版本与可选回退版本，生成独占
 .PHONY: test-codearts-pipeline
 test-codearts-pipeline: ## 验证审核运行记录、迁移兼容、镜像和数据保留
 	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_codearts_pipeline.py' -v
+
+.PHONY: test-codearts-runtime
+test-codearts-runtime: ## 验证真实HTTP运行版本、生产隔离和只读数据核验
+	@$(PYTHON) -B -m unittest discover -s tests/infra -p 'test_production_codearts_runtime.py' -v
