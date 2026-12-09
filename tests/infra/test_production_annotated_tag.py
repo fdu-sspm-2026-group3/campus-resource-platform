@@ -1,6 +1,5 @@
 """REQ-P-032：真实远端带注释标签必须保留原对象，不用强制fetch修补。"""
 import importlib
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -32,8 +31,19 @@ class AnnotatedTagTest(unittest.TestCase):
         subprocess.run(["git", "clone", "--bare", str(self.root), str(self.remote)],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.git("remote", "add", "origin", self.mod.SOURCE_URL + ".git")
-        self.git("config", "url." + str(self.remote) + ".insteadOf", self.mod.SOURCE_URL + ".git")
         self.git("checkout", "--detach", self.commit)
+        original_git = self.mod.git
+
+        def local_transport(root, *arguments):
+            # 仅将真实fetch传输转向本地远端，避免get-url也被重写而触发来源拒绝。
+            if arguments[0] == "fetch":
+                redirect = "url." + str(self.remote) + ".insteadOf=" + self.mod.SOURCE_URL + ".git"
+                return original_git(root, "-c", redirect, *arguments)
+            return original_git(root, *arguments)
+
+        transport = patch.object(self.mod, "git", side_effect=local_transport)
+        transport.start()
+        self.addCleanup(transport.stop)
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root,
