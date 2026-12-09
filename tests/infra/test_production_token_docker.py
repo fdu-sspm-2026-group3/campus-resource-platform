@@ -15,7 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 class TokenDockerTest(unittest.TestCase):
     def test_req_p_032_same_image_rebuild_preserves_literal_environment_and_resources(self):
         mod = importlib.import_module("production_token_runtime")
-        image = os.getenv("CLOUD_SNAPSHOT_PROBE_IMAGE", "postgres:16-alpine")
+        image = os.getenv("CLOUD_SNAPSHOT_PROBE_IMAGE") or "alpine:3.21"
+        # 测试准备可取公共夹具，实际重建入口固定pull=never。
+        exists = subprocess.run(["docker", "image", "inspect", image], capture_output=True, timeout=15)
+        if exists.returncode:
+            subprocess.run(["docker", "pull", image], check=True, capture_output=True, timeout=120)
         project = "csp-prod-token-probe-" + uuid.uuid4().hex[:8]
         network = project + "_csp"
         name = project + "-m1-seat-1"
