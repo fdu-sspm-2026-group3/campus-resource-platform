@@ -3,6 +3,7 @@
 import sys
 sys.dont_write_bytecode = True
 import json
+import hashlib
 import os
 from pathlib import Path
 import shlex
@@ -27,7 +28,7 @@ def run(arguments, environment=None, input_text=None, timeout=240):
 
 
 def write_config(path, model):
-    # Compose config already escapes dollars for reuse; a second escape changes runtime secrets.
+    # Compose 已转义配置中的美元符号，再次转义会改变运行时秘密。
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w") as stream:
         json.dump(model, stream)
@@ -39,7 +40,7 @@ def execute(operation, services=None, extra_env_files=(), api=None, refresh_sour
     if os.getenv("RELEASE_APPROVED") != "yes":
         raise ReleaseError("PRODUCTION_APPROVAL_REQUIRED")
     if operation == "down":
-        # Stopping creates no image; retain offline emergency access and never remove volumes.
+        # 停止不引入新镜像，保留离线应急入口且不删除数据卷。
         operator_checked(ROOT)
         env_file = Path(os.getenv("RELEASE_ENV_FILE") or ROOT / "infra/compose/.env.prod")
         if not env_file.is_file():
@@ -70,6 +71,11 @@ def execute(operation, services=None, extra_env_files=(), api=None, refresh_sour
     except ValueError:
         raise ReleaseError("INVALID_RELEASE_CI_RUN") from None
     manifest = trusted(ROOT, version, run_id=run_id, request=api.request)
+    reviewed = os.getenv("RELEASE_MANIFEST_SHA256")
+    if reviewed:
+        raw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if reviewed != "sha256:" + hashlib.sha256(raw).hexdigest():
+            raise ReleaseError("REVIEWED_RELEASE_MANIFEST_MISMATCH")
     env_file = Path(os.getenv("RELEASE_ENV_FILE") or ROOT / "infra/compose/.env.prod")
     raw_files = os.getenv("RELEASE_COMPOSE_FILES")
     if raw_files:

@@ -40,6 +40,7 @@ class WorkflowTest(unittest.TestCase):
 
     def test_req_p_032_prod_deployment_keeps_approval_and_uses_published_run(self):
         job = self.jobs["deploy-prod"]
+        self.assertIn("vars.PRODUCTION_RELEASE_PROVIDER == 'github'", job["if"])
         self.assertIn("publish-images", job["needs"])
         self.assertEqual("production", job["environment"]["name"])
         self.assertEqual("read", job.get("permissions", {}).get("packages"))

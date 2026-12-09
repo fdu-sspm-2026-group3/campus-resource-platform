@@ -353,6 +353,7 @@ jobs:
       ${{ !cancelled() && needs.quality-gate.result == 'success' &&
           needs.publish-images.result == 'success' &&
           github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+          vars.PRODUCTION_RELEASE_PROVIDER == 'github' &&
           vars.CLOUD_RUNNER_READY == 'true' }}
     timeout-minutes: 60
     concurrency:

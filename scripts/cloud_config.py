@@ -1,4 +1,4 @@
-"""Cloud secret files, explicit image trust and actual Compose safety validation."""
+"""读取云端秘密文件，并验证镜像来源及实际 Compose 隔离。"""
 import ipaddress
 import json
 import os
@@ -46,7 +46,7 @@ def env_values(path):
         key, separator, value = line.partition("=")
         if not separator or not re.fullmatch(r"[A-Z][A-Z0-9_]*", key) or key in values:
             raise Failure("INVALID_CLOUD_ENV_FILE")
-        # Keep values literal and single-line. Compose interpolation is escaped at materialization.
+        # 保留单行字面值，物化 Compose 配置时再转义插值字符。
         if any(character in value for character in ("\x00", "\r", "\n")):
             raise Failure("INVALID_CLOUD_ENV_FILE")
         values[key] = value
@@ -73,7 +73,7 @@ def web_binding(value):
 
 def m1_endpoint_checked(value):
     if value == "":
-        return  # Compose preserves the existing m1-seat default for empty values.
+        return  # 空值沿用 Compose 中的 m1-seat 默认地址。
     try:
         if not isinstance(value, str) or re.search(r"[\s\\?#\x00-\x1f]", value):
             raise ValueError()
@@ -179,12 +179,12 @@ def key_directories(environment):
             directory = directory_checked(raw)
         else:
             directory = outside_checkout(raw)
-            # Root preserves the existing direct ownership/mode check.
+            # root 沿用原有属主和权限位校验。
             secret_file(directory / filename, owner=10001)
         directories.append(directory)
     if directories[0] == directories[1]:
         raise Failure("CLOUD_SECRET_DIRECTORIES_MUST_BE_DISTINCT")
-    # Require environment in the path to prevent test/prod accidentally sharing secrets.
+    # 路径必须包含环境名，避免测试和生产共用秘密。
     if any(environment not in directory.parts for directory in directories):
         raise Failure("CLOUD_SECRET_ENVIRONMENT_MISMATCH")
     if nonroot:
@@ -196,6 +196,24 @@ def key_directories(environment):
 def compose_files(environment):
     return [ROOT / ("infra/compose/docker-compose." + name + ".yml") for name in (
         "base", environment, "cloud", "cloud-" + environment, "identity-key", "identity-receipt-key")]
+
+
+def release_context(child):
+    for key, pattern in (
+            ("RELEASE_REGISTRY_USER", r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"),
+            ("RELEASE_MANIFEST_SHA256", r"sha256:[0-9a-f]{64}")):
+        value = os.getenv(key)
+        if value:
+            if not re.fullmatch(pattern, value):
+                raise Failure("INVALID_CLOUD_RELEASE_CONTEXT")
+            child[key] = value
+    token = os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN")
+    if token:
+        # 重建限定 GitHub 的 helper，不透传可执行命令或可能外发的 extraheader。
+        child.update(GH_TOKEN=token, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never",
+                     GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="credential.helper", GIT_CONFIG_VALUE_0="",
+                     GIT_CONFIG_KEY_1="credential.https://github.com.helper",
+                     GIT_CONFIG_VALUE_1='!f() { echo username=x-access-token; echo password="$GH_TOKEN"; }; f')
 
 
 def configuration(environment):
@@ -230,10 +248,12 @@ def configuration(environment):
     values.update(offline)
     bind = web_binding(values.get("CLOUD_WEB_BIND"))
     directories = key_directories(environment)
-    # Export reviewed literal values; compose shell environment wins over dotenv interpolation.
+    # 只导出经过校验的字面值，Compose 进程环境优先于 dotenv 插值。
     child = {key: value for key, value in os.environ.items() if key in (
         "PATH", "HOME", "TMPDIR", "DOCKER_HOST", "SSH_AUTH_SOCK", "GITHUB_ACTIONS", "GITHUB_ACTOR",
         "GITHUB_TOKEN", "GH_TOKEN", "RELEASE_RUN_ID", "VERSION")}
+    if environment == "prod":
+        release_context(child)
     child.update(values)
     child.update(tokens)
     child.update(POSTGRES_DB_SUFFIX=environment, SPRING_PROFILES_ACTIVE=environment,
