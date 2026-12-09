@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
@@ -71,7 +72,7 @@ class PitRunnerTest(unittest.TestCase):
                 code = runner.main()
             self.assertEqual(code, 1)
             self.assertEqual(process.call_count, 1)
-            kill_group.assert_called_once_with(12345, signal.SIGTERM)
+            kill_group.assert_any_call(12345, signal.SIGTERM)
             summary = json.loads((evidence / "summary.json").read_text())
             self.assertEqual(summary["status"], "FAILED")
             self.assertIn("PIT_PREPARATION_TIMEOUT", summary["reasons"])
@@ -100,6 +101,30 @@ class PitRunnerTest(unittest.TestCase):
         self.assertEqual(followup[:2], base[:2])
         self.assertTrue(set(base[2]).issubset(followup[2]))
         self.assertIn("m2room.api.ApprovalWriterBoundaryTest", followup[2])
+
+    def test_req_p_026_parent_exit_does_not_leave_a_worker_running(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            marker = folder / "worker-still-running"
+            pid_file = folder / "worker.pid"
+            worker = ("import pathlib,signal,time; "
+                      "signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(0.7); "
+                      f"pathlib.Path({str(marker)!r}).write_text('alive'); time.sleep(10)")
+            parent = ("import pathlib,subprocess,sys,time; "
+                      f"child=subprocess.Popen([sys.executable,'-c',{worker!r}]); "
+                      f"pathlib.Path({str(pid_file)!r}).write_text(str(child.pid)); time.sleep(0.1)")
+            try:
+                code = runner.run_bounded([sys.executable, "-c", parent], ROOT, folder / "run.log", 30)
+                self.assertEqual(code, 0)
+                self.assertTrue(pid_file.exists())
+                time.sleep(0.9)
+                self.assertFalse(marker.exists(), "退出后的子进程仍在执行")
+            finally:
+                if pid_file.exists():
+                    try:
+                        os.kill(int(pid_file.read_text()), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
 
 
 if __name__ == "__main__":
