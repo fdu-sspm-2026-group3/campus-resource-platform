@@ -1,29 +1,69 @@
 #!/usr/bin/env python3
-"""Publish exact main-tag source in CI and emit a small immutable release manifest."""
+"""在CI发布准确的主线标签源码，并生成不可变镜像清单。"""
 import sys
 sys.dont_write_bytecode = True
 import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tarfile
 import tempfile
+import time
 from release_artifact import GitHub, PREFIX, listed
 from release_manifest import REPOSITORY, REGISTRY, SERVICES, SOURCE_URL, ReleaseError, refresh, source, validate, validate_image
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def diagnostics(text, environment, input_text):
+    """只输出失败尾部，过滤认证值和终端控制字符。"""
+    text = str(text or "")
+    values = dict(os.environ, **(environment or {}))
+    secrets = [value for key, value in values.items()
+               if re.search(r"TOKEN|PASSWORD|SECRET|CREDENTIAL", key, re.I) and value]
+    if input_text:
+        secrets.append(input_text)
+    for value in sorted(set(secrets), key=len, reverse=True):
+        text = text.replace(value, "<redacted>")
+    text = re.sub(r"(?i)(Bearer\s+|Basic\s+)\S+", r"\1<redacted>", text)
+    text = re.sub(r"(?i)((?:password|token|secret)\s*[=:]\s*)\S+", r"\1<redacted>", text)
+    text = re.sub(r"(https?://)[^/\s:@]+:[^/\s@]+@", r"\1<redacted>@", text)
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text)
+    for line in text[-4000:].splitlines():
+        print("RELEASE_DETAIL " + line, file=sys.stderr, flush=True)
+
+
 def run(arguments, environment=None, input_text=None, timeout=900):
-    try:
-        result = subprocess.run(arguments, env=environment, input=input_text, capture_output=True,
-                                text=True, timeout=timeout)
-        if result.returncode:
+    pushing = arguments[:2] == ["docker", "push"]
+    deadline = time.monotonic() + timeout
+    attempts = 3 if pushing else 1
+    for attempt in range(1, attempts + 1):
+        try:
+            result = subprocess.run(arguments, env=environment, input=input_text, capture_output=True,
+                                    text=True, timeout=max(0.01, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            print("RELEASE_COMMAND_TIMEOUT", file=sys.stderr, flush=True)
+            raise ReleaseError("RELEASE_BUILD_OR_PUSH_FAILED") from None
+        except OSError:
+            print("RELEASE_COMMAND_UNAVAILABLE", file=sys.stderr, flush=True)
+            raise ReleaseError("RELEASE_BUILD_OR_PUSH_FAILED") from None
+        if result.returncode == 0:
+            return result.stdout
+        detail = (result.stderr or "") + "\n" + (result.stdout or "")
+        diagnostics(detail, environment, input_text)
+        # 推送同一镜像可重试；认证失败和构建错误保留原始阻断。
+        transient = re.search(
+            r"(?i)TLS handshake timeout|i/o timeout|connection reset|unexpected EOF|"
+            r"(?<!\d)(?:429|502|503|504)(?!\d)|too many requests|service unavailable", detail)
+        permanent = re.search(r"(?i)denied|unauthorized|forbidden|permission|authentication required", detail)
+        delay = attempt * 2
+        if not pushing or not transient or permanent or attempt == 3 or time.monotonic() + delay >= deadline:
             raise ReleaseError("RELEASE_BUILD_OR_PUSH_FAILED")
-        return result.stdout
-    except (OSError, subprocess.TimeoutExpired):
-        raise ReleaseError("RELEASE_BUILD_OR_PUSH_FAILED") from None
+        print("RELEASE_PUSH_RETRY nextAttempt=" + str(attempt + 1), file=sys.stderr, flush=True)
+        time.sleep(delay)
 
 
 def publish(root, version, output, api=None, run_command=None, refresh_source=None):
@@ -80,7 +120,7 @@ def publish(root, version, output, api=None, run_command=None, refresh_source=No
             child.pop(key, None)
         runner(["docker", "login", "ghcr.io", "-u", username, "--password-stdin"], child, api.token)
         for name in SERVICES:
-            print("BUILD_RELEASE service=" + name, flush=True)
+            print("RELEASE_STEP service=" + name + " phase=build", flush=True)
             reference = REGISTRY + "/" + name + ":" + version
             dockerfile = context / ("infra/docker/web.Dockerfile" if name == "web" else "infra/docker/service.Dockerfile")
             command = ["docker", "build", "-f", str(dockerfile), "-t", reference,
@@ -90,7 +130,9 @@ def publish(root, version, output, api=None, run_command=None, refresh_source=No
             if name != "web":
                 command += ["--build-arg", "SERVICE=" + name]
             runner(command + [str(context)], child)
+            print("RELEASE_STEP service=" + name + " phase=push", flush=True)
             runner(["docker", "push", reference], child)
+            print("RELEASE_STEP service=" + name + " phase=inspect", flush=True)
             try:
                 images = json.loads(runner(["docker", "image", "inspect", reference], child))
                 image = images[0]
