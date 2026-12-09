@@ -33,7 +33,7 @@ class CloudWorkflowTest(unittest.TestCase):
         # 标签推送会跳过 commit；未显式指定状态函数时，Actions 的隐含 success() 为假。
         if not re.search(r"\b(?:always|cancelled|failure|success)\(", condition):
             return False
-        expression = condition.replace("${{", "").replace("}}", "").strip()
+        expression = " ".join(condition.replace("${{", "").replace("}}", "").split())
         values = {
             "needs.quality-gate.result": quality, "needs.publish-images.result": publication,
             "github.event_name": event, "github.ref": ref, "vars.CLOUD_RUNNER_READY": ready,
@@ -81,6 +81,10 @@ class CloudWorkflowTest(unittest.TestCase):
                     self.assertEqual("${{ vars." + key + " }}", steps[0]["env"].get(key))
         self.assertIn("publish-images", jobs["deploy-prod"]["needs"])
         self.assertIn("refs/tags/v", jobs["deploy-prod"]["if"])
+        deployment = next(step for step in jobs["deploy-prod"]["steps"]
+                          if "cloud-deploy-prod" in step.get("run", ""))
+        self.assertEqual("${{ vars.PROD_CLOUD_KEY_PROBE_IMAGE }}",
+                         deployment["env"]["CLOUD_KEY_PROBE_IMAGE"])
         static = "\n".join(s.get("run", "") for s in jobs["static"]["steps"])
         self.assertIn("test-cloud", static)
 

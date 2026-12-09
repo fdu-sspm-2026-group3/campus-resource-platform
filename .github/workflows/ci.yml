@@ -266,7 +266,10 @@ jobs:
     name: 发布标签镜像
     runs-on: ubuntu-latest
     needs: [quality-gate]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # 标签推送会跳过提交检查；依据汇总门禁放行，避免隐含 success() 连带跳过。
+    if: >-
+      ${{ !cancelled() && needs.quality-gate.result == 'success' &&
+          github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -342,7 +345,11 @@ jobs:
     name: 部署到生产环境
     runs-on: [self-hosted, Linux, X64, csp-cloud]
     needs: [quality-gate, publish-images]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.CLOUD_RUNNER_READY == 'true'
+    if: >-
+      ${{ !cancelled() && needs.quality-gate.result == 'success' &&
+          needs.publish-images.result == 'success' &&
+          github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+          vars.CLOUD_RUNNER_READY == 'true' }}
     timeout-minutes: 60
     concurrency:
       group: csp-cloud-deployment
@@ -379,6 +386,7 @@ jobs:
           CLOUD_TOKEN_ENV_FILE: ${{ vars.PROD_CLOUD_TOKEN_ENV_FILE }}
           IDENTITY_KEY_DIRECTORY: ${{ vars.PROD_IDENTITY_KEY_DIRECTORY }}
           IDENTITY_RECEIPT_KEY_DIRECTORY: ${{ vars.PROD_IDENTITY_RECEIPT_KEY_DIRECTORY }}
+          CLOUD_KEY_PROBE_IMAGE: ${{ vars.PROD_CLOUD_KEY_PROBE_IMAGE }}
           COMPOSE_FILES: -f infra/compose/docker-compose.base.yml -f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.cloud.yml -f infra/compose/docker-compose.cloud-prod.yml -f infra/compose/docker-compose.identity-key.yml -f infra/compose/docker-compose.identity-receipt-key.yml
         run: |
           # 云封装保留 make deploy-prod 的可信镜像与审批门禁。
