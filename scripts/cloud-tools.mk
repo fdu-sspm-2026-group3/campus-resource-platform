@@ -150,6 +150,10 @@ cloud-image-probe: ## 仅拉取显式可信registry的完整digest并检查Linux
 .PHONY: test-cloud-production
 test-cloud-production:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_production.py' -v
+.PHONY: test-cloud-release-context
+test-cloud: test-cloud-release-context
+test-cloud-release-context: ## 验证生产发布上下文与限定GitHub的进程认证接线
+	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_release_context.py' -v
 test-cloud-compose:
 	@$(PYTHON) -B -m unittest discover -s infra/tests -p 'test_cloud_compose.py' -v
 
