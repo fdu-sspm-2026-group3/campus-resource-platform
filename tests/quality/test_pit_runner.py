@@ -86,6 +86,7 @@ class PitRunnerTest(unittest.TestCase):
                     patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), \
                     patch.object(runner.subprocess, "check_output", side_effect=["abc123\n", ""]), \
                     patch.object(runner.subprocess, "Popen") as process, \
+                    patch.object(runner.os, "killpg"), \
                     contextlib.redirect_stdout(io.StringIO()):
                 process.return_value.wait.side_effect = [0, 1]
                 runner.main()
