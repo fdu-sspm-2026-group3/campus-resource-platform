@@ -8,7 +8,8 @@ import RuleEditor from './RuleEditor.vue'
 import PersonPicker from '@/shared/components/PersonPicker.vue'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import RoomLabel from '@/shared/components/RoomLabel.vue'
-import { resourceTracePath } from '@/admin/operations/trace-links'
+import { approvalDeliveryPath, resourceTracePath } from '@/admin/operations/trace-links'
+import { actionLabel } from '@/shared/workspace/labels'
 import '@/student/room-booking/booking.css'
 const model = useRoomApproval()
 const { items, total, page, filter, pendingForMe, detail, records, reason, opinion, error, notice, busy, loading, allowed,
@@ -66,6 +67,16 @@ function changeFilter() { page.value = 1; void model.load() }
       <DetailDialog v-if="detail" title="处理教室申请" @close="detail = null">
       <Detail :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
       <RouterLink v-if="resourceTracePath(detail.roomId)" :to="resourceTracePath(detail.roomId)!">查看教室占用来源</RouterLink>
+      <details v-if="records.some(record => approvalDeliveryPath(record.id, detail!.applicantId))">
+        <summary>申请人通知发送记录</summary>
+        <ul>
+          <li v-for="record in records" :key="record.id">
+            <RouterLink v-if="approvalDeliveryPath(record.id, detail.applicantId)" :to="approvalDeliveryPath(record.id, detail.applicantId)!">
+              {{ campusTime(record.occurredAt) }} · {{ actionLabel(record.action) }}通知
+            </RouterLink>
+          </li>
+        </ul>
+      </details>
       <section v-if="detail && model.canOperate(detail)" class="m2-panel m2-form">
         <h2>处理申请 #{{ detail.bookingId }}</h2>
         <fieldset :disabled="busy">

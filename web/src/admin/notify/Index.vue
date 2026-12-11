@@ -13,13 +13,16 @@
  * 为什么把模板与消息放同一页：模板修改立即影响后续发送（服务端不缓存），
  * 并排看才能理解"改了模板之后发出去的是什么"。
  */
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { http } from '@/shared/api/http'
 import MessagePanel from './MessagePanel.vue'
 import TemplatePanel from './TemplatePanel.vue'
 import type { ChannelInfo } from './types'
 
 const tab = ref<'messages' | 'templates'>('messages')
+const route = useRoute()
+watch(() => route?.query.bizKey, key => { if (typeof key === 'string') tab.value = 'messages' })
 const channels = ref<ChannelInfo[]>([])
 
 async function loadChannels() {

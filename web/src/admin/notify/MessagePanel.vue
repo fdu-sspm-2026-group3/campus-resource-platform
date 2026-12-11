@@ -6,7 +6,8 @@
  *
  * 复用后端 3 个消息操作：列表（含筛选与分页）/ 详情 / 取消未发送的定时通知。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { http } from '@/shared/api/http'
 import {
   describe,
@@ -27,14 +28,18 @@ const loading = ref(false)
 const filterBizKey = ref('')
 const filterStatus = ref<'' | MessageStatus>('')
 const filterChannel = ref<'' | Channel>('')
+const route = useRoute()
 
 const detail = ref<Message | null>(null)
 const error = ref('')
 const notice = ref('')
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / size)))
+let request = 0
+let detailRequest = 0
 
 async function load() {
+  const run = ++request
   loading.value = true
   error.value = ''
   try {
@@ -46,12 +51,13 @@ async function load() {
     query.set('size', String(size))
 
     const result = await http.get<MessagePage>(`/api/d/notify/v1/messages?${query.toString()}`)
+    if (run !== request) return
     messages.value = result.items
     total.value = result.total
   } catch (e) {
-    error.value = describe(e)
+    if (run === request) error.value = describe(e)
   } finally {
-    loading.value = false
+    if (run === request) loading.value = false
   }
 }
 
@@ -68,12 +74,14 @@ function goPage(delta: number) {
 }
 
 async function openDetail(message: Message) {
+  const run = ++detailRequest
   error.value = ''
   try {
     // 列表与详情都向服务端取，避免两处口径不一致
-    detail.value = await http.get<Message>(`/api/d/notify/v1/messages/${message.messageId}`)
+    const result = await http.get<Message>(`/api/d/notify/v1/messages/${message.messageId}`)
+    if (run === detailRequest) detail.value = result
   } catch (e) {
-    error.value = describe(e)
+    if (run === detailRequest) error.value = describe(e)
   }
 }
 
@@ -98,7 +106,16 @@ async function cancel(message: Message) {
   }
 }
 
-onMounted(load)
+function applyRoute() {
+  const key = route?.query.bizKey
+  detailRequest++
+  filterBizKey.value = typeof key === 'string' && key.length <= 200 ? key : ''
+  filterStatus.value = ''; filterChannel.value = ''
+  messages.value = []; total.value = 0; detail.value = null; notice.value = ''
+  search()
+}
+onMounted(applyRoute)
+watch(() => route?.query.bizKey, applyRoute)
 
 defineExpose({ reload: load })
 </script>
@@ -106,7 +123,7 @@ defineExpose({ reload: load })
 <template>
   <div>
     <form class="filters" @submit.prevent="search">
-      <input v-model="filterBizKey" class="input" placeholder="按 bizKey 精确匹配" />
+      <input v-model="filterBizKey" class="input" aria-label="按业务键精确匹配" placeholder="按业务键精确匹配" maxlength="200" />
       <select v-model="filterStatus" class="select">
         <option value="">全部状态</option>
         <option value="SCHEDULED">待发送</option>

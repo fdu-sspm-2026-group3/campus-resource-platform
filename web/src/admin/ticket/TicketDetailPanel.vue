@@ -23,7 +23,7 @@ import PersonLabel from '@/shared/components/PersonLabel.vue'
 import BusinessPeople from '@/shared/components/BusinessPeople.vue'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import { actionLabel } from '@/shared/workspace/labels'
-import { resourceTracePath } from '@/admin/operations/trace-links'
+import { resourceTracePath, ticketDeliveryPath } from '@/admin/operations/trace-links'
 import {
   categoryLabels,
   describe,
@@ -185,6 +185,12 @@ async function submit() {
       <p class="ta__desc">{{ detail.description }}</p>
       <p v-if="detail.repairNote" class="ta__note">维修说明：{{ detail.repairNote }}</p>
       <RouterLink v-if="resourceTracePath(detail.roomId, detail.seatId)" :to="resourceTracePath(detail.roomId, detail.seatId)!">查看关联资源状态</RouterLink>
+      <p v-if="detail.dispatchedAt && ticketDeliveryPath(detail.ticketId, 'dispatched')">
+        <RouterLink :to="ticketDeliveryPath(detail.ticketId, 'dispatched')!">查看上报人派单通知</RouterLink>
+      </p>
+      <p v-if="detail.rating && ticketDeliveryPath(detail.ticketId, 'accepted')">
+        <RouterLink :to="ticketDeliveryPath(detail.ticketId, 'accepted')!">查看评价回执</RouterLink>
+      </p>
 
       <div class="ta__dispatch">
         <h3>{{ isReassign ? '改派' : '派单' }}</h3>

@@ -26,3 +26,22 @@ export function sourceRecordPath(source: string, ref: string | null): string | n
   if (source === 'M3_MAINTENANCE' && permitted('/admin/ticket')) return `/admin/ticket?ticketId=${id}`
   return null
 }
+
+function deliveryPath(key: string) {
+  return permitted('/admin/notify') ? `/admin/notify?${new URLSearchParams({ bizKey: key })}` : null
+}
+
+export function approvalDeliveryPath(recordId: number, applicantId: number) {
+  const record = traceId(recordId), applicant = traceId(applicantId)
+  return record && applicant ? deliveryPath(`m2-room:record:${record}:user:${applicant}`) : null
+}
+
+export function ticketDeliveryPath(ticketId: number, kind: 'dispatched' | 'accepted') {
+  const id = traceId(ticketId)
+  return id ? deliveryPath(`M3_NOTIFY:${id}:${kind}`) : null
+}
+
+export function maintenanceDeliveryPath(reservationId: number) {
+  const id = traceId(reservationId)
+  return id ? deliveryPath(`m1:reservation:${id}:maintenance-cancelled`) : null
+}
