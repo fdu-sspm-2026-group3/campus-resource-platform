@@ -41,7 +41,8 @@ export const permissionName: Record<string, string> = {
   IDENTITY_MANAGE: '维护用户与授权', IDENTITY_AUTHORIZE_ANY: '查询其他用户权限',
   AUDIT_SUBMIT: '服务审计上报', AUDIT_READ: '查看操作审计', NOTIFY_ADMIN: '维护通知模板',
   SEAT_BOOK: '预约自习座位', SEAT_STATE_HISTORY_READ: '座位状态追溯',
-  SEAT_VIOLATION_READ_ALL: '查询全校座位违约', ROOM_BOOKING_SUBMIT: '申请整教室',
+  SEAT_VIOLATION_READ_ALL: '查询全校座位违约', SEAT_VIOLATION_RELEASE: '提前解除座位预约限制',
+  ROOM_BOOKING_SUBMIT: '申请整教室',
   ROOM_BOOKING_APPROVE: '审批整教室', FACILITY_ADMIN: '物业管理', SPACE_ADMIN: '维护教室与座位',
   SYSTEM_CONFIG_WRITE: '修改系统参数', STATISTICS_READ: '查看运营统计',
 }
