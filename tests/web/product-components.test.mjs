@@ -212,7 +212,7 @@ test('req_m1_009_reuse_is_operable_inside_the_detail_dialog', async () => {
     assert.deepEqual(writes, [{ reservationId: 23, timeFrom: new Date(`${day}T09:00:00+08:00`).toISOString() }])
     assert.ok(view.text().includes('这个座位在所选时段已被预约'))
     assert.equal(view.find('dialog'), dialog, '冲突后应留在原弹窗内调整')
-    const alternative = view.all('routerlink').find(node => node.props.to?.path === '/student/seat')
+    const alternative = view.all('RouterLink').find(node => node.props.to?.path === '/student/seat')
     assert.deepEqual(alternative?.props.to?.query, {
       from: new Date(`${day}T09:00:00+08:00`).toISOString(),
       to: new Date(`${day}T10:00:00+08:00`).toISOString(),
