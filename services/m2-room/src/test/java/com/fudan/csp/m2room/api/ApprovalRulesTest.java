@@ -10,6 +10,27 @@ import com.fudan.csp.m2room.application.BookingRequest;
 import com.fudan.csp.m2room.infrastructure.BookingSubmissionRepository;
 
 class ApprovalRulesTest extends CompleteWorkflowFixture {
+    @Test void req_m2_003_historyPagesSavedSnapshotsAndRequiresCurrentManagementPermission() throws Exception {
+        var first=rules("history-1",rule("ANY","ANY",1,60,240,5));
+        var second=rules("history-2");
+        long version=first.path("version").asLong();
+        String path="/approval-rules/versions";
+        var page=ok(call(path+"?pageSize=1",HttpMethod.GET,99,null,null),200);
+        assertThat(page.path("total").asLong()).isEqualTo(2);
+        assertThat(page.path("items").size()).isEqualTo(1);
+        assertThat(page.path("items").get(0).path("version")).isEqualTo(second.path("version"));
+        var previous=ok(call(path+"?pageSize=1&page=2",HttpMethod.GET,99,null,null),200);
+        assertThat(previous.path("items").get(0).path("version").asLong()).isEqualTo(version);
+        var saved=ok(call(path+"/"+version,HttpMethod.GET,99,null,null),200);
+        assertThat(saved.path("rules")).isEqualTo(first.path("rules"));
+        assertThat(saved.path("actorId").asLong()).isEqualTo(99);
+        assertThat(saved.path("savedAt").asText()).isEqualTo(NOW.toString());
+        assertThat(saved.path("active").asBoolean(true)).isFalse();
+        error(call(path+"/9999999",HttpMethod.GET,99,null,null),404,"RESOURCE_NOT_FOUND");
+        denyPermission="IDENTITY_MANAGE";
+        error(call(path,HttpMethod.GET,10,null,null),403,"FORBIDDEN_MISSING_PERMISSION");
+        error(call(path+"/"+version,HttpMethod.GET,10,null,null),403,"FORBIDDEN_MISSING_PERMISSION");
+    }
     @Test void req_m2_003_priorityExactAnyAndFrozenMultiLevelSnapshot() throws Exception {
         var selected = rules("config", rule("ANY", "ANY", 1, 1, 240, 9),
                 rule("CLASSROOM", "课程讨论", 10, 60, 60, 3, 7));
@@ -104,7 +125,7 @@ class ApprovalRulesTest extends CompleteWorkflowFixture {
 
     @Test void req_m2_003_historicalLevelGapRejectsSubmissionWithoutReceiptOrWorkflowEffects() throws Exception {
         rules("three-level", rule("ANY", "ANY", 1, 60, 60, 1,2,3));
-        // Historical soft deletion can leave a valid-range but discontinuous chain.
+        // 历史软删除可能留下取值有效但不连续的节点链。
         jdbc.update("UPDATE approval_rule_node SET deleted_at=? WHERE level=2", java.sql.Timestamp.from(NOW));
         assertThat(jdbc.queryForList("SELECT level FROM approval_rule_node WHERE deleted_at IS NULL ORDER BY level",
                 Integer.class)).containsExactly(1, 3);
