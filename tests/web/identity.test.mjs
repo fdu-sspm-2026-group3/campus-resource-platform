@@ -76,8 +76,11 @@ test('req_d_001_user_search_matches_subsequent_pages_and_all_selected_filters', 
     const url = new URL(String(path), 'http://test')
     if (url.pathname.endsWith('/users')) {
       const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('size') ?? 20)
-      reads.push({ page, size })
-      return json({ items: rows.slice(page * size, (page + 1) * size), total: rows.length, page, size })
+      reads.push(Object.fromEntries(url.searchParams))
+      const selected = url.searchParams.get('q') === '共同关键字'
+        && url.searchParams.get('departmentId') === '7' && url.searchParams.get('enabled') === 'false'
+        ? [rows[100]] : rows
+      return json({ items: selected.slice(page * size, (page + 1) * size), total: selected.length, page, size })
     }
     if (url.pathname.endsWith('/departments')) return json({ items: [{ id: 7, name: '计算机学院' }, { id: 8, name: '数学学院' }], total: 2 })
     return json({ items: [], total: 0 })
@@ -96,7 +99,8 @@ test('req_d_001_user_search_matches_subsequent_pages_and_all_selected_filters', 
     assert.match(view.text(), /student100/)
     assert.doesNotMatch(view.text(), /student101|student102/)
     assert.match(view.text(), /共 1 条/)
-    assert.ok(reads.some(read => read.page > 0))
+    assert.equal(reads.length, 2, '一次搜索只读取一页')
+    assert.deepEqual(reads[1], { page: '0', size: '20', q: '共同关键字', departmentId: '7', enabled: 'false' })
   } finally {
     view.app.unmount(); globalThis.fetch = fetch; identitySession.profile.value = null
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
