@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { resolve, dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { mount, nextTick, json } from '../../web/src/admin/operations/test-harness.mjs'
 
 const require = createRequire(resolve('web/package.json'))
 const { createSSRApp } = require('vue')
@@ -58,6 +59,49 @@ test('req_d_002_profile_credentials_are_never_rendered', async () => {
   const html = await render(['IDENTITY_MANAGE'], [], { accessToken: 'private-token-test', passwordHash: 'private-hash-test' })
   assert.ok(!html.includes('private-token-test'))
   assert.ok(!html.includes('private-hash-test'))
+})
+test('req_d_001_user_search_matches_subsequent_pages_and_all_selected_filters', async () => {
+  const Users = (await server.ssrLoadModule('/src/admin/identity/UsersPanel.vue')).default
+  const { identitySession } = await server.ssrLoadModule('/src/shared/auth/session.ts')
+  const fetch = globalThis.fetch, storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
+  identitySession.profile.value = profile(['IDENTITY_MANAGE'])
+  const rows = Array.from({ length: 111 }, (_, i) => ({ id: i + 1, username: `student${i}`, displayName: `测试 ${i}`,
+    departmentId: 7, enabled: true, roleIds: [] }))
+  Object.assign(rows[100], { displayName: '共同关键字', enabled: false })
+  Object.assign(rows[101], { displayName: '共同关键字', departmentId: 8, enabled: false })
+  Object.assign(rows[102], { displayName: '共同关键字' })
+  const reads = []
+  globalThis.fetch = async path => {
+    const url = new URL(String(path), 'http://test')
+    if (url.pathname.endsWith('/users')) {
+      const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('size') ?? 20)
+      reads.push({ page, size })
+      return json({ items: rows.slice(page * size, (page + 1) * size), total: rows.length, page, size })
+    }
+    if (url.pathname.endsWith('/departments')) return json({ items: [{ id: 7, name: '计算机学院' }, { id: 8, name: '数学学院' }], total: 2 })
+    return json({ items: [], total: 0 })
+  }
+  const view = mount(Users, resolve('web/src/admin/identity/UsersPanel.vue'))
+  try {
+    await new Promise(resolve => setTimeout(resolve, 10)); await nextTick()
+    const search = view.find('input')
+    assert.equal(search?.props.type, 'search')
+    search.props['onUpdate:modelValue']('共同关键字')
+    view.all('select')[0].props['onUpdate:modelValue']('7')
+    view.all('select')[1].props['onUpdate:modelValue']('disabled')
+    await nextTick()
+    await view.find('form').props.onSubmit({ preventDefault() {} })
+    await nextTick()
+    assert.match(view.text(), /student100/)
+    assert.doesNotMatch(view.text(), /student101|student102/)
+    assert.match(view.text(), /共 1 条/)
+    assert.ok(reads.some(read => read.page > 0))
+  } finally {
+    view.app.unmount(); globalThis.fetch = fetch; identitySession.profile.value = null
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
+    else delete globalThis.localStorage
+  }
 })
 
 test('req_d_001_same_intent_shares_a_pending_write_and_retries_the_same_key', async () => {
