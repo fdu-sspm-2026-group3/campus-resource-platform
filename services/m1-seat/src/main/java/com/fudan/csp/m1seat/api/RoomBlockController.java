@@ -34,6 +34,13 @@ public class RoomBlockController {
         return service.list(roomId, status, page, size, caller, jwt);
     }
 
+    @GetMapping("/api/m1/v2/room-blocks/maintenance-impact")
+    public RoomBlockService.MaintenanceImpact impact(@RequestParam("roomId") long roomId,
+            @RequestHeader(value = "X-Caller-Service", required = false) String caller,
+            @AuthenticationPrincipal Jwt jwt) {
+        return service.maintenanceImpact(roomId, caller, jwt);
+    }
+
     @PostMapping("/api/m1/v1/room-blocks:release")
     public JsonNode release(@Valid @RequestBody ReleaseRequest q,
             @RequestHeader(value="Idempotency-Key",required=false) String key,

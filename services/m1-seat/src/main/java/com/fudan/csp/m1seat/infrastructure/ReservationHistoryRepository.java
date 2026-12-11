@@ -17,7 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class ReservationHistoryRepository {
     public record Row(long id, long room, long seat, Instant from, Instant to, String status,
-                      Instant checkedInAt, ReservationCreated snapshot) {}
+                      Instant checkedInAt, ReservationCreated snapshot, String maintenanceReason,
+                      Instant maintenanceCancelledAt) {}
     public record Page(List<Row> rows, long total) {}
 
     private static final String WITH_SNAPSHOT = """
@@ -29,7 +30,8 @@ public class ReservationHistoryRepository {
                        (SELECT c.response FROM reservation_cancel_receipt c
                         WHERE c.user_id=b.user_id AND c.reservation_id=b.id
                         ORDER BY c.id LIMIT 1)
-                   )::text AS snapshot
+                   )::text AS snapshot,
+                   %s
             FROM (%s) b
             """;
 
@@ -42,7 +44,11 @@ public class ReservationHistoryRepository {
     }
 
     public Optional<Row> detail(long user, long id) {
-        String sql = WITH_SNAPSHOT.formatted("SELECT * FROM seat_reservation WHERE user_id=? AND id=?");
+        String sql = WITH_SNAPSHOT.formatted("""
+                n.payload->'variables'->>'reason' AS maintenance_reason,
+                n.created_at AS maintenance_cancelled_at
+                """, "SELECT * FROM seat_reservation WHERE user_id=? AND id=?")
+                + " LEFT JOIN seat_maintenance_notice n ON n.reservation_id=b.id AND b.status='CANCELLED'";
         return jdbc.query(sql, this::row, user, id).stream().findFirst();
     }
 
@@ -64,16 +70,20 @@ public class ReservationHistoryRepository {
         String window = "SELECT * FROM seat_reservation" + filter + " ORDER BY time_from DESC,id DESC LIMIT ? OFFSET ?";
         args.add(size);
         args.add(offset);
-        String sql = WITH_SNAPSHOT.formatted(window) + " ORDER BY b.time_from DESC,b.id DESC";
+        String sql = WITH_SNAPSHOT.formatted(
+                "NULL AS maintenance_reason, NULL::timestamptz AS maintenance_cancelled_at", window)
+                + " ORDER BY b.time_from DESC,b.id DESC";
         return new Page(jdbc.query(sql, this::row, args.toArray()), total);
     }
 
     private Row row(ResultSet result, int index) throws SQLException {
         var checkedInAt = result.getTimestamp("checked_in_at");
+        var cancelledAt = result.getTimestamp("maintenance_cancelled_at");
         return new Row(result.getLong("id"), result.getLong("room_id"), result.getLong("seat_id"),
                 result.getTimestamp("time_from").toInstant(), result.getTimestamp("time_to").toInstant(),
                 result.getString("status"), checkedInAt == null ? null : checkedInAt.toInstant(),
-                snapshot(result.getString("snapshot")));
+                snapshot(result.getString("snapshot")), result.getString("maintenance_reason"),
+                cancelledAt == null ? null : cancelledAt.toInstant());
     }
 
     private ReservationCreated snapshot(String value) {
