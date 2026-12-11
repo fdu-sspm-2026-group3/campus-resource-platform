@@ -5,7 +5,6 @@ import { identitySession } from '@/shared/auth/session'
 import { workspaces } from '@/shared/auth/policy'
 import { useOwnProfile } from '@/shared/account/profile'
 import AvatarEditor from '@/shared/account/AvatarEditor.vue'
-import PasswordForm from '@/shared/account/PasswordForm.vue'
 import FormErrors from '@/shared/components/FormErrors.vue'
 import { beforeUnload } from '@/shared/forms/drafts'
 import { http } from '@/shared/api/http'
@@ -54,7 +53,10 @@ onBeforeUnmount(() => { state.dispose(); stopUnload() })
         </fieldset>
       </form>
     </section>
-    <PasswordForm />
+    <section class="csp-card">
+      <h2>账号安全</h2>
+      <RouterLink class="csp-btn" to="/student/account/password">修改密码</RouterLink>
+    </section>
     <section class="csp-card"><h2>校园身份与通知</h2>
       <p>院系：{{ current?.departmentName || '待管理员登记' }} · {{ current?.departmentStatus === 'ASSIGNED' ? '院系已登记' : '尚未登记院系' }}</p>
       <p>院系与教师、审批、维修权限由管理员核验后配置。请提供账号和院系证明；本页不能自行授予身份。</p>
