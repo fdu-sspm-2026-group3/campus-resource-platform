@@ -36,7 +36,8 @@ export function useSeatSearch(prefill?: { from?: unknown; to?: unknown }) {
     loading.value = false; error.value = ''; needsDepartment.value = false
   }, { flush: 'sync' })
   const stopTime = watch([date, hour, duration, immediate], () => {
-    revision++; range.value = null; seats.value = null; selection.value = null
+    revision++; range.value = null; rooms.value = null; seats.value = null; selection.value = null
+    loading.value = false
     prefillNotice.value = ''
   }, { flush: 'sync' })
   const stopFilter = watch([roomId, socket, floor, capacity], () => {
@@ -120,7 +121,7 @@ export function useSeatSearch(prefill?: { from?: unknown; to?: unknown }) {
       range.value = { from: from.toISOString(), to: new Date(from.getTime() + duration.value * 3600_000).toISOString() }
     } catch (failure) { error.value = failure instanceof Error ? failure.message : '请选择有效时段。'; return }
     const version = ++revision
-    loading.value = true; readingRooms = true; seats.value = null
+    loading.value = true; readingRooms = true; rooms.value = null; seats.value = null
     try {
       const result = await readSeat<Room[]>('/rooms?' + new URLSearchParams({ ...range.value! }))
       if (!alive || !currentActor() || revision !== version) return
