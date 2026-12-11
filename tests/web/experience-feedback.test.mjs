@@ -34,6 +34,33 @@ test('req_d_013_notification_read_does_not_imply_business_done_and_empty_filter_
     assert.ok(view.all('button').some(n => n.text.includes('查看全部通知')))
   } finally { view.app.unmount() }
 })
+test('req_d_013_approval_inbox_distinguishes_node_pass_sync_and_confirmed_resource', async () => {
+  session.profile.value = { id: 2, permissions: ['ROOM_BOOKING_SUBMIT'], roles: [] }
+  const make = (id, action, status, level) => ({
+    messageId: `ntf_${id}`, subject: '【教室预约】申请 19 状态更新',
+    body: `申请 19，教室 7。事件：${action}，状态：${status}，当前级别：${level}。预约时间：2026-12-12T01:00:00Z 至 2026-12-12T02:00:00Z。请在教室预约页面查看详情。`,
+    channel: 'LOG', status: 'SENT', createdAt: '2026-12-11T01:00:00Z',
+    businessTarget: { kind: 'room-booking', id: 19 },
+  })
+  globalThis.fetch = async path => String(path).endsWith('/consumer/rooms/7')
+    ? json({ roomId: 7, name: '图书馆讨论室', location: '三楼' })
+    : String(path).includes('/channels') ? json([])
+      : String(path).includes('/preferences') ? json({ channels: [] })
+        : String(path).includes('/delivery-address') ? json({ email: null })
+          : json({ items: [make(1, 'APPROVED', 'PENDING_L2', 2), make(2, 'APPROVED', 'APPROVAL_PENDING_SYNC', 0),
+            make(3, 'SYNC_CONFIRMED', 'APPROVED', 0)], total: 3, unreadCount: 3 })
+  const Page = (await server.ssrLoadModule('/src/student/notifications/Index.vue')).default
+  const view = mount(Page, resolve('web/src/student/notifications/Index.vue'))
+  try {
+    await new Promise(resolve => setTimeout(resolve, 10)); await nextTick()
+    assert.match(view.text(), /第 1 级已通过，等待第 2 级审批/)
+    assert.match(view.text(), /终审通过，正在确认教室/)
+    assert.equal(view.all('h2').filter(node => node.text.includes('教室已为你预留')).length, 1)
+    assert.match(view.text(), /图书馆讨论室/)
+    assert.ok(view.text().includes('09:00') && view.text().includes('10:00'))
+    assert.doesNotMatch(view.text(), /PENDING_L2|2026-12-12T01:00:00Z/)
+  } finally { view.app.unmount() }
+})
 test('req_m1_013_returning_to_booking_history_restores_only_current_actor_page', async () => {
   const { rememberList, restoreList } = await server.ssrLoadModule('/src/shared/navigation/list-state.ts')
   session.profile.value = { id: 2 }
