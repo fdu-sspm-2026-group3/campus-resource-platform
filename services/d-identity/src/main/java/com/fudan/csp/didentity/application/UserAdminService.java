@@ -26,9 +26,10 @@ public class UserAdminService {
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
-    public Map<String,Object> list(long caller,int page,int size) {
+    public Map<String,Object> list(long caller,int page,int size,String q,Long departmentId,boolean unassigned,Boolean enabled) {
         access.require(caller,"IDENTITY_MANAGE"); AdminInputs.page(page,size);
-        return users.list(page,size);
+        if (q!=null && q.length()>128 || departmentId!=null && (departmentId<1 || unassigned)) throw AdminInputs.invalid();
+        return users.list(page,size,q==null ? "" : q.strip(),departmentId,unassigned,enabled);
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)

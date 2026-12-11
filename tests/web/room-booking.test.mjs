@@ -172,3 +172,31 @@ test('req_m2_006_preview_uses_selected_interval_without_write_or_contact', async
   assert.ok(calls.every(c => c.method !== 'POST'))
   model.dispose()
 })
+test('req_m2_002_final_hour_uses_next_day_midnight_for_preview_and_submission', async () => {
+  const model = await state(); fill(model)
+  const html = await renderToString(createSSRApp(Page))
+  const preview = [], writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (path.includes('/room-booking-preview?')) {
+      const query = new URL(path, 'http://test').searchParams
+      preview.push([query.get('from'), query.get('to')])
+      return json({ roomId: 7, maxMinutes: 120, bookable: true, approvalChain: [] })
+    }
+    if (options.method === 'POST') { writes.push(JSON.parse(options.body)); return json(booking, 201) }
+    return json({ ...booking, records: [], items: [], total: 0 })
+  }
+  try {
+    Object.assign(model.form, { date: '2028-02-29', fromHour: '23', toHour: '24' })
+    await model.checkPreview()
+    await model.submit()
+    assert.deepEqual(preview, [['2028-02-29T23:00:00+08:00', '2028-03-01T00:00:00+08:00']])
+    assert.equal(writes[0].date, '2028-02-29')
+    assert.deepEqual([writes[0].timeFrom, writes[0].timeTo], preview[0])
+    assert.equal((html.match(/value="24"/g) ?? []).length, 1)
+    assert.match(html, /次日 00:00/)
+    Object.assign(model.form, { fromHour: '23', toHour: '22' })
+    await model.checkPreview()
+    assert.equal(preview.length, 1)
+    assert.match(model.previewError.value, /结束时间须晚于开始时间/)
+  } finally { model.dispose() }
+})

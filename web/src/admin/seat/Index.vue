@@ -27,7 +27,11 @@ const steps = [{ key: 'basic', label: '基础信息' }, { key: 'opening', label:
       <div class="csp-callout">
         <h3>上线配置清单</h3>
         <p>按基础信息、开放安排、座位管理、申请配置逐步完成。空间、时长和审批流程分别保存，各自成功后才生效。</p>
-        <ul><li v-for="item in readiness" :key="item.label">{{ item.done ? '✓ 已完成' : '○ 待配置' }} · {{ item.label }}</li></ul>
+        <ul><li v-for="item in readiness" :key="item.label">
+          {{ item.done ? '✓ 已完成' : '○ 待配置' }} · {{ item.label }}
+          <span v-if="item.detail">{{ item.detail }}</span>
+        </li></ul>
+        <button v-if="selected && editing" type="button" @click="step = 'opening'">查看开放安排</button>
       </div>
       <nav class="actions" aria-label="房间配置步骤"><button v-for="item in steps" :key="item.key"
         :aria-pressed="step === item.key" @click="step = item.key">{{ item.label }}</button></nav>

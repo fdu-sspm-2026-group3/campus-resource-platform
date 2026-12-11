@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { http } from '@/shared/api/http'
+import { identitySession } from '@/shared/auth/session'
 import { ROOT, directories, describe, useAction } from './ui'
 import Pager from './Pager.vue'
 import type { AdminUser, DirectoryEntry, Page } from './types'
@@ -12,15 +13,42 @@ const username = ref(''), displayName = ref(''), password = ref(''), departmentI
 const enabled = ref(true), roleIds = ref<number[]>([])
 const action = useAction()
 const { busy, error, note } = action
+const filters = reactive({ text: '', department: '', status: '' })
+let applied = { ...filters }
+const searching = ref(false)
+let sequence = 0
+onBeforeUnmount(() => { sequence++ })
 async function load(next = page.value) {
+  const run = ++sequence, actor = identitySession.profile.value?.id
+  const current = () => run === sequence && actor === identitySession.profile.value?.id
   page.value = next; loading.value = true; loadError.value = ''
+  rows.value = []; total.value = 0
   try {
-    const [result, catalog, units] = await Promise.all([http.get<Page<AdminUser>>(ROOT + '/admin/users?page=' + next), directories('roles'), directories('departments')])
-    rows.value = result.items; total.value = result.total
+    const filter = applied
+    searching.value = Boolean(filter.text || filter.department || filter.status)
+    const query = new URLSearchParams({ page: String(next), size: '20' })
+    if (filter.text) query.set('q', filter.text)
+    if (filter.department === 'unassigned') query.set('unassigned', 'true')
+    else if (filter.department) query.set('departmentId', filter.department)
+    if (filter.status) query.set('enabled', String(filter.status === 'enabled'))
+    const [result, catalog, units] = await Promise.all([
+      http.get<Page<AdminUser>>(ROOT + '/admin/users?' + query),
+      directories('roles'), directories('departments'),
+    ])
+    if (!current()) return
     roles.value = catalog.filter(row => !row.serviceOwned); departments.value = units
-    if (!rows.value.length && next > 0) await load(next - 1)
-  } catch (failure) { loadError.value = describe(failure) }
-  finally { loading.value = false }
+    rows.value = result.items; total.value = result.total
+    if (!rows.value.length && next > 0) await load(Math.min(next - 1, Math.max(0, Math.ceil(result.total / 20) - 1)))
+  } catch (failure) { if (current()) loadError.value = describe(failure) }
+  finally { if (current()) loading.value = false }
+}
+function search() {
+  applied = { ...filters, text: filters.text.trim() }
+  return load(0)
+}
+function clearSearch() {
+  Object.assign(filters, { text: '', department: '', status: '' })
+  return search()
 }
 function open(row?: AdminUser) {
   action.open(); editing.value = row?.id ?? null; username.value = row?.username ?? ''
@@ -53,6 +81,19 @@ onMounted(() => load())
 <template>
   <section>
     <div class="identity-toolbar"><h2>用户管理</h2><button :disabled="busy || loading" @click="open()">新增用户</button><button :disabled="busy || loading" @click="load()">刷新</button></div>
+    <form class="form" @submit.prevent="search">
+      <fieldset :disabled="busy || loading">
+        <label>账号或姓名<input v-model="filters.text" type="search" maxlength="128" /></label>
+        <label>筛选院系<select v-model="filters.department">
+          <option value="">全部院系</option><option value="unassigned">未分配院系</option>
+          <option v-for="unit in departments" :key="unit.id" :value="String(unit.id)">{{ unit.name }}</option>
+        </select></label>
+        <label>筛选状态<select v-model="filters.status">
+          <option value="">全部状态</option><option value="enabled">启用</option><option value="disabled">停用</option>
+        </select></label>
+        <div class="actions"><button type="submit">查询用户</button><button type="button" @click="clearSearch">清除筛选</button></div>
+      </fieldset>
+    </form>
     <p v-if="loadError || error" class="error" role="alert">{{ loadError || error }}</p><p v-if="note" class="success" role="status">{{ note }}</p>
     <form v-if="form" class="form" @submit.prevent="save"><h3>{{ editing ? '编辑用户' : '新增用户' }}</h3>
       <fieldset :disabled="busy">
@@ -68,7 +109,7 @@ onMounted(() => load())
     <p v-if="loading" role="status">正在加载用户…</p>
     <div class="table-scroll" tabindex="0" aria-label="数据表格，可横向滚动"><table><thead><tr><th>账号 / 姓名</th><th>院系</th><th>角色</th><th>状态</th><th>操作</th></tr></thead><tbody>
       <tr v-for="row in rows" :key="row.id"><td>{{ row.username }}<br /><span class="muted">{{ row.displayName }}</span></td><td>{{ departments.find(unit => unit.id === row.departmentId)?.name || '未分配' }}</td><td>{{ row.roleIds.map(id => roles.find(role => role.id === id)?.name || id).join('、') || '无角色' }}</td><td>{{ row.enabled ? '启用' : '停用' }}</td><td><div class="actions"><button :disabled="busy" @click="open(row)">编辑</button><button v-if="removeId !== row.id" class="danger" :disabled="busy" @click="removeId = row.id">删除</button><template v-else><button class="danger" :disabled="busy" @click="remove(row)">确认删除</button><button @click="removeId = null">取消</button></template></div></td></tr>
-      <tr v-if="!loading && !rows.length"><td colspan="5">暂无用户</td></tr></tbody></table></div>
+      <tr v-if="!loading && !loadError && !rows.length"><td colspan="5">{{ searching ? '没有符合筛选的用户' : '暂无用户' }}</td></tr></tbody></table></div>
     <Pager :page="page" :total="total" :busy="busy || loading" @change="load" />
   </section>
 </template>

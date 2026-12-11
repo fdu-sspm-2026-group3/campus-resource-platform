@@ -222,6 +222,33 @@ security:
 #   例：/api/m3/v1/tickets  →  /tickets
 # ==============================================================================
 paths:
+  /tickets/{id}/start-impact:
+    get:
+      operationId: previewStartRepairImpact
+      summary: 查询当前指派工单的开工影响
+      x-requirements: [REQ-M3-003, REQ-X-008]
+      description: 要求当前 TICKET_REPAIR，且为该待开工工单的当前被指派人。下游暂不可用时只返回工单号与教室号；没有计数表示未知，不表示零。
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200':
+          description: 开工影响预估，实际取消数量以开工时为准
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticketId, roomId]
+                properties:
+                  ticketId: {type: integer, format: int64, minimum: 1}
+                  roomId: {type: integer, format: int64, minimum: 1}
+                  reservationCount: {type: integer, format: int64, minimum: 0}
+                  checkedAt: {type: string, format: date-time}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+        '404': {description: RESOURCE_NOT_FOUND}
+        '409': {description: ILLEGAL_STATE_TRANSITION}
+        '503': {description: UPSTREAM_UNAVAILABLE}
   /tickets/{id}/participants:
     get:
       operationId: ticketParticipants

@@ -87,6 +87,7 @@ export interface TicketDetail {
   assigneeId?: number | null
   repairNote?: string | null
   roomBlockActive: boolean
+  rating?: { score: number } | null
   createdAt: string
   dispatchedAt?: string | null
   startedAt?: string | null

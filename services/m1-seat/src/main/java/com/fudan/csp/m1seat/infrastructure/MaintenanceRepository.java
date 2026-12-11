@@ -19,6 +19,12 @@ public class MaintenanceRepository {
             ReservationReminderRepository reminders, ReservationAuditRepository audit) {
         this.jdbc=jdbc; this.json=json; this.reminders=reminders; this.audit=audit;
     }
+    public long countImpact(long room, Instant now) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM seat_reservation WHERE room_id=?
+                AND status IN ('RESERVED','CHECKED_IN') AND time_to>?
+                """, Long.class, room, PostgresTimeBounds.floor(now));
+    }
     public List<Long> rooms() {
         return jdbc.queryForList("""
                 SELECT DISTINCT b.room_id FROM seat_reservation b JOIN room_block r ON r.room_id=b.room_id

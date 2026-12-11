@@ -9,7 +9,7 @@ export const { createServer } = await import(pathToFileURL(resolve(dirname(requi
 export const json = (body, status = 200) => new Response(JSON.stringify(body), { status })
 export const profile = permissions => ({ id: 2, username: 'fixture', displayName: '测试用户',
   departmentId: null, roles: ['SYSTEM_ADMIN'], permissions })
-export function mount(Page, filename) {
+export function mount(Page, filename, configure = () => {}) {
   const savedDocument = globalThis.Document, savedShadow = globalThis.ShadowRoot
   globalThis.Document ??= class Document {}
   globalThis.ShadowRoot ??= class ShadowRoot {}
@@ -31,6 +31,10 @@ export function mount(Page, filename) {
   const element = type => ({ type, children: [], props: {}, text: '', parent: null, value: '',
     get options() { return this.children.filter(child => child.type === 'option') },
     selectedIndex: -1,
+    ...(type === 'dialog' ? {
+      showModal() { this.props.open = true },
+      close() { this.props.open = false },
+    } : {}),
     addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {},
     getRootNode: () => ({ activeElement: null }), tagName: type.toUpperCase() })
   const renderer = createRenderer({
@@ -54,6 +58,7 @@ export function mount(Page, filename) {
     if (!this.$options.render && this.$options.__file) compile(this.$options, this.$options.__file)
   } })
   app.provide(Symbol.for('v-scx'), { modules: new Set() })
+  configure(app)
   app.mount(root)
   const nodes = node => [node, ...node.children.flatMap(nodes)]
   const unmount = app.unmount.bind(app)

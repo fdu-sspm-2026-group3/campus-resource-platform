@@ -147,10 +147,12 @@ x-notification-templates:
   M2_WORKFLOW_EVENT:
     caller: m2-room
     requiredVariables: [bookingId, roomId, action, status, level, timeFrom, timeTo]
+    optionalVariables: [roomName]
     description: |
       与M2当前WorkflowEvents实际payload对齐，统一模板支持全部事件。
       不含phone。level无当前节点时调用方提供0。
-      D-notify不推导业务结果或历史来源，收件人与变量完全由M2提供。
+      D-notify 使用事件明确给定的状态渲染原厂默认文案，站内与外部渠道共享已保存正文。
+      roomName 为申请时空间快照，旧事件可省略。自定义模板和已保存消息保持原文。
   TICKET_ASSIGNED:
     caller: m3-ticket
     recipientRole: assigned-repairer
@@ -521,9 +523,17 @@ paths:
       description: |
         按业务键、接收人、状态、渠道过滤通知记录（REQ-D-016）。
         `bizKey` 用于业务侧反查"这条业务动作到底发出去了没有"。
+        `businessKind` 和 `businessId` 必须成对使用且要求当前 NOTIFY_ADMIN。
+        仅关联服务身份可核实、模板和业务键符合已知格式的消息；在分页前应用筛选。
       operationId: listMessages
 
       parameters:
+        - name: businessKind
+          in: query
+          schema: {type: string, enum: [reservation, room-booking, ticket]}
+        - name: businessId
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
         - name: bizKey
           in: query
           required: false

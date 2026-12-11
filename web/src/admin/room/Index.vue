@@ -5,13 +5,15 @@ import { useRoomApproval } from './model'
 import { campusTime, PAGE_SIZE, pending, statuses, statusLabel, syncLabels } from '@/student/room-booking/types'
 import Detail from '@/student/room-booking/Detail.vue'
 import RuleEditor from './RuleEditor.vue'
+import RuleHistory from './RuleHistory.vue'
 import PersonPicker from '@/shared/components/PersonPicker.vue'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import RoomLabel from '@/shared/components/RoomLabel.vue'
+import { businessDeliveryPath, resourceTracePath } from '@/admin/operations/trace-links'
 import '@/student/room-booking/booking.css'
 const model = useRoomApproval()
 const { items, total, page, filter, pendingForMe, detail, records, reason, opinion, error, notice, busy, loading, allowed,
-  manager, targetApprover, transferReason, ruleDraft, ruleVersion, compensations, managementBusy } = model
+  manager, targetApprover, transferReason, ruleDraft, ruleVersion, savedRules, compensations, managementBusy } = model
 const lookupId = ref(0)
 const route = useRoute()
 function openQuery() { const id = Number(route?.query.bookingId); if (Number.isSafeInteger(id) && id > 0) void model.open(id) }
@@ -49,7 +51,8 @@ function changeFilter() { page.value = 1; void model.load() }
       <details v-if="manager" class="m2-panel">
         <summary>流程配置与异常处理</summary>
         <h2>审批规则 <span v-if="ruleVersion">版本 #{{ ruleVersion }}</span></h2>
-        <RuleEditor v-model="ruleDraft" :disabled="managementBusy" />
+        <RuleEditor v-model="ruleDraft" :saved-value="savedRules" :disabled="managementBusy" />
+        <RuleHistory :active-version="ruleVersion" :saved-rules="savedRules" />
         <div class="m2-actions"><button class="csp-btn" :disabled="managementBusy" @click="model.saveRules">保存规则</button>
           <button class="csp-btn" :disabled="managementBusy" @click="model.loadManagement">刷新规则与队列</button></div>
         <h2>待补偿</h2>
@@ -64,6 +67,10 @@ function changeFilter() { page.value = 1; void model.load() }
       </details>
       <DetailDialog v-if="detail" title="处理教室申请" @close="detail = null">
       <Detail :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
+      <RouterLink v-if="resourceTracePath(detail.roomId)" :to="resourceTracePath(detail.roomId)!">查看教室占用来源</RouterLink>
+      <p v-if="businessDeliveryPath('room-booking', detail.bookingId)">
+        <RouterLink :to="businessDeliveryPath('room-booking', detail.bookingId)!">查看本申请的通知发送记录</RouterLink>
+      </p>
       <section v-if="detail && model.canOperate(detail)" class="m2-panel m2-form">
         <h2>处理申请 #{{ detail.bookingId }}</h2>
         <fieldset :disabled="busy">

@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount } from 'vue'
+import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { formatRange, formatTime, hours, localDay, powerLabels } from './seatApi'
 import { useSeatSearch } from './search-model'
-const model = useSeatSearch()
+const model = useSeatSearch(useRoute()?.query)
 const { date, hour, duration, immediate, immediateEnabled, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
-  range, loading, error, booked, saving, writeError, selectedRoom } = model
+  range, loading, error, booked, saving, writeError, selectedRoom, prefillNotice, needsDepartment } = model
 const { roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy } = model
 const { findRooms, findSeats, book } = model
+const roomPicker = ref<HTMLSelectElement | null>(null)
+function focusRoom() { roomPicker.value?.focus() }
 onMounted(() => void model.initialize())
 onBeforeUnmount(model.dispose)
 </script>
@@ -15,9 +18,15 @@ onBeforeUnmount(model.dispose)
   <section class="m1-panel">
     <h2><span class="m1-step">01</span> 查找自习座位</h2>
     <p class="m1-muted">预约时段以北京时间为准。当前最多 {{ maxHours ?? '正在加载' }} 小时，选教室和插座后自动更新座位。</p>
-    <form class="m1-form" @submit.prevent="findRooms">
+    <p v-if="prefillNotice" class="csp-callout" role="status">{{ prefillNotice }}</p>
+    <div v-if="needsDepartment" class="csp-callout" role="status">
+      <strong>登记院系后即可查询座位</strong>
+      <p>当前座位预约需要有效院系。请到个人中心查看账号，联系项目管理员核验并登记院系，办理完成后重新登录。</p>
+      <RouterLink to="/student/account">查看账号和办理说明</RouterLink>
+    </div>
+    <form v-else class="m1-form" @submit.prevent="findRooms">
       <fieldset :disabled="loading || saving">
-        <label v-if="immediateEnabled"><input v-model="immediate" type="checkbox" />立即预约</label>
+        <label v-if="immediateEnabled" class="m1-checkbox"><input v-model="immediate" type="checkbox" /><span>立即预约</span></label>
         <p v-if="immediate" class="m1-muted">确认预约后立即开始，请在 15 分钟内完成签到。</p>
         <div class="m1-fields">
           <label v-if="!immediate">预约日期<input v-model="date" name="bookingDate" type="date" :min="localDay()" required /></label>
@@ -42,13 +51,13 @@ onBeforeUnmount(model.dispose)
     <form v-else class="m1-form" @submit.prevent="findSeats">
       <fieldset :disabled="loading || saving">
         <label>搜索教室<input v-model="roomQuery" type="search" placeholder="教室名称、楼栋或位置" /></label>
-        <label><input v-model="favoritesOnly" type="checkbox" />只看收藏教室</label>
+        <label class="m1-checkbox"><input v-model="favoritesOnly" type="checkbox" /><span>只看收藏教室</span></label>
         <button type="button" class="csp-btn" @click="model.clearFilters">清除筛选</button>
         <p v-if="!filteredRooms.length">没有匹配的教室，可清除筛选或调整时段。</p>
         <label>教室
-          <select v-model="roomId" name="roomId">
+          <select ref="roomPicker" v-model="roomId" name="roomId" :disabled="!filteredRooms.length">
             <option v-for="room in filteredRooms" :key="room.roomId" :value="room.roomId">
-              {{ room.name }} · {{ room.availableSeatCount }} 个可用座位
+              {{ room.name }} · {{ room.availableSeatCount }} 个空位（筛选前）
             </option>
           </select>
         </label>
@@ -81,7 +90,19 @@ onBeforeUnmount(model.dispose)
     <p v-if="booked" class="m1-success" role="status">
       预约成功：{{ booked.roomName }} {{ booked.seatNo }}。<RouterLink to="/student/booking">查看我的安排</RouterLink> · <RouterLink to="/student/checkin">前往签到</RouterLink><br />签到截止 {{ formatTime(booked.checkinDeadline) }}，请到教室输入屏幕签到码。
     </p>
-    <p v-if="seats && !seats.length">没有符合条件的剩余座位。<button class="csp-btn" @click="model.clearFilters">清除插座等筛选</button>也可换教室或时段。</p>
+    <p v-if="seats && selectedRoom && !loading" class="m1-muted" role="status">
+      {{ selectedRoom.name }}：共 {{ selectedRoom.availableSeatCount }} 个空位，符合当前筛选 {{ seats.length }} 个。
+      <span v-if="socket">插座：{{ powerLabels[socket] }}。</span>
+      <span v-if="floor !== ''">楼层：{{ floor }} 层。</span>
+      <span v-if="capacity !== ''">教室至少 {{ capacity }} 个座位。</span>
+    </p>
+    <div v-if="seats && !seats.length">
+      <p>{{ selectedRoom?.availableSeatCount ? '没有座位符合当前筛选。' : '所选教室在这个时段没有空位。' }}</p>
+      <div class="m1-actions">
+        <button v-if="socket" type="button" class="csp-btn" @click="socket = ''">取消插座筛选</button>
+        <button type="button" class="csp-btn" @click="focusRoom">换教室</button>
+      </div>
+    </div>
     <ul v-else-if="seats" class="m1-list m1-seat-grid">
       <li v-for="seat in seats" :key="seat.seatId">
         <h3>{{ seat.seatNo }}</h3>
@@ -101,3 +122,22 @@ onBeforeUnmount(model.dispose)
     </template>
   </section>
 </template>
+
+<style scoped>
+.m1-student label.m1-checkbox {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+}
+.m1-student .m1-checkbox input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+}
+</style>

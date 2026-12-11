@@ -305,6 +305,7 @@ paths:
         状态和 checkedInAt 取当前记录。教室名、座位编号、插座类型及创建时的签到截止优先使用保存的预约快照。
         遗留记录没有快照时，从 D-space 补齐真实展示字段，并按当前签到窗口估算截止；
         无法取得所需数据时返回503。签到操作仍按实时窗口及预约结束时间校验。
+        因维修而取消且保有取消快照时，详情附 maintenanceCancellation；其他取消不返回此字段。
       parameters:
         - {$ref: '#/components/parameters/ReservationId'}
       responses:
@@ -1349,6 +1350,13 @@ components:
       type: object
       required: [reservationId, seatId, roomId, roomName, seatNo, powerSocketType, timeFrom, timeTo, status, checkinDeadline]
       properties:
+        maintenanceCancellation:
+          type: object
+          required: [reason, noViolation, cancelledAt]
+          properties:
+            reason: {type: string, description: 维修取消时保存的原因}
+            noViolation: {type: boolean, const: true}
+            cancelledAt: {type: string, format: date-time}
         reservationId: {$ref: '#/components/schemas/Id'}
         seatId: {$ref: '#/components/schemas/Id'}
         roomId: {$ref: '#/components/schemas/Id'}

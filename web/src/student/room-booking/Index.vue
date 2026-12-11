@@ -7,7 +7,7 @@ import { loadOwnPreferences } from '@/shared/account/preferences'
 import type { Booking } from './types'
 import { rememberList, restoreList, restoreScroll } from '@/shared/navigation/list-state'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
-import { useRoomBooking } from './model'
+import { applicationInterval, useRoomBooking } from './model'
 import { campusTime, PAGE_SIZE, cancellable, statuses, statusLabel, syncLabels } from './types'
 import Detail from './Detail.vue'
 import './booking.css'
@@ -29,14 +29,20 @@ const issues = computed(() => {
   if (!submitted.value) return []
   const values = []
   if (!form.roomId) values.push({ id: 'application-room', label: '教室', message: '请选择教室。' })
-  if (!form.date || Number(form.fromHour) >= Number(form.toHour)) values.push({ id: 'application-date', label: '时段', message: '请选择日期，结束时间须晚于开始时间。' })
+  if (!applicationInterval(form.date, form.fromHour, form.toHour)) values.push({ id: 'application-date', label: '时段', message: '请选择日期，结束时间须晚于开始时间。' })
   if (!form.purpose.trim()) values.push({ id: 'application-purpose', label: '用途', message: '请说明用途。' })
   if (!Number.isInteger(form.expectedAttendees) || form.expectedAttendees < 1 || selectedRoom.value?.capacity && form.expectedAttendees > selectedRoom.value.capacity)
     values.push({ id: 'application-attendees', label: '人数', message: '人数须为正整数且不超过教室容量。' })
   if (!form.contactPhone.trim()) values.push({ id: 'application-phone', label: '联系电话', message: '请填写联系电话。' })
   return values
 })
-function review() { submitted.value = true; if (!issues.value.length) reviewing.value = true }
+function review() {
+  submitted.value = true
+  if (issues.value.length || busy.value) return
+  detail.value = null
+  reviewing.value = true
+  if (!preview.value && !previewBusy.value) void model.checkPreview()
+}
 async function confirmSubmission() {
   await model.submit()
   if (notice.value) { reviewing.value = false; draft.discard() }
@@ -85,7 +91,8 @@ function changeFilter() { page.value = 1; void model.load() }
           <option v-for="room in choices" :key="room.roomId" :value="room.roomId">{{ room.name }} · {{ room.location }}</option></select></label>
         <label>日期<input id="application-date" v-model="form.date" type="date" required /></label>
         <label>开始时间<select v-model="form.fromHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option></select></label>
-        <label>结束时间<select v-model="form.toHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option></select></label>
+        <label>结束时间<select v-model="form.toHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option>
+          <option value="24">24:00（次日 00:00）</option></select></label>
         <label class="m2-wide">用途<textarea id="application-purpose" v-model="form.purpose" required /></label>
         <label>预计人数<input id="application-attendees" v-model.number="form.expectedAttendees" type="number" min="1" step="1" required /></label>
         <label>联系电话<input id="application-phone" v-model="form.contactPhone" type="tel" autocomplete="tel" required /></label>
@@ -99,7 +106,10 @@ function changeFilter() { page.value = 1; void model.load() }
           <button type="button" class="csp-btn" :disabled="previewBusy" @click="model.checkPreview">{{ previewBusy ? '检查中…' : '检查时段与审批流程' }}</button>
           <p v-if="previewError" role="alert">{{ previewError }}</p>
           <template v-if="preview"><p>当前时段可申请，最长 {{ preview.maxMinutes }} 分钟。预检不占用资源，提交时再次校验。</p>
-            <ol><li v-for="node in preview.approvalChain" :key="node.level">第 {{ node.level }} 级 · {{ node.timeoutMinutes }} 分钟处理期限</li></ol></template>
+            <p v-if="preview.ruleVersion">审批规则版本 #{{ preview.ruleVersion }}</p>
+            <p v-else-if="preview.legacyVersion">教室单级流程版本 #{{ preview.legacyVersion }}</p>
+            <ol><li v-for="node in preview.approvalChain" :key="node.level">第 {{ node.level }} 级 ·
+              {{ node.approverDisplayName || `审批人 #${node.approverId}（姓名未确认）` }} · {{ node.timeoutMinutes }} 分钟处理期限</li></ol></template>
         </div>
         <button class="csp-btn m2-wide" type="submit">{{ busy ? '提交中…' : '核对申请' }}</button>
         <button type="button" class="csp-btn" @click="useContact">使用本人资料中的联系电话</button>
@@ -126,15 +136,28 @@ function changeFilter() { page.value = 1; void model.load() }
       <div class="m2-actions"><button class="csp-btn" :disabled="loading || page === 1" @click="changePage(-1)">上一页</button>
         <span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="csp-btn" :disabled="loading || page * PAGE_SIZE >= total" @click="changePage(1)">下一页</button></div>
     </section>
-    <DetailDialog v-if="detail" title="教室申请进度" @close="detail = null">
+    <DetailDialog v-if="detail && !reviewing" title="教室申请进度" @close="detail = null">
       <Detail :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
     </DetailDialog>
-    <DetailDialog v-if="reviewing" title="核对申请信息" @close="reviewing = false">
+    <DetailDialog v-if="reviewing" title="核对申请信息" @close="!busy && (reviewing = false)">
       <dl><dt>教室</dt><dd>{{ selectedRoom?.name }} · {{ selectedRoom?.location }}</dd><dt>日期与时段</dt><dd>{{ form.date }} {{ form.fromHour }}:00–{{ form.toHour }}:00（北京时间）</dd>
         <dt>用途与人数</dt><dd>{{ form.purpose }} · {{ form.expectedAttendees }}人</dd><dt>联系电话</dt><dd>{{ form.contactPhone }}</dd></dl>
       <p>提交后等待审批；预检不占用资源，实际流程以提交时保存的快照为准。</p>
+      <p v-if="previewBusy" role="status">正在检查时段和审批流程…</p>
+      <p v-else-if="previewError" role="alert">{{ previewError }}
+        <button class="csp-btn" type="button" @click="model.checkPreview">重新预检</button>
+      </p>
+      <template v-else-if="preview?.bookable">
+        <h3>当前匹配的审批流程</h3>
+        <p v-if="preview.ruleVersion">审批规则版本 #{{ preview.ruleVersion }}</p>
+        <p v-else-if="preview.legacyVersion">教室单级流程版本 #{{ preview.legacyVersion }}</p>
+        <ol><li v-for="node in preview.approvalChain" :key="node.level">
+          第 {{ node.level }} 级 · {{ node.approverDisplayName || `审批人 #${node.approverId}（姓名未确认）` }} · {{ node.timeoutMinutes }} 分钟处理期限
+        </li></ol>
+        <p>提交后可在申请详情查看实际分派人员。</p>
+      </template>
       <p v-if="error" role="alert">{{ error }}</p>
-      <button class="csp-btn csp-btn-primary" :disabled="busy" :aria-busy="busy" @click="confirmSubmission">确认提交</button>
+      <button class="csp-btn csp-btn-primary" :disabled="busy || previewBusy || !preview?.bookable" :aria-busy="busy" @click="confirmSubmission">确认提交</button>
       <button class="csp-btn" :disabled="busy" @click="reviewing = false">返回修改</button>
     </DetailDialog>
     <DetailDialog v-if="cancellation" title="确认撤销申请" @close="cancellation = null">

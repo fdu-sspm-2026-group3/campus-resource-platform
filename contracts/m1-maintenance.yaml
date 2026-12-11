@@ -17,6 +17,31 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /room-blocks/maintenance-impact:
+    get:
+      operationId: previewMaintenanceImpact
+      summary: 预估整室无限期维修将取消的座位预约数
+      x-requirements: [REQ-X-005, REQ-X-008]
+      description: 仅当前 M3 服务主体配合匹配的调用标头。计入查询时尚未结束的 RESERVED 和 CHECKED_IN 预约，不返回预约或人员清单，不写入任何状态。实际开工重新计算。
+      parameters:
+        - {name: X-Caller-Service, in: header, required: true, schema: {type: string, const: m3-ticket}}
+        - {name: roomId, in: query, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200':
+          description: 查询时刻的估计值
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [roomId, reservationCount, checkedAt]
+                properties:
+                  roomId: {type: integer, format: int64, minimum: 1}
+                  reservationCount: {type: integer, format: int64, minimum: 0}
+                  checkedAt: {type: string, format: date-time}
+        '400': {description: INVALID_ARGUMENT}
+        '401': {description: UNAUTHENTICATED}
+        '403': {description: FORBIDDEN_MISSING_PERMISSION}
+        '503': {description: UPSTREAM_UNAVAILABLE}
   /room-blocks:block:
     post:
       operationId: blockMaintenanceRoomV2

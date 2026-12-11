@@ -76,3 +76,39 @@ test('req_m1_013_search_filters_rooms_by_name_location_and_uses_own_preferences'
     assert.equal(model.socket.value, '')
   } finally { model.dispose(); ownProfileCache.value = null }
 })
+test('req_m2_003_application_confirmation_reads_and_shows_the_selected_approval_chain', async () => {
+  session.profile.value = user(['ROOM_BOOKING_SUBMIT'])
+  const calls = []
+  globalThis.fetch = async (path, options = {}) => {
+    calls.push({ path: String(path), method: options.method })
+    if (String(path).includes('/room-booking-preview?')) return json({ roomId: 1, maxMinutes: 120, bookable: true, ruleVersion: 8,
+      approvalChain: [{ level: 1, approverId: 20, approverDisplayName: '张老师', timeoutMinutes: 30 },
+        { level: 2, approverId: 21, timeoutMinutes: 45 }] })
+    if (String(path).includes('/open-windows')) return json({ windows: [{ from: '00:00', to: '24:00' }] })
+    if (String(path).includes('/consumer/rooms')) return json([{ roomId: 1, name: '活动室', location: '教学楼', active: true }])
+    return json({ items: [], total: 0 })
+  }
+  const Page = (await server.ssrLoadModule('/src/student/room-booking/Index.vue')).default
+  const savedDocument = globalThis.document, savedElement = globalThis.HTMLElement
+  globalThis.document = { activeElement: null }; globalThis.HTMLElement = class HTMLElement {}
+  const view = mount(Page, resolve('web/src/student/room-booking/Index.vue'))
+  try {
+    await settle()
+    view.all('select').find(node => node.props.id === 'application-room').props['onUpdate:modelValue'](1)
+    view.find('textarea').props['onUpdate:modelValue']('课程讨论')
+    view.all('input').find(node => node.props.type === 'tel').props['onUpdate:modelValue']('00000000000')
+    await nextTick()
+    await view.find('form').props.onSubmit({ preventDefault() {} })
+    await settle()
+    assert.equal(calls.filter(call => call.path.includes('/room-booking-preview?')).length, 1)
+    assert.ok(calls.every(call => call.method !== 'POST'))
+    const dialog = view.find('dialog')
+    assert.equal(dialog.props.open, true)
+    assert.ok(view.text().includes('审批规则版本 #8'))
+    assert.ok(view.text().includes('第 1 级 · 张老师 · 30 分钟处理期限'))
+    assert.ok(view.text().includes('第 2 级 · 审批人 #21（姓名未确认） · 45 分钟处理期限'))
+    assert.ok(view.find('button', '确认提交'))
+  } finally {
+    view.app.unmount(); globalThis.document = savedDocument; globalThis.HTMLElement = savedElement
+  }
+})

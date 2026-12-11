@@ -116,8 +116,11 @@ public class MessageService {
         TemplateRenderer.validateDefinition(template.getSubject(), template.getBody(), template.getVariables());
         validateVariables(template, cmd.variables());
 
-        String subject = renderer.render(template.getSubject(), cmd.variables());
-        String body = renderer.render(template.getBody(), cmd.variables());
+        var text = DefaultBusinessCopy.render(actor.service(), cmd.bizKey(), template, cmd.variables(),
+                new DefaultBusinessCopy.Text(renderer.render(template.getSubject(), cmd.variables()),
+                        renderer.render(template.getBody(), cmd.variables())));
+        String subject = text.subject();
+        String body = text.body();
 
         Channel requested = cmd.channel() == null ? Channel.AUTO : cmd.channel();
         var candidates = router.candidates(requested, cmd.recipients());
@@ -140,7 +143,7 @@ public class MessageService {
         entity.setRequestFingerprint(fingerprint);
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);
-        // Preserve the requested schedule even when it is already due; never infer it for an existing row.
+        // 保留原排期，即使已经到期；重放时不从状态倒推。
         entity.setScheduledAt(cmd.scheduledAt());
 
         if (scheduled) {
@@ -203,7 +206,7 @@ public class MessageService {
 
     private CreateResult persistedResult(NotifyMessageEntity entity) {
         NotifyMessageEntity saved = messages.saveAndFlush(entity);
-        // PostgreSQL stores microseconds; return its values so first and replayed receipts agree.
+        // 使用数据库保存的微秒值，保证首次和重放回执一致。
         entityManager.refresh(saved);
         return new CreateResult(toView(saved), false);
     }
@@ -248,14 +251,22 @@ public class MessageService {
 
     @Transactional(readOnly = true)
     public Page<MessageView> search(String bizKey, String status, String channel,
-                                    Long recipientUserId, int page, int size) {
+                                    Long recipientUserId, String businessKind, Long businessId, int page, int size) {
         NotifyActor actor = NotifyActor.current();
+        String reference = null;
+        if (businessKind != null || businessId != null) {
+            if (!actor.admin()) throw NotifyActor.forbidden();
+            if (!NotificationTarget.valid(businessKind, businessId)) {
+                throw new NotifyException(ErrorCode.INVALID_ARGUMENT, 400, "业务类型和正整数编号必须成对提供");
+            }
+            reference = businessKind + ":" + businessId;
+        }
         if (!actor.admin() && actor.service() == null) {
             if (recipientUserId != null && recipientUserId != actor.userId()) throw NotifyActor.forbidden();
             recipientUserId = actor.userId();
         }
         Pageable pageable = PageRequest.of(page, size);
-        return messages.search(bizKey, status, channel, recipientUserId, actor.service(), pageable)
+        return messages.search(bizKey, status, channel, recipientUserId, actor.service(), reference, pageable)
                 .map(entity -> actor.visible(toView(entity)));
     }
 

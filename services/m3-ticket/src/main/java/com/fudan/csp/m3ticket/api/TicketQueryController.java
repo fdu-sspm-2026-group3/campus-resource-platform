@@ -2,6 +2,8 @@ package com.fudan.csp.m3ticket.api;
 
 import com.fudan.csp.m3ticket.application.OutboxQueryService;
 import com.fudan.csp.m3ticket.application.TicketQueryService;
+import com.fudan.csp.m3ticket.application.StartImpactService;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,10 +27,12 @@ public class TicketQueryController {
 
     private final TicketQueryService queries;
     private final OutboxQueryService outboxQueries;
+    private final StartImpactService impact;
 
-    public TicketQueryController(TicketQueryService queries, OutboxQueryService outboxQueries) {
+    public TicketQueryController(TicketQueryService queries, OutboxQueryService outboxQueries, StartImpactService impact) {
         this.queries = queries;
         this.outboxQueries = outboxQueries;
+        this.impact = impact;
     }
 
     /**
@@ -66,6 +70,12 @@ public class TicketQueryController {
 
         return TicketDetailResponse.from(queries.detail(ticketId, ApiGuards.currentUserId(jwt),
                 ApiGuards.isAdmin(jwt)));
+    }
+
+    @GetMapping("/tickets/{id}/start-impact")
+    public StartImpactService.Impact startImpact(@PathVariable("id") long id,
+            @AuthenticationPrincipal Jwt jwt, HttpServletRequest request) {
+        return impact.preview(id, ApiGuards.currentUserId(jwt), (String) request.getAttribute("traceId"));
     }
 
     /** 流转时间线，用于还原完整过程（REQ-M3-009）。 */

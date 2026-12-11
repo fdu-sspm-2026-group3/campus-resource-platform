@@ -14,7 +14,7 @@ public class WorkflowEvents {
     private final ObjectMapper json;
     public WorkflowEvents(JdbcTemplate jdbc, ObjectMapper json) { this.jdbc = jdbc; this.json = json; }
     public void record(long recordId, Instant now) {
-        var r = jdbc.queryForMap("SELECT r.*,b.room_id,b.applicant_id,b.time_from,b.time_to,b.current_level,b.status,"
+        var r = jdbc.queryForMap("SELECT r.*,b.room_id,b.room_name_snapshot,b.applicant_id,b.time_from,b.time_to,b.current_level,b.status,"
                 + "b.cancellation_round FROM approval_record r JOIN room_booking b ON b.id=r.booking_id WHERE r.id=?", recordId);
         long booking = ((Number) r.get("booking_id")).longValue();
         String key = "m2-room:record:" + recordId;
@@ -41,11 +41,13 @@ public class WorkflowEvents {
             var message = json.createObjectNode(); message.put("bizKey", biz);
             message.put("templateCode", "M2_WORKFLOW_EVENT"); message.put("channel", "AUTO");
             message.set("recipients", json.valueToTree(List.of(Map.of("userId", user))));
-            message.set("variables", json.valueToTree(Map.of("bookingId", "" + booking, "roomId", "" + r.get("room_id"),
+            var variables = new HashMap<>(Map.of("bookingId", "" + booking, "roomId", "" + r.get("room_id"),
                     "action", r.get("action").toString(), "status", r.get("to_status").toString(),
                     "level", r.get("current_level") == null ? "0" : r.get("current_level").toString(),
                     "timeFrom", instant(r.get("time_from")).toString(),
-                    "timeTo", instant(r.get("time_to")).toString())));
+                    "timeTo", instant(r.get("time_to")).toString()));
+            if (r.get("room_name_snapshot") instanceof String name && !name.isBlank()) variables.put("roomName", name);
+            message.set("variables", json.valueToTree(variables));
             enqueue(booking, "NOTIFY", biz, message, now);
         }
     }

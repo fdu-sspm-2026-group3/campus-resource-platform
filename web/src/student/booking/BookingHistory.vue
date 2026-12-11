@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { useRoute } from 'vue-router'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
@@ -18,11 +18,14 @@ const detail = ref<Booking | null>(null)
 const action = ref<{ type: 'cancel' | 'reuse'; booking: Booking } | null>(null)
 const date = ref('')
 const hour = ref(8)
+const alternative = ref<{ from: string; to: string } | null>(null)
+const dateField = ref<HTMLInputElement | null>(null)
+const reuseButton = ref<HTMLButtonElement | null>(null)
 const loading = ref(false)
 const loadingDetail = ref(false)
 const error = ref('')
 const success = ref('')
-const { pending: saving, error: writeError, run } = useSeatWrite()
+const { pending: saving, error: writeError, errorCode, run } = useSeatWrite()
 const lastPage = computed(() => Math.max(0, Math.ceil(total.value / size) - 1))
 const route = useRoute()
 const now = ref(Date.now())
@@ -30,6 +33,7 @@ let timer: ReturnType<typeof setInterval>
 let alive = true, listVersion = 0, detailVersion = 0
 const actor = () => identitySession.profile.value?.id
 const current = (id: number | undefined) => alive && id !== undefined && actor() === id
+watch([date, hour], () => { alternative.value = null; writeError.value = '' }, { flush: 'sync' })
 watch(actor, () => {
   listVersion++; detailVersion++; items.value = []; total.value = 0; detail.value = null
   action.value = null; loading.value = false; loadingDetail.value = false
@@ -70,11 +74,26 @@ async function showDetail(booking: Booking) {
 
 function select(type: 'cancel' | 'reuse', booking: Booking) {
   action.value = { type, booking }
-  const next = nextHour()
-  date.value = next.date
-  hour.value = next.hour
+  alternative.value = null
+  if (type === 'reuse') {
+    const next = nextHour()
+    date.value = next.date
+    hour.value = next.hour
+    void nextTick(() => dateField.value?.focus?.())
+  }
   writeError.value = ''
   success.value = ''
+}
+
+function closeDetail() {
+  if (saving.value) return
+  if (action.value?.type === 'reuse') action.value = null
+  detail.value = null
+}
+
+function backToDetail() {
+  action.value = null
+  void nextTick(() => reuseButton.value?.focus?.())
 }
 
 async function confirm() {
@@ -90,6 +109,8 @@ async function confirm() {
     if (detail.value) detail.value = update(detail.value)
     success.value = '预约已取消。'
   } else {
+    if (saving.value) return
+    alternative.value = null
     let timeFrom: string
     try {
       timeFrom = futureStart(date.value, hour.value).toISOString()
@@ -98,9 +119,19 @@ async function confirm() {
       return
     }
     const result = await run<Booking>('/reservations:reuse', { reservationId: id, timeFrom })
-    if (!result || !current(user) || action.value !== selected) return
+    if (!current(user) || action.value !== selected) return
+    if (!result) {
+      if (['SEAT_ALREADY_TAKEN', 'SEAT_BLOCKED_BY_ROOM', 'SEAT_NOT_AVAILABLE'].includes(errorCode.value)) {
+        const duration = Date.parse(selected.booking.timeTo) - Date.parse(selected.booking.timeFrom)
+        const start = Date.parse(timeFrom)
+        if (duration > 0 && duration % 3600_000 === 0 && hour.value + duration / 3600_000 <= 24)
+          alternative.value = { from: timeFrom, to: new Date(start + duration).toISOString() }
+      }
+      return
+    }
     success.value = '再次预约成功：' + result.roomName + ' ' + result.seatNo
     action.value = null
+    detail.value = null
     await load(0)
     return
   }
@@ -152,32 +183,47 @@ onBeforeUnmount(() => {
     </div>
   </section>
 
-  <DetailDialog v-if="detail" title="预约详情" @close="detail = null">
+  <DetailDialog v-if="detail" :title="action?.type === 'reuse' ? '再次预约' : '预约详情'" @close="closeDetail">
     <p>{{ detail.roomName }} · {{ detail.seatNo }} · {{ statusLabels[detail.status] }}</p>
     <p>{{ formatRange(detail.timeFrom, detail.timeTo) }}</p>
     <p v-if="detail.checkedInAt">签到时间 {{ formatTime(detail.checkedInAt) }}</p>
     <p v-if="detail.status === 'RESERVED'">签到截止：<strong>{{ formatTime(detail.checkinDeadline) }}</strong></p>
-    <button class="m1-button" type="button" :disabled="saving" @click="select('reuse', detail)">再次预约</button>
+    <div v-if="detail.status === 'CANCELLED' && detail.maintenanceCancellation" class="csp-callout">
+      <strong>因教室维修取消 · 不计违约</strong>
+      <p>{{ detail.maintenanceCancellation.reason }} · {{ formatTime(detail.maintenanceCancellation.cancelledAt) }}</p>
+    </div>
+    <p v-if="detail.status === 'CANCELLED' && Date.parse(detail.timeFrom) > now">
+      <RouterLink :to="{ path: '/student/seat', query: { from: detail.timeFrom, to: detail.timeTo } }">按原时段找其他座位</RouterLink>
+    </p>
+    <form v-if="action?.type === 'reuse'" class="m1-form" @submit.prevent="confirm">
+      <fieldset :disabled="saving">
+        <p class="m1-muted">沿用原座位和时长，开始时间以北京时间为准。</p>
+        <div class="m1-fields">
+          <label>新预约日期<input ref="dateField" v-model="date" type="date" :min="localDay()" required /></label>
+          <label>新开始时间
+            <select v-model="hour">
+              <option v-for="value in hours" :key="value" :value="value">{{ String(value).padStart(2, '0') }}:00</option>
+            </select>
+          </label>
+        </div>
+        <div class="m1-actions">
+          <button class="m1-button" type="submit">确认再次预约</button>
+          <button class="m1-button m1-secondary" type="button" @click="backToDetail">返回预约详情</button>
+        </div>
+      </fieldset>
+      <RouterLink v-if="alternative" :to="{ path: '/student/seat', query: alternative }">在同一时段换座</RouterLink>
+      <p v-if="writeError" class="m1-error" role="alert">{{ writeError }}</p>
+    </form>
+    <button v-else ref="reuseButton" class="m1-button" type="button" :disabled="saving" @click="select('reuse', detail)">再次预约</button>
   </DetailDialog>
 
-  <section v-if="action" class="m1-panel">
-    <h2>{{ action.type === 'cancel' ? '取消这笔预约？' : '选择新的开始时间' }}</h2>
+  <section v-if="action?.type === 'cancel'" class="m1-panel">
+    <h2>取消这笔预约？</h2>
     <p>{{ action.booking.roomName }} · {{ action.booking.seatNo }}</p>
     <form class="m1-form" @submit.prevent="confirm">
       <fieldset :disabled="saving">
-        <template v-if="action.type === 'reuse'">
-          <p class="m1-muted">沿用原座位和时长，开始时间以北京时间为准。</p>
-          <div class="m1-fields">
-            <label>新预约日期<input v-model="date" type="date" :min="localDay()" required /></label>
-            <label>新开始时间
-              <select v-model="hour">
-                <option v-for="value in hours" :key="value" :value="value">{{ String(value).padStart(2, '0') }}:00</option>
-              </select>
-            </label>
-          </div>
-        </template>
         <div class="m1-actions">
-          <button class="m1-button" type="submit">{{ action.type === 'cancel' ? '确认取消' : '确认再次预约' }}</button>
+          <button class="m1-button" type="submit">确认取消</button>
           <button class="m1-button m1-secondary" type="button" @click="action = null">返回</button>
         </div>
       </fieldset>

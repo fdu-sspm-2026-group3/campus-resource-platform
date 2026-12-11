@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.*;
 
 @Service
 public class RoomBlockService {
+    public record MaintenanceImpact(long roomId, long reservationCount, Instant checkedAt) {}
     private final RoomBlockRepository repository;
     private final RoomBlockCallerPolicy callers;
     private final ReservationCreationRepository roomLocks;
@@ -35,6 +36,13 @@ public class RoomBlockService {
             throw new IllegalArgumentException("教室或分页参数无效");
         }
         return repository.list(roomId, source.orElse(null), status, page, size);
+    }
+
+    public MaintenanceImpact maintenanceImpact(long roomId, String caller, Jwt jwt) {
+        callers.authorize(Source.M3_MAINTENANCE, caller, jwt);
+        if (roomId < 1) throw new IllegalArgumentException("非法教室编号");
+        Instant now = clock.instant();
+        return new MaintenanceImpact(roomId, maintenance.countImpact(roomId, now), now);
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED,timeout=40)

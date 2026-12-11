@@ -93,6 +93,45 @@ class SmtpDeliveryTest {
         assertThat(post("smtp-success", "EMAIL", 12, true).getStatusCode().value()).isEqualTo(200);
         assertThat(SMTP.messages).hasSize(1);
     }
+    @Test void req_d_014_workflowUsesSamePlainLanguageForInboxAndSmtpAndKeepsOldPayloads() throws Exception {
+        var variables = new java.util.HashMap<String, String>(Map.of(
+                "bookingId","18","roomId","7","action","APPROVED","status","APPROVAL_PENDING_SYNC",
+                "level","0","timeFrom","2026-11-26T01:00:00Z","timeTo","2026-11-26T02:00:00Z",
+                "roomName","教学楼 701"));
+        var result = workflowMessage("m2-room:record:9001:user:83", variables, "EMAIL");
+        assertThat(result.getStatusCode().value()).isEqualTo(202);
+        var sent = result.getBody();
+        assertThat(sent.get("subject")).isEqualTo("终审通过，正在确认教室");
+        assertThat((String)sent.get("body")).contains("教学楼 701", "09:00", "10:00", "北京时间")
+                .doesNotContain("APPROVAL_PENDING_SYNC");
+        var mail = new jakarta.mail.internet.MimeMessage(jakarta.mail.Session.getInstance(new java.util.Properties()),
+                new java.io.ByteArrayInputStream(SMTP.messages.get(0).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertThat(mail.getSubject()).isEqualTo(sent.get("subject"));
+        assertThat(mail.getContent().toString().trim()).isEqualTo(sent.get("body"));
+        variables.remove("roomName");
+        variables.put("action","SYNC_CONFIRMED");
+        variables.put("status","APPROVED");
+        var old = workflowMessage("m2-room:record:9002:user:83", variables, "LOG");
+        assertThat(old.getBody()).containsEntry("subject","教室已为你预留");
+        assertThat((String)old.getBody().get("body")).contains("教室 #7");
+        String previous=jdbc.queryForObject("SELECT subject FROM notify_template WHERE code='M2_WORKFLOW_EVENT'",String.class);
+        jdbc.update("UPDATE notify_template SET subject='自定义教室申请 ${bookingId}' WHERE code='M2_WORKFLOW_EVENT'");
+        try {
+            var custom = workflowMessage("m2-room:record:9003:user:83", variables, "LOG");
+            assertThat(custom.getBody()).containsEntry("subject","自定义教室申请 18");
+        } finally {
+            jdbc.update("UPDATE notify_template SET subject=? WHERE code='M2_WORKFLOW_EVENT'",previous);
+        }
+    }
+    private ResponseEntity<Map> workflowMessage(String key, Map<String,String> variables, String channel) {
+        var h = new HttpHeaders();
+        h.setBearerAuth(ID.token(72,"m2-room")); h.set("X-Caller-Service","m2-room");
+        h.set("Idempotency-Key",key);
+        return http.exchange("/api/d/notify/v1/messages",HttpMethod.POST,new HttpEntity<>(Map.of(
+                "bizKey",key,"templateCode","M2_WORKFLOW_EVENT","channel",channel,
+                "recipients",List.of(Map.of("userId",83,"email","recipient83@example.invalid")),
+                "variables",variables),h),Map.class);
+    }
     @Test void req_d_013_autoConsumesPreferenceAndFailureFallsBackWithTrace() {
         FIXED_TIME.set(FALLBACK_TIME);
         var preference = new HttpHeaders(); preference.setBearerAuth(ID.token(32, null));

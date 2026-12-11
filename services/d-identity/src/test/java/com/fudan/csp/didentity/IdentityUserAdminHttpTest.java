@@ -59,6 +59,25 @@ class IdentityUserAdminHttpTest {
                 .andExpect(jsonPath("$.permissions").value(org.hamcrest.Matchers.hasItem("SEAT_BOOK")));
         assertSecretsAbsent();
     }
+    @Test void req_d_006_user_directory_filters_before_counting_and_paging() throws Exception {
+        String admin=admin();
+        long first=created(admin,"directory.first",List.of());
+        long second=created(admin,"directory.second",List.of());
+        long other=created(admin,"directory.third",List.of());
+        write("PUT","/admin/users/"+first,admin,"set-first",update("组员%甲",false)).andExpect(status().isOk());
+        write("PUT","/admin/users/"+second,admin,"set-second",update("组员%乙",false)).andExpect(status().isOk());
+        write("PUT","/admin/users/"+other,admin,"set-other",update("组员乙",false)).andExpect(status().isOk());
+        mvc.perform(get(ROOT+"/admin/users").header("Authorization",admin)
+                .param("q"," % ").param("unassigned","true").param("enabled","false")
+                .param("size","1").param("page","1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2)).andExpect(jsonPath("$.items[0].id").value(second));
+        mvc.perform(get(ROOT+"/admin/users").header("Authorization",admin)
+                .param("q","DIRECTORY.SECOND")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value(second));
+        mvc.perform(get(ROOT+"/admin/users").header("Authorization",admin)
+                .param("unassigned","true").param("departmentId","1")).andExpect(status().isBadRequest());
+    }
+
     @Test void req_d_006_eligiblePeopleExposeOnlyCurrentNamesAndPurposeScopedAccess() throws Exception {
         String admin=admin();
         long id=created(admin,"eligible.approver",List.of(role("SYSTEM_ADMIN")));

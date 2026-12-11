@@ -36,6 +36,7 @@ export interface Booking {
   checkinDeadline: string
   checkedInAt?: string | null
   status: BookingStatus
+  maintenanceCancellation?: { reason: string; noViolation: true; cancelledAt: string }
 }
 export interface BookingPage { items: Booking[]; total: number; page: number; size: number }
 
@@ -69,6 +70,9 @@ export function errorMessage(error: unknown): string {
   switch (error.code) {
     case 'TIMEOUT': return '请求超时，请重试。'
     case 'NETWORK_ERROR': return '连接失败，请检查网络后重试。'
+    case 'CHECKIN_CODE_INVALID': return '签到码无效或已更新。请核对预约教室，重新读取屏幕上的 12 位签到码后重试。'
+    case 'CHECKIN_CODE_ROOM_MISMATCH': return '这是其他教室的签到码。请到预约教室，重新读取屏幕上的 12 位签到码。'
+    case 'CHECKIN_WINDOW_EXPIRED': return '这笔预约已超过签到截止时间，无法补签。请到我的预约刷新处理结果。'
     case 'SEAT_ALREADY_TAKEN': return '这个座位在所选时段已被预约，请更换座位或时间。'
     case 'SEAT_BLOCKED_BY_ROOM': return error.details?.blockSource === 'M3_MAINTENANCE'
       ? '教室在这个时段维修，请更换教室或时间。' : '教室在这个时段已被整室占用，请更换教室或时间。'
@@ -83,10 +87,11 @@ export function errorMessage(error: unknown): string {
 export function useSeatWrite() {
   const pending = ref(false)
   const error = ref('')
+  const errorCode = ref('')
   const attempts = new Map<string, string>()
   let alive = true, version = 0
   const stop = watch(authGeneration, () => {
-    version++; attempts.clear(); pending.value = false; error.value = ''
+    version++; attempts.clear(); pending.value = false; error.value = ''; errorCode.value = ''
   }, { flush: 'sync' })
   const dispose = () => { alive = false; version++; stop(); attempts.clear() }
   if (getCurrentScope()) onScopeDispose(dispose)
@@ -99,7 +104,7 @@ export function useSeatWrite() {
     attempts.set(intent, key)
     const issuedToken = token.value
     pending.value = true
-    error.value = ''
+    error.value = ''; errorCode.value = ''
     try {
       const result = await http.post<T>(base + path, body, { idempotencyKey: key })
       if (!current()) return undefined
@@ -108,6 +113,7 @@ export function useSeatWrite() {
     } catch (failure) {
       if (current()) {
         error.value = errorMessage(failure)
+        errorCode.value = failure instanceof ApiError ? failure.code : ''
         expireSession(failure, issuedToken)
       }
       return undefined
@@ -115,7 +121,7 @@ export function useSeatWrite() {
       if (current()) pending.value = false
     }
   }
-  return { pending, error, run, dispose }
+  return { pending, error, errorCode, run, dispose }
 }
 
 const shanghaiDate = new Intl.DateTimeFormat('en-CA', {

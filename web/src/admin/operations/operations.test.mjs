@@ -1,7 +1,8 @@
 import { test, before, after, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
-import { createServer, createSSRApp, renderToString, json, profile, mount, nextTick } from './test-harness.mjs'
+import { dirname, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createServer, createSSRApp, renderToString, json, profile, mount, nextTick, require } from './test-harness.mjs'
 let server, session
 const fetchBefore = globalThis.fetch, storageBefore = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 before(async () => {
@@ -115,6 +116,15 @@ test('req_m1_010_history_selects_one_seat_before_query_and_keeps_schedule_all_op
     assert.equal(view.find('button', '查询来源').props.disabled, false)
     await view.find('form').props.onSubmit({ preventDefault() {} })
     assert.ok(calls.includes('/api/m1/v1/seat-states/9/history'))
+    const times = view.all('input').filter(input => input.props.type === 'datetime-local')
+    assert.equal(times.length, 2, '管理员应通过北京时间控件选择范围')
+    times[0].props['onUpdate:modelValue']('2026-11-25T08:00')
+    times[1].props['onUpdate:modelValue']('2026-11-25T10:00')
+    await nextTick()
+    await view.find('form').props.onSubmit({ preventDefault() {} })
+    const offset = new URL(calls.filter(path => path.includes('/seat-states/9/history')).at(-1), 'http://test').searchParams
+    assert.equal(offset.get('from'), '2026-11-25T08:00:00+08:00')
+    assert.equal(offset.get('to'), '2026-11-25T10:00:00+08:00')
   } finally { view.app.unmount() }
   session.profile.value = profile(['STATISTICS_READ'])
   const Schedule = (await server.ssrLoadModule('/src/admin/operations/Reservations.vue')).default
@@ -141,4 +151,47 @@ test('req_m1_008_admin_pagination_filter_reset_errors_and_revoked_pending_result
   globalThis.fetch = async () => json({ code: 'UPSTREAM_UNAVAILABLE', message: '名称服务不可用', traceId: 'trace-7' }, 503)
   await model.loadViolations(); assert.ok(model.error.value.includes('名称服务不可用'))
   model.dispose()
+})
+test('req_m1_010_room_trace_opens_from_a_record_and_limits_source_links_to_current_permissions', async () => {
+  session.profile.value = profile(['SEAT_STATE_HISTORY_READ', 'TICKET_DISPATCH'])
+  const file = '/src/admin/operations/StateHistory.vue'
+  const Page = (await server.ssrLoadModule(file)).default
+  const { createRouter, createMemoryHistory } = await import(
+    pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/:pathMatch(.*)*', component: { render: () => null } },
+  ] })
+  await router.push('/admin/operations/history?roomId=7')
+  const urls = []
+  globalThis.fetch = async path => {
+    const url = new URL(path, 'http://fixture')
+    urls.push(url)
+    if (path.endsWith('/consumer/rooms')) return json([{ roomId: 7, name: '测试阅览室', active: true }])
+    if (path.endsWith('/seats')) return json([{ seatId: 9, seatNo: 'A9', active: true }])
+    if (path.includes('/seat-states/9/history')) return json({ seatId: 9, seatNo: 'A9', roomId: 7, records: [] })
+    const source = [
+      { blockId: 1, source: 'M3_MAINTENANCE', sourceRef: '12', reason: '检修空调', status: 'RELEASED' },
+      { blockId: 2, source: 'M2_APPROVAL', sourceRef: '58', reason: '活动申请', status: 'RELEASED' },
+    ]
+    const items = source.filter(item => item.status === url.searchParams.get('status'))
+    return json({ items, total: items.length, page: 0, size: 20 })
+  }
+  const view = mount(Page, 'web' + file, app => app.use(router))
+  const flush = async () => { await new Promise(resolve => setImmediate(resolve)); await nextTick() }
+  try {
+    await flush()
+    const blocks = () => urls.filter(url => url.pathname.endsWith('/room-blocks'))
+    assert.equal(blocks().at(-1)?.searchParams.get('roomId'), '7')
+    assert.equal(blocks().at(-1)?.searchParams.get('status'), 'ACTIVE')
+    assert.ok(!urls.some(url => url.pathname.includes('/seat-states/')), '只有教室编号时不查询座位历史')
+    view.all('select').find(row => row.props['aria-label'] === '占用状态').props['onUpdate:modelValue']('RELEASED')
+    await flush()
+    assert.equal(blocks().at(-1).searchParams.get('status'), 'RELEASED')
+    assert.ok(view.text().includes('检修空调'))
+    assert.ok(view.all('a').some(link => link.props.href === '/admin/ticket?ticketId=12'))
+    assert.ok(!view.all('a').some(link => link.props.href?.startsWith('/admin/room?')))
+    await router.push('/admin/operations/history?roomId=7&seatId=9')
+    await flush()
+    assert.ok(urls.some(url => url.pathname.endsWith('/seat-states/9/history')))
+  } finally { view.app.unmount() }
 })

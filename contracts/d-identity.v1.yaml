@@ -219,10 +219,15 @@ paths:
     description: ADR-0011；仅当前 IDENTITY_MANAGE，普通账号资源不包含专用服务账号。
     get:
       summary: 分页查询普通用户及其当前授权
+      description: 先筛选再按编号升序分页，total 为筛选后总数。q 对账号或显示名做字面包含匹配，不区分大小写。departmentId 不可与 unassigned=true 同用。
       x-requirements: [REQ-D-001, REQ-D-006]
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: q, in: query, schema: { type: string, maxLength: 128 } }
+        - { name: departmentId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: unassigned, in: query, schema: { type: boolean, default: false } }
+        - { name: enabled, in: query, schema: { type: boolean } }
       responses:
         '200': { $ref: '#/components/responses/AdminUsersOk' }
         '400': { $ref: '#/components/responses/BadRequest' }

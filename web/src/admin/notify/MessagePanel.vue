@@ -6,8 +6,11 @@
  *
  * 复用后端 3 个消息操作：列表（含筛选与分页）/ 详情 / 取消未发送的定时通知。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { http } from '@/shared/api/http'
+import { authGeneration } from '@/shared/auth/token'
+import { traceId } from '@/admin/operations/trace-links'
 import {
   describe,
   formatTime,
@@ -27,31 +30,49 @@ const loading = ref(false)
 const filterBizKey = ref('')
 const filterStatus = ref<'' | MessageStatus>('')
 const filterChannel = ref<'' | Channel>('')
+const route = useRoute()
+const businessLabels = { reservation: '座位预约', 'room-booking': '教室申请', ticket: '工单' } as const
+type BusinessKind = keyof typeof businessLabels
+const business = ref<{ kind: BusinessKind; id: string } | null>(null)
+const invalidBusiness = ref(false)
 
 const detail = ref<Message | null>(null)
 const error = ref('')
 const notice = ref('')
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / size)))
+let request = 0
+let detailRequest = 0
 
 async function load() {
+  const run = ++request
+  if (invalidBusiness.value) {
+    error.value = '通知链接缺少有效的业务类型或编号。'
+    loading.value = false
+    return
+  }
   loading.value = true
   error.value = ''
   try {
     const query = new URLSearchParams()
     if (filterBizKey.value.trim()) query.set('bizKey', filterBizKey.value.trim())
+    if (business.value) {
+      query.set('businessKind', business.value.kind)
+      query.set('businessId', business.value.id)
+    }
     if (filterStatus.value) query.set('status', filterStatus.value)
     if (filterChannel.value) query.set('channel', filterChannel.value)
     query.set('page', String(page.value))
     query.set('size', String(size))
 
     const result = await http.get<MessagePage>(`/api/d/notify/v1/messages?${query.toString()}`)
+    if (run !== request) return
     messages.value = result.items
     total.value = result.total
   } catch (e) {
-    error.value = describe(e)
+    if (run === request) error.value = describe(e)
   } finally {
-    loading.value = false
+    if (run === request) loading.value = false
   }
 }
 
@@ -68,12 +89,14 @@ function goPage(delta: number) {
 }
 
 async function openDetail(message: Message) {
+  const run = ++detailRequest
   error.value = ''
   try {
     // 列表与详情都向服务端取，避免两处口径不一致
-    detail.value = await http.get<Message>(`/api/d/notify/v1/messages/${message.messageId}`)
+    const result = await http.get<Message>(`/api/d/notify/v1/messages/${message.messageId}`)
+    if (run === detailRequest) detail.value = result
   } catch (e) {
-    error.value = describe(e)
+    if (run === detailRequest) error.value = describe(e)
   }
 }
 
@@ -84,29 +107,51 @@ async function openDetail(message: Message) {
  * 让使用者看到"为什么不能取消"，而不是静默隐藏。
  */
 async function cancel(message: Message) {
+  const context = request
   error.value = ''
   notice.value = ''
   try {
     const updated = await http.del<Message>(`/api/d/notify/v1/messages/${message.messageId}`, {
       idempotencyKey: `cancel:${message.messageId}`,
     })
+    if (context !== request) return
     notice.value = `已取消 ${updated.messageId}`
     if (detail.value?.messageId === updated.messageId) detail.value = updated
     await load()
   } catch (e) {
-    error.value = describe(e)
+    if (context === request) error.value = describe(e)
   }
 }
 
-onMounted(load)
+function applyRoute() {
+  const key = route?.query.bizKey
+  const kind = route?.query.businessKind, id = traceId(route?.query.businessId)
+  business.value = typeof kind === 'string' && Object.hasOwn(businessLabels, kind) && id
+    ? { kind: kind as BusinessKind, id } : null
+  invalidBusiness.value = (kind !== undefined || route?.query.businessId !== undefined) && !business.value
+  detailRequest++
+  filterBizKey.value = typeof key === 'string' && key.length <= 200 ? key : ''
+  filterStatus.value = ''; filterChannel.value = ''
+  messages.value = []; total.value = 0; detail.value = null; notice.value = ''
+  search()
+}
+onMounted(applyRoute)
+watch(() => [route?.query.bizKey, route?.query.businessKind, route?.query.businessId], applyRoute)
+watch(authGeneration, () => {
+  request++; detailRequest++
+  messages.value = []; total.value = 0; detail.value = null; notice.value = ''; error.value = ''; loading.value = false
+}, { flush: 'sync' })
 
 defineExpose({ reload: load })
 </script>
 
 <template>
   <div>
+    <p v-if="business" class="csp-callout">正在查看 {{ businessLabels[business.kind] }} #{{ business.id }} 的通知发送记录。
+      <RouterLink to="/admin/notify">查看全部记录</RouterLink>
+    </p>
     <form class="filters" @submit.prevent="search">
-      <input v-model="filterBizKey" class="input" placeholder="按 bizKey 精确匹配" />
+      <input v-model="filterBizKey" class="input" aria-label="按业务键精确匹配" placeholder="按业务键精确匹配" maxlength="200" />
       <select v-model="filterStatus" class="select">
         <option value="">全部状态</option>
         <option value="SCHEDULED">待发送</option>

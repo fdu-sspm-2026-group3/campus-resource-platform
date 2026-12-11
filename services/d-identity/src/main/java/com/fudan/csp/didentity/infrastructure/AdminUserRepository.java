@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fudan.csp.didentity.application.AdminMutation;
 import com.fudan.csp.didentity.application.RbacAuthorization;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -37,10 +39,19 @@ public class AdminUserRepository {
         return out;
     }
 
-    public Map<String,Object> list(int page,int size) {
-        long total=jdbc.queryForObject("SELECT count(*) FROM app_user u WHERE "+ORDINARY,Long.class);
-        var ids=jdbc.queryForList("SELECT u.id FROM app_user u WHERE "+ORDINARY+" ORDER BY u.id LIMIT ? OFFSET ?",
-                Long.class,size,(long)page*size);
+    public Map<String,Object> list(int page,int size,String q,Long departmentId,boolean unassigned,Boolean enabled) {
+        var where=new StringBuilder(" FROM app_user u WHERE ").append(ORDINARY);
+        var args=new ArrayList<>();
+        if (!q.isEmpty()) {
+            where.append(" AND (strpos(lower(u.username), lower(?))>0 OR strpos(lower(u.display_name), lower(?))>0)");
+            args.addAll(List.of(q,q));
+        }
+        if (unassigned) where.append(" AND u.department_id IS NULL");
+        if (departmentId!=null) { where.append(" AND u.department_id=?"); args.add(departmentId); }
+        if (enabled!=null) { where.append(" AND u.enabled=?"); args.add(enabled); }
+        long total=jdbc.queryForObject("SELECT count(*)"+where,Long.class,args.toArray());
+        args.add(size); args.add((long)page*size);
+        var ids=jdbc.queryForList("SELECT u.id"+where+" ORDER BY u.id LIMIT ? OFFSET ?",Long.class,args.toArray());
         return Map.of("items",ids.stream().map(this::find).toList(),"total",total,"page",page,"size",size);
     }
 

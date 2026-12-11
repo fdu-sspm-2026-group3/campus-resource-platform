@@ -3,14 +3,25 @@ import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { createIntent } from '@/admin/identity/intent'
 import { describe, PAGE_SIZE, cancellable, root, type Booking, type BookingPage, type TimelineRecord, type SyncPending } from './types'
-import { nextHour } from '@/student/seat/seatApi'
+import { localDay, nextHour, startAt } from '@/student/seat/seatApi'
 type Room = { roomId: number; name: string; location: string; capacity?: number; visibility?: string; roomType?: string; active: boolean }
-type Preview = { roomId: number; maxMinutes: number; bookable: boolean; approvalChain: { level: number; approverId: number; timeoutMinutes: number }[] }
+type Preview = { roomId: number; maxMinutes: number; bookable: boolean; ruleVersion?: number; legacyVersion?: number;
+  approvalChain: { level: number; approverId: number; approverDisplayName?: string; timeoutMinutes: number }[] }
 type Opening = { roomId: number; date: string; available: boolean; windows: { from: string; to: string }[]; exceptionReason?: string | null }
+
+export function applicationInterval(date: string, fromHour: string, toHour: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^(?:[01]\d|2[0-3])$/.test(fromHour)
+    || !/^(?:[01]\d|2[0-4])$/.test(toHour) || fromHour >= toHour) return null
+  const midnight = startAt(date, 0)
+  if (!Number.isFinite(midnight.getTime()) || localDay(midnight) !== date) return null
+  const toDay = toHour === '24' ? localDay(new Date(midnight.getTime() + 86_400_000)) : date
+  return { timeFrom: `${date}T${fromHour}:00:00+08:00`,
+    timeTo: `${toDay}T${toHour === '24' ? '00' : toHour}:00:00+08:00` }
+}
 
 export function useRoomBooking() {
   const initial = nextHour()
-  const fromHour = Math.min(initial.hour, 22)
+  const fromHour = initial.hour
   const form = reactive({ roomId: 0, date: initial.date, fromHour: String(fromHour).padStart(2,'0'),
     toHour: String(fromHour + 1).padStart(2,'0'), purpose: '', expectedAttendees: 1, contactPhone: '' })
   const items = ref<Booking[]>([]), rooms = ref<Room[]>([])
@@ -47,11 +58,13 @@ export function useRoomBooking() {
     if (!canSubmit.value || !form.roomId || !form.date || !form.purpose.trim()) {
       previewError.value = '请选择教室、时段并填写用途后预检。'; return
     }
+    const interval = applicationInterval(form.date, form.fromHour, form.toHour)
+    if (!interval) { previewError.value = '请选择有效日期，结束时间须晚于开始时间。'; return }
     const id = actor(), version = ++previewVersion
     previewBusy.value = true; previewError.value = ''; preview.value = null
     try {
-      const query = new URLSearchParams({ roomId: String(form.roomId), from: `${form.date}T${form.fromHour}:00:00+08:00`,
-        to: `${form.date}T${form.toHour}:00:00+08:00`, purpose: form.purpose.trim() })
+      const query = new URLSearchParams({ roomId: String(form.roomId), from: interval.timeFrom,
+        to: interval.timeTo, purpose: form.purpose.trim() })
       const result = await http.get<Preview>(root + '/room-booking-preview?' + query)
       if (current(id) && version === previewVersion) preview.value = result
     } catch (failure) { if (current(id) && version === previewVersion) previewError.value = describe(failure) }
@@ -84,13 +97,14 @@ export function useRoomBooking() {
     if (selectedRoom.value?.capacity && form.expectedAttendees > selectedRoom.value.capacity) {
       error.value = '预计人数超过所选教室容量，请调整人数或更换教室。'; return
     }
-    if (!form.roomId || !form.date || !form.purpose.trim() || !form.contactPhone.trim()
-        || !Number.isInteger(form.expectedAttendees) || form.expectedAttendees < 1
-        || Number(form.fromHour) >= Number(form.toHour)) { error.value = '请填写完整申请，结束时间须晚于开始时间。'; return }
+    const interval = applicationInterval(form.date, form.fromHour, form.toHour)
+    if (!form.roomId || !interval || !form.purpose.trim() || !form.contactPhone.trim()
+        || !Number.isInteger(form.expectedAttendees) || form.expectedAttendees < 1) {
+      error.value = '请填写完整申请，结束时间须晚于开始时间。'; return
+    }
     const id = actor()
     busy.value = true; error.value = ''; notice.value = ''
-    const body = { roomId: form.roomId, date: form.date,
-      timeFrom: `${form.date}T${form.fromHour}:00:00+08:00`, timeTo: `${form.date}T${form.toHour}:00:00+08:00`,
+    const body = { roomId: form.roomId, date: form.date, ...interval,
       purpose: form.purpose.trim(), expectedAttendees: form.expectedAttendees, contactPhone: form.contactPhone.trim() }
     try {
       const result = await intent.run(body, key => http.post<Booking>(root + '/room-bookings', body, { idempotencyKey: key }))

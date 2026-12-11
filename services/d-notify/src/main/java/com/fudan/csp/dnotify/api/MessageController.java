@@ -96,6 +96,8 @@ public class MessageController {
             @RequestParam(required = false) MessageStatus status,
             @RequestParam(required = false) Channel channel,
             @RequestParam(required = false) Long recipientUserId,
+            @RequestParam(required = false) String businessKind,
+            @RequestParam(required = false) Long businessId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
@@ -103,7 +105,7 @@ public class MessageController {
             throw new NotifyException(ErrorCode.INVALID_ARGUMENT, 400, "分页或业务键参数超出允许范围");
         }
         Page<MessageView> result = service.search(bizKey, status == null ? null : status.name(),
-                channel == null ? null : channel.name(), recipientUserId, page, size);
+                channel == null ? null : channel.name(), recipientUserId, businessKind, businessId, page, size);
         List<MessageResponse> items = result.getContent().stream()
                 .map(MessageResponse::from)
                 .toList();

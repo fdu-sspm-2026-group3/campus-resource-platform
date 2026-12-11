@@ -86,6 +86,35 @@ class MaintenanceHttpTest {
         for (long id : List.of(boundary, past))
             assertThat(jdbc.queryForObject("SELECT status FROM seat_reservation WHERE id=?", String.class, id)).isEqualTo("RESERVED");
     }
+    @Test void req_x_008_maintenance_preview_is_read_only_and_service_scoped() throws Exception {
+        booking(101, NOW, NOW.plusSeconds(3600), "RESERVED");
+        booking(102, NOW.minusSeconds(1800), NOW.plusSeconds(1800), "CHECKED_IN");
+        booking(103, NOW.minusSeconds(3600), NOW, "RESERVED");
+        booking(104, NOW, NOW.plusSeconds(3600), "CANCELLED");
+        String path="/api/m1/v2/room-blocks/maintenance-impact";
+        mvc.perform(get(path).param("roomId","7").header("X-Caller-Service","m3-ticket")
+                .header("Authorization","Bearer "+HTTP.token("300",300))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservationCount").value(2))
+                .andExpect(jsonPath("$.checkedAt").value(NOW.toString()));
+        mvc.perform(get(path).param("roomId","7").header("X-Caller-Service","m3-ticket")
+                .header("Authorization","Bearer "+HTTP.token("900",300))).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM seat_maintenance_notice",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block",Long.class)).isZero();
+    }
+
+    @Test void req_m1_009_maintenance_cancellation_explanation_is_available_to_owner_only() throws Exception {
+        long id=booking(101,NOW,NOW.plusSeconds(3600),"RESERVED");
+        long ordinary=booking(101,NOW.minusSeconds(3600),NOW,"CANCELLED");
+        block("v2","M3_MAINTENANCE","owner-detail",null,null).andExpect(status().isOk());
+        String path="/api/m1/v1/reservations/";
+        mvc.perform(get(path+id).header("Authorization","Bearer "+HTTP.token("900",300)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.maintenanceCancellation.noViolation").value(true))
+                .andExpect(jsonPath("$.maintenanceCancellation.reason").value("业务状态变化"));
+        mvc.perform(get(path+ordinary).header("Authorization","Bearer "+HTTP.token("900",300)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.maintenanceCancellation").doesNotExist());
+        mvc.perform(get(path+id).header("Authorization","Bearer "+HTTP.token("901",300)))
+                .andExpect(status().isNotFound());
+    }
     @Test void req_x_006_v1CompatibleAndCrossVersionKeyRejected() throws Exception {
         long id = booking(101, NOW, NOW.plusSeconds(3600), "RESERVED");
         block("v1", "M3_MAINTENANCE", "old", null, null).andExpect(status().isOk());

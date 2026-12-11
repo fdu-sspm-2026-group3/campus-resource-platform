@@ -149,7 +149,8 @@ abstract class CompleteWorkflowFixture {
                 respond(e, 200, Map.of("allowed", allowed, "reason", allowed ? "ALLOWED" : "DENIED", "matchedRoles", List.of()));
             });
             s.createContext("/identity/configs", e -> respond(e, 200, Map.of("key", "m2.room.7.max-booking-minutes", "value", 240, "version", 1)));
-            s.createContext("/space/rooms", e -> respond(e, 200, Map.of("roomId", 7, "type", "CLASSROOM", "active", true)));
+            s.createContext("/space/rooms", e -> respond(e, 200,
+                    Map.of("roomId", 7, "type", "CLASSROOM", "active", true, "name", "教学楼 701")));
             s.createContext("/m1/availability-check", e -> respond(e, 200, Map.of("roomId", 7, "bookable", true,
                     "conflicts", List.of(), "totalSeats", 2, "occupiedSeats", 0)));
             s.createContext("/m1/room-blocks", e -> {

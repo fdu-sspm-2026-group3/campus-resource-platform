@@ -1,5 +1,6 @@
 package com.fudan.csp.m1seat.application;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fudan.csp.m1seat.api.SearchFailure;
 import com.fudan.csp.m1seat.domain.PowerSocketType;
 import com.fudan.csp.m1seat.domain.ReservationCreated;
@@ -16,9 +17,12 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class ReservationHistoryService {
+    public record MaintenanceCancellation(String reason, boolean noViolation, Instant cancelledAt) {}
     public record Reservation(long reservationId, long seatId, long roomId, String roomName, String seatNo,
                               PowerSocketType powerSocketType, Instant timeFrom, Instant timeTo, String status,
-                              Instant checkinDeadline, Instant checkedInAt) {}
+                              Instant checkinDeadline, Instant checkedInAt,
+                              @JsonInclude(JsonInclude.Include.NON_NULL)
+                              MaintenanceCancellation maintenanceCancellation) {}
     public record Page(List<Reservation> items, int page, int size, long total) {}
 
     private final ReservationHistoryRepository repository;
@@ -63,6 +67,8 @@ public class ReservationHistoryService {
         List<Reservation> result = new ArrayList<>();
         for (var row : rows) {
             ReservationCreated snapshot = row.snapshot();
+            var cancellation = row.maintenanceReason() == null || row.maintenanceCancelledAt() == null ? null
+                    : new MaintenanceCancellation(row.maintenanceReason(), true, row.maintenanceCancelledAt());
             if (snapshot == null) {
                 var seat = legacySeat(seats, row, jwt, trace);
                 var room = legacyRoom(rooms, row, jwt, trace);
@@ -71,11 +77,11 @@ public class ReservationHistoryService {
                 }
                 result.add(new Reservation(row.id(), row.seat(), row.room(), room.name(), seat.number(),
                         seat.socket(), row.from(), row.to(), row.status(),
-                        earlier(row.from().plusSeconds(legacyWindow * 60L), row.to()), row.checkedInAt()));
+                        earlier(row.from().plusSeconds(legacyWindow * 60L), row.to()), row.checkedInAt(), cancellation));
             } else {
                 result.add(new Reservation(row.id(), row.seat(), row.room(), snapshot.roomName(), snapshot.seatNo(),
                         snapshot.powerSocketType(), row.from(), row.to(), row.status(),
-                        earlier(snapshot.checkinDeadline(), row.to()), row.checkedInAt()));
+                        earlier(snapshot.checkinDeadline(), row.to()), row.checkedInAt(), cancellation));
             }
         }
         return List.copyOf(result);

@@ -80,6 +80,24 @@ test('req_d_007_space_read_response_from_old_actor_does_not_populate_new_actor',
   await pending
   assert.deepEqual(state.rooms.value, [])
 })
+test('req_d_007_saved_exception_opening_is_distinct_from_weekly_or_unsaved_rules', async () => {
+  const state = await model()
+  const exception = { date: '2099-07-10', reason: '临时开放', windows: [{ from: '08:00', to: '22:00' }] }
+  const closure = { date: '2099-07-09', reason: '关闭', windows: [] }
+  globalThis.fetch = async path => path.endsWith('/opening-rules') ? json({
+    weeklyOpenWindows: [], openWindowExceptions: [closure, exception],
+  }) : reads(path)
+  try {
+    await state.openRoom(room)
+    assert.equal(state.readiness.value.find(item => item.label === '计划开放窗口').done, true)
+    assert.match(state.readiness.value.find(item => item.label === '计划开放窗口').detail, /未设每周开放.*2099-07-10/)
+    assert.doesNotMatch(state.readiness.value.find(item => item.label === '计划开放窗口').detail, /2099-07-09/)
+    state.form.openWindowExceptions.splice(1, 1)
+    assert.equal(state.readiness.value.find(item => item.label === '计划开放窗口').done, true)
+    session.profile.value = { ...session.profile.value, id: 99 }
+    assert.equal(state.readiness.value.find(item => item.label === '计划开放窗口').done, false)
+  } finally { state.dispose() }
+})
 test('req_d_007_create_and_update_send_real_v2_nullable_department_and_all_rules', async () => {
   const state = await model(), writes = []
   globalThis.fetch = async (path, options = {}) => {

@@ -86,6 +86,150 @@ test('req_m1_009_booking_history_discards_old_login_response', async () => {
     assert.ok(!view.text().includes('旧账号私人预约'))
   } finally { view.app.unmount() }
 })
+test('req_m1_002_seat_search_explains_filtered_empty_results_and_clears_only_socket', async () => {
+  session.profile.value = profile(['SEAT_BOOK'])
+  const Page = (await server.ssrLoadModule('/src/student/seat/SeatSearch.vue')).default
+  const params = []
+  globalThis.fetch = async path => {
+    const url = new URL(String(path), 'http://localhost')
+    if (url.pathname.includes('/configs/')) return json({ key: url.pathname.split('/').at(-1), version: 1, value: 4 })
+    if (url.pathname.endsWith('/reservations:immediate')) return json({ enabled: true })
+    if (url.pathname.endsWith('/rooms')) return json([
+      { roomId: 7, name: '阅览室', location: '三楼', openWindows: [], availableSeatCount: 4 },
+    ])
+    if (url.pathname.endsWith('/available-seats')) {
+      params.push(url.searchParams)
+      return json(url.searchParams.has('powerSocketType') ? [] :
+        [{ seatId: 8, roomId: 7, seatNo: 'A08', floor: 3, roomCapacity: 4, powerSocketType: 'FIXED' }])
+    }
+    return json({ id: session.profile.value.id, preferences: { favoriteRoomIds: [], powerSocketType: '', preferredRoomId: null } })
+  }
+  const view = mount(Page, resolve('web/src/student/seat/SeatSearch.vue'))
+  try {
+    await settle()
+    view.all('select').find(node => node.children.some(option => option.props.value === 'FIXED')).props['onUpdate:modelValue']('RAIL')
+    view.all('input').find(node => node.props.type === 'number' && node.props.placeholder === '不限').props['onUpdate:modelValue'](3)
+    await settle()
+    assert.match(view.text(), /共 4 个空位.*符合当前筛选 0 个/)
+    assert.match(view.text(), /插座：轨道插座/)
+    await view.find('button', '取消插座筛选').props.onClick()
+    await settle()
+    assert.equal(params.at(-1).get('floor'), '3')
+    assert.equal(params.at(-1).has('powerSocketType'), false)
+    assert.equal(params.at(-1).get('from'), params[0].get('from'))
+    assert.match(view.text(), /A08/)
+    assert.match(view.text(), /符合当前筛选 1 个/)
+  } finally { view.app.unmount() }
+})
+test('req_m1_005_checkin_explains_wrong_code_keeps_context_and_shows_success', async () => {
+  session.profile.value = profile(['SEAT_CHECKIN'])
+  const Page = (await server.ssrLoadModule('/src/student/checkin/SeatCheckin.vue')).default
+  const { defineComponent, h, provide, reactive } = require('vue')
+  const { pathToFileURL } = await import('node:url'), { dirname } = await import('node:path')
+  const router = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const Host = defineComponent({ setup() {
+    provide(router.routeLocationKey, reactive({ query: {} })); return {}
+  }, render: () => h(Page) })
+  const now = Date.now()
+  const booking = { reservationId: 7, status: 'RESERVED', roomName: '第三阅览室', seatNo: 'A08',
+    timeFrom: new Date(now - 60_000).toISOString(), checkinDeadline: new Date(now + 600_000).toISOString(),
+    timeTo: new Date(now + 3600_000).toISOString() }
+  const { formatTime } = await server.ssrLoadModule('/src/student/seat/seatApi.ts')
+  const writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (path !== '/api/m1/v1/checkins') return json({ items: [booking] })
+    writes.push(JSON.parse(options.body))
+    return writes.length === 1 ? json({ code: 'CHECKIN_CODE_INVALID', message: '签到请求未满足要求' }, 409)
+      : json({ checkedInAt: new Date(now).toISOString() })
+  }
+  const view = mount(Host, null)
+  try {
+    await settle()
+    const submit = async code => {
+      view.find('input').props['onUpdate:modelValue'](code)
+      await nextTick()
+      await view.find('form').props.onSubmit({ preventDefault() {} })
+      await settle()
+    }
+    await submit('000000000000')
+    assert.match(view.text(), /重新读取.*12 位签到码/)
+    assert.ok(view.text().includes(`签到截止 ${formatTime(booking.checkinDeadline)}`))
+    assert.match(view.text(), /第三阅览室 A08/)
+    await submit('000000000001')
+    assert.deepEqual(writes.map(write => write.reservationId), [7, 7])
+    assert.match(view.text(), /签到成功：第三阅览室 A08/)
+    assert.ok(view.text().includes(`预约结束 ${formatTime(booking.timeTo)}`))
+    assert.ok(view.text().includes('我的预约'))
+  } finally { view.app.unmount() }
+})
+test('req_m1_009_reuse_is_operable_inside_the_detail_dialog', async () => {
+  session.profile.value = profile(['SEAT_BOOK'])
+  const Page = (await server.ssrLoadModule('/src/student/booking/BookingHistory.vue')).default
+  const { defineComponent, h, provide, reactive } = require('vue')
+  const { pathToFileURL } = await import('node:url'), { dirname } = await import('node:path')
+  const router = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const Host = defineComponent({ setup() {
+    provide(router.routeLocationKey, reactive({ query: {} })); return {}
+  }, render: () => h(Page) })
+  const reservation = { reservationId: 23, roomName: '测试阅览室', seatNo: 'A01',
+    timeFrom: '2026-11-27T01:00:00Z', timeTo: '2026-11-27T02:00:00Z',
+    checkinDeadline: '2026-11-27T01:15:00Z', status: 'COMPLETED' }
+  const writes = []
+  globalThis.fetch = async (path, options = {}) => {
+    if (String(path).includes('/reservations?')) return json({ items: [reservation], total: 1, page: 0, size: 20 })
+    if (path === '/api/m1/v1/reservations/23') return json(reservation)
+    if (path === '/api/m1/v1/reservations:reuse' && options.method === 'POST') {
+      writes.push(JSON.parse(options.body))
+      return writes.length === 1 ? json({ code: 'SEAT_ALREADY_TAKEN', message: '座位冲突' }, 409)
+        : json({ ...reservation, reservationId: 24, status: 'RESERVED' }, 201)
+    }
+    throw new Error(`意外的请求：${path}`)
+  }
+  const savedDocument = globalThis.document, savedElement = globalThis.HTMLElement
+  globalThis.document = { activeElement: null }
+  globalThis.HTMLElement = class HTMLElement {}
+  const view = mount(Host, null)
+  try {
+    await settle()
+    await view.find('button', '查看详情').props.onClick()
+    await settle()
+    const dialog = view.find('dialog')
+    assert.equal(dialog?.props.open, true)
+    view.find('button', '再次预约').props.onClick()
+    await settle()
+    assert.equal(writes.length, 0, '进入复用操作时不得直接提交')
+    const form = view.find('form')
+    let container = form?.parent
+    while (container && container !== dialog) container = container.parent
+    assert.ok(container === dialog, '复用表单必须在打开的详情弹窗内，否则无法操作')
+    const day = `${new Date().getUTCFullYear() + 1}-01-02`
+    const date = view.all('input').find(node => node.props.type === 'date')
+    date.props['onUpdate:modelValue'](day)
+    view.find('select').props['onUpdate:modelValue'](9)
+    await nextTick()
+    await form.props.onSubmit({ preventDefault() {} })
+    await settle()
+    assert.deepEqual(writes, [{ reservationId: 23, timeFrom: new Date(`${day}T09:00:00+08:00`).toISOString() }])
+    assert.ok(view.text().includes('这个座位在所选时段已被预约'))
+    assert.equal(view.find('dialog'), dialog, '冲突后应留在原弹窗内调整')
+    const alternative = view.all('RouterLink').find(node => node.props.to?.path === '/student/seat')
+    assert.deepEqual(alternative?.props.to?.query, {
+      from: new Date(`${day}T09:00:00+08:00`).toISOString(),
+      to: new Date(`${day}T10:00:00+08:00`).toISOString(),
+    }, '换座须保留选中的完整时段')
+    view.find('select').props['onUpdate:modelValue'](10)
+    await nextTick()
+    await form.props.onSubmit({ preventDefault() {} })
+    await settle()
+    assert.deepEqual(writes[1], { reservationId: 23, timeFrom: new Date(`${day}T10:00:00+08:00`).toISOString() })
+    assert.ok(view.text().includes('再次预约成功：测试阅览室 A01'))
+    assert.equal(view.find('dialog'), undefined, '成功后关闭详情，显示预约结果')
+  } finally {
+    view.app.unmount()
+    globalThis.document = savedDocument
+    globalThis.HTMLElement = savedElement
+  }
+})
 test('req_d_007_department_choice_uses_named_existing_directory_without_raw_id_entry', async () => {
   session.profile.value = profile(['SPACE_ADMIN', 'IDENTITY_MANAGE'])
   const Page = (await server.ssrLoadModule('/src/shared/components/DepartmentPicker.vue')).default
@@ -101,6 +245,46 @@ test('req_d_007_department_choice_uses_named_existing_directory_without_raw_id_e
     assert.deepEqual(selected, [8])
     assert.equal(view.find('input'), undefined)
   } finally { view.app.unmount() }
+})
+test('req_m3_005_ticket_start_requires_explicit_confirmation_of_existing_booking_impact', async () => {
+  session.profile.value = profile(['TICKET_READ', 'TICKET_REPAIR'])
+  const Page = (await server.ssrLoadModule('/src/student/repair/TicketWorkspace.vue')).default
+  const { defineComponent, h, provide, reactive } = require('vue')
+  const { pathToFileURL } = await import('node:url'), { dirname } = await import('node:path')
+  const router = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const Host = defineComponent({ setup() {
+    provide(router.routeLocationKey, reactive({ query: { ticketId: '19' } })); return {}
+  }, render: () => h(Page) })
+  const ticket = { ticketId: 19, ticketNo: 'T19', status: 'DISPATCHED', roomId: 7, reporterId: 3,
+    assigneeId: 2, roomBlockActive: false, category: 'LIGHTING', createdAt: '2026-11-25T01:00:00Z' }
+  const writes = []
+  let status = ticket.status
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') { writes.push(String(path)); status = 'IN_REPAIR'; return json({}) }
+    if (String(path).endsWith('/tickets/19/start-impact')) return json({
+      ticketId: 19, roomId: 7, reservationCount: 3, checkedAt: '2026-11-25T01:00:00Z',
+    })
+    if (String(path).endsWith('/timeline')) return json({ records: [] })
+    if (String(path).endsWith('/tickets/19')) return json({ ...ticket, status, roomBlockActive: status === 'IN_REPAIR' })
+    return json({ items: [ticket], total: 1 })
+  }
+  const savedDocument = globalThis.document, savedElement = globalThis.HTMLElement
+  globalThis.document = { activeElement: null }; globalThis.HTMLElement = class HTMLElement {}
+  const view = mount(Host, null)
+  try {
+    await settle()
+    await view.find('button', '接单并开工').props.onClick()
+    await settle()
+    assert.deepEqual(writes, [], '必须先说明影响，再由维修人员确认开工')
+    assert.match(view.text(), /整间教室.*取消.*不计违约/)
+    assert.match(view.text(), /预计影响 3 笔预约/)
+    await view.find('button', '确认开工').props.onClick()
+    await settle()
+    assert.deepEqual(writes, ['/api/m3/v1/tickets/19:start'])
+    assert.match(view.text(), /整间教室已暂停使用/)
+  } finally {
+    view.app.unmount(); globalThis.document = savedDocument; globalThis.HTMLElement = savedElement
+  }
 })
 test('req_m1_013_management_home_exposes_dispatch_and_independent_sync_tasks', async () => {
   session.profile.value = profile(['TICKET_MANAGE', 'IDENTITY_MANAGE'])
