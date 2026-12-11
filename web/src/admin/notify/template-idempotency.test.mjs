@@ -1,7 +1,8 @@
 import { before, after, afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resolve } from 'node:path'
-import { createServer, json, mount, nextTick } from '../operations/test-harness.mjs'
+import { dirname, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createServer, json, mount, nextTick, require } from '../operations/test-harness.mjs'
 let server
 const originalFetch = globalThis.fetch
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
@@ -76,5 +77,27 @@ test('req_d_014_actual_vue_edit_retry_and_success_have_stable_distinct_intents',
     assert.ok(v.text().includes('已更新'))
     await submit(v); assert.notEqual(writes[4].key, writes[3].key)
     assert.equal(writes.length, 5)
+  } finally { v.app.unmount() }
+})
+test('req_d_016_notification_lookup_uses_the_exact_key_from_business_navigation', async () => {
+  const Page = (await server.ssrLoadModule('/src/admin/notify/MessagePanel.vue')).default
+  const { createRouter, createMemoryHistory } = await import(
+    pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { path: '/admin/notify', component: Page },
+  ] })
+  await router.push('/admin/notify?bizKey=m1%3Areservation%3A23%3Amaintenance-cancelled')
+  const calls = []
+  globalThis.fetch = async path => { calls.push(new URL(path, 'http://fixture')); return json({ items: [], total: 0 }) }
+  const v = mount(Page, 'web/src/admin/notify/MessagePanel.vue', app => app.use(router))
+  try {
+    await nextTick()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].searchParams.get('bizKey'), 'm1:reservation:23:maintenance-cancelled')
+    assert.equal(v.find('input').value, 'm1:reservation:23:maintenance-cancelled')
+    await router.push('/admin/notify?bizKey=M3_NOTIFY%3A42%3Adispatched')
+    await nextTick()
+    assert.equal(calls.at(-1).searchParams.get('bizKey'), 'M3_NOTIFY:42:dispatched')
+    assert.ok(v.text().includes('没有匹配的通知记录'))
   } finally { v.app.unmount() }
 })
