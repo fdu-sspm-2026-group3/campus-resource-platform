@@ -58,7 +58,8 @@ paths:
       description: |
         调用人须当前ROOM_BOOKING_SUBMIT。只读、不写申请和副作用，使用已有M1
         可用性与M2规则选择器，最终提交仍重新校验。返回当前时长及流程节点，
-        不返回审批人联系方式。缺少配置/规则或冲突使用现有错误码，不假定可申请。
+        返回匹配版本，可返回命中节点的当前显示名，不返回联系方式。
+        缺少配置/规则或冲突使用现有错误码，不假定可申请。
         起止时刻与正式提交一致，必须为上海时区整点且开始早于结束。
       parameters:
         - {name: roomId, in: query, required: true, schema: {type: integer, minimum: 1}}
@@ -78,6 +79,9 @@ paths:
                   room: {type: object, additionalProperties: true}
                   maxMinutes: {type: integer, minimum: 60}
                   bookable: {type: boolean}
+                  ruleVersion: {$ref: "#/components/schemas/Id"}
+                  ruleId: {$ref: "#/components/schemas/Id"}
+                  legacyVersion: {$ref: "#/components/schemas/Id"}
                   approvalChain:
                     type: array
                     items:
@@ -86,6 +90,7 @@ paths:
                       properties:
                         level: {type: integer}
                         approverId: {type: integer}
+                        approverDisplayName: {type: string, minLength: 1}
                         timeoutMinutes: {type: integer}
         '400': {description: INVALID_ARGUMENT}
         '401': {description: UNAUTHENTICATED}
@@ -129,6 +134,53 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /approval-rules/versions:
+    get:
+      operationId: listRoomApprovalRuleVersionsV2
+      description: 当前 IDENTITY_MANAGE；新版本优先，包含切换为单级教室配置时保存的空规则版本。
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+        - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: 已保存版本分页
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, pageSize, total]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/RuleHistoryEntry"}}
+                  page: {type: integer, minimum: 1}
+                  pageSize: {type: integer, minimum: 1, maximum: 100}
+                  total: {type: integer, format: int64, minimum: 0}
+        '400': {$ref: "#/components/responses/BadRequest"}
+        '401': {$ref: "#/components/responses/Unauthorized"}
+        '403': {$ref: "#/components/responses/Forbidden"}
+        '503': {$ref: "#/components/responses/Unavailable"}
+  /approval-rules/versions/{version}:
+    get:
+      operationId: getRoomApprovalRuleVersionV2
+      description: 当前 IDENTITY_MANAGE；只读历史规则。
+      parameters:
+        - {name: version, in: path, required: true, schema: {$ref: "#/components/schemas/Id"}}
+      responses:
+        '200':
+          description: 历史快照及保存信息
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: "#/components/schemas/RuleHistoryEntry"}
+                  - type: object
+                    required: [rules]
+                    properties:
+                      rules: {type: array, items: {$ref: "#/components/schemas/Rule"}}
+        '400': {$ref: "#/components/responses/BadRequest"}
+        '401': {$ref: "#/components/responses/Unauthorized"}
+        '403': {$ref: "#/components/responses/Forbidden"}
+        '404': {$ref: "#/components/responses/NotFound"}
+        '503': {$ref: "#/components/responses/Unavailable"}
   /room-bookings:
     post:
       operationId: submitRoomBookingV2
@@ -320,6 +372,14 @@ components:
       description: "INTERNAL_ERROR，不泄露堆栈SQL或凭据"
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
+    RuleHistoryEntry:
+      type: object
+      required: [version, active, savedAt]
+      properties:
+        version: {$ref: "#/components/schemas/Id"}
+        active: {type: boolean}
+        savedAt: {type: string, format: date-time}
+        actorId: {$ref: "#/components/schemas/Id"}
     Id: { type: integer, format: int64, minimum: 1 }
     Status:
       type: string
