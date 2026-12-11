@@ -3,11 +3,14 @@ import { computed, onMounted } from 'vue'
 import { identitySession } from '@/shared/auth/session'
 import { useNotifications } from './model'
 import { notificationPath } from '@/shared/api/notifications'
+import RoomLabel from '@/shared/components/RoomLabel.vue'
+import { approvalMessage } from './approval-message'
 import './notifications.css'
 const { items, total, unreadCount, page, unreadOnly, loading, saving, reading, channels, available,
   error, notice, preferenceError, channelError, preferencesLoaded, deliveryEmail, addressError, addressLoaded,
   addressSaving, load, read, savePreferences, saveDeliveryAddress, choosePage, filterUnread } = useNotifications()
 const emailEnabled = computed(() => available.value.some(channel => channel.channel === 'EMAIL' && channel.enabled))
+const messages = computed(() => items.value.map(item => ({ item, approval: approvalMessage(item) })))
 const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
 const targetPath = (target: Parameters<typeof notificationPath>[0]) =>
   notificationPath(target, identitySession.profile.value?.permissions ?? [])
@@ -33,10 +36,13 @@ onMounted(() => { void load() })
       <button v-if="unreadOnly" type="button" @click="unreadOnly = false; filterUnread()">查看全部通知</button>
       <RouterLink v-else to="/student/home">返回工作台</RouterLink></p>
     <ol class="notification-list">
-      <li v-for="item in items" :key="item.messageId">
-        <article :aria-label="item.subject">
-          <h2>{{ item.subject }}</h2>
-          <p class="notification-body">{{ item.body }}</p>
+      <li v-for="{ item, approval } in messages" :key="item.messageId">
+        <article :aria-label="approval?.title ?? item.subject">
+          <h2>{{ approval?.title ?? item.subject }}</h2>
+          <p v-if="approval" class="notification-body">
+            申请 #{{ item.businessTarget?.id }} · <RoomLabel :room-id="approval.roomId" /><br />{{ approval.time }}
+          </p>
+          <p v-else class="notification-body">{{ item.body }}</p>
           <p class="notification-meta">
             {{ time(item.createdAt) }} · {{ item.readAt ? '已读' : '未读' }} ·
             {{ item.channel === 'EMAIL' ? '邮件' : '站内通知' }}
