@@ -16,6 +16,7 @@ export function useRoomApproval() {
   const manager = computed(() => identitySession.profile.value?.permissions.includes('IDENTITY_MANAGE') ?? false)
   const targetApprover = ref(0), transferReason = ref('')
   const ruleDraft = ref('{"rules":[]}'), ruleVersion = ref<number | null>(null)
+  const savedRules = ref<string>()
   const compensations = ref<Compensation[]>([]), managementBusy = ref(false)
   const intent = createIntent(), transferIntent = createIntent(), rulesIntent = createIntent(), retryIntent = createIntent()
   let alive = true, listVersion = 0, detailVersion = 0
@@ -104,7 +105,8 @@ export function useRoomApproval() {
       ])
       if (!current(id) || !manager.value) return
       ruleVersion.value = rules.version ?? null
-      ruleDraft.value = JSON.stringify({ rules: rules.rules }, null, 2)
+      savedRules.value = JSON.stringify({ rules: rules.rules }, null, 2)
+      ruleDraft.value = savedRules.value
       compensations.value = queue.items
     } catch (failure) { if (current(id)) error.value = describe(failure) }
     finally { if (current(id)) managementBusy.value = false }
@@ -120,6 +122,10 @@ export function useRoomApproval() {
         http.put<{ version: number; rules: unknown[] }>(root + '/approval-rules', body, { idempotencyKey: key }))
       if (!current(id) || !manager.value) return
       rulesIntent.reset(); ruleVersion.value = result.version
+      if (Array.isArray(result.rules)) {
+        savedRules.value = JSON.stringify({ rules: result.rules }, null, 2)
+        ruleDraft.value = savedRules.value
+      }
       notice.value = '审批规则已保存，仅影响新申请。'
     } catch (failure) { if (current(id)) error.value = describe(failure) }
     finally { if (current(id)) managementBusy.value = false }
@@ -137,7 +143,7 @@ export function useRoomApproval() {
     finally { if (current(id)) managementBusy.value = false }
   }
   return { items, total, page, filter, pendingForMe, detail, records, reason, opinion, error, notice, busy, loading, allowed,
-    manager, targetApprover, transferReason, ruleDraft, ruleVersion, compensations, managementBusy,
+    manager, targetApprover, transferReason, ruleDraft, ruleVersion, savedRules, compensations, managementBusy,
     canOperate, load, open, operate, transfer, loadManagement, saveRules, retryCompensation,
     dispose() { alive = false; listVersion++; detailVersion++ } }
 }
