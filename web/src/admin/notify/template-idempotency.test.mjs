@@ -99,5 +99,11 @@ test('req_d_016_notification_lookup_uses_the_exact_key_from_business_navigation'
     await new Promise(resolve => setImmediate(resolve)); await nextTick()
     assert.equal(calls.at(-1).searchParams.get('bizKey'), 'M3_NOTIFY:42:dispatched')
     assert.ok(v.text().includes('没有匹配的通知记录'))
+    await router.push('/admin/notify?businessKind=ticket&businessId=42')
+    await new Promise(resolve => setImmediate(resolve)); await nextTick()
+    assert.equal(calls.at(-1).searchParams.get('businessKind'), 'ticket')
+    assert.equal(calls.at(-1).searchParams.get('businessId'), '42')
+    assert.equal(calls.at(-1).searchParams.has('bizKey'), false)
+    assert.ok(v.text().includes('工单 #42'))
   } finally { v.app.unmount() }
 })
