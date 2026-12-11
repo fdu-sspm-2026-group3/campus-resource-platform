@@ -246,6 +246,42 @@ test('req_d_007_department_choice_uses_named_existing_directory_without_raw_id_e
     assert.equal(view.find('input'), undefined)
   } finally { view.app.unmount() }
 })
+test('req_m3_005_ticket_start_requires_explicit_confirmation_of_existing_booking_impact', async () => {
+  session.profile.value = profile(['TICKET_READ', 'TICKET_REPAIR'])
+  const Page = (await server.ssrLoadModule('/src/student/repair/TicketWorkspace.vue')).default
+  const { defineComponent, h, provide, reactive } = require('vue')
+  const { pathToFileURL } = await import('node:url'), { dirname } = await import('node:path')
+  const router = await import(pathToFileURL(resolve(dirname(require.resolve('vue-router')), 'dist/vue-router.mjs')).href)
+  const Host = defineComponent({ setup() {
+    provide(router.routeLocationKey, reactive({ query: { ticketId: '19' } })); return {}
+  }, render: () => h(Page) })
+  const ticket = { ticketId: 19, ticketNo: 'T19', status: 'DISPATCHED', roomId: 7, reporterId: 3,
+    assigneeId: 2, roomBlockActive: false, category: 'LIGHTING', createdAt: '2026-11-25T01:00:00Z' }
+  const writes = []
+  let status = ticket.status
+  globalThis.fetch = async (path, options = {}) => {
+    if (options.method === 'POST') { writes.push(String(path)); status = 'IN_REPAIR'; return json({}) }
+    if (String(path).endsWith('/timeline')) return json({ records: [] })
+    if (String(path).endsWith('/tickets/19')) return json({ ...ticket, status, roomBlockActive: status === 'IN_REPAIR' })
+    return json({ items: [ticket], total: 1 })
+  }
+  const savedDocument = globalThis.document, savedElement = globalThis.HTMLElement
+  globalThis.document = { activeElement: null }; globalThis.HTMLElement = class HTMLElement {}
+  const view = mount(Host, null)
+  try {
+    await settle()
+    await view.find('button', '接单并开工').props.onClick()
+    await settle()
+    assert.deepEqual(writes, [], '必须先说明影响，再由维修人员确认开工')
+    assert.match(view.text(), /整间教室.*取消.*不计违约/)
+    await view.find('button', '确认开工').props.onClick()
+    await settle()
+    assert.deepEqual(writes, ['/api/m3/v1/tickets/19:start'])
+    assert.match(view.text(), /整间教室已暂停使用/)
+  } finally {
+    view.app.unmount(); globalThis.document = savedDocument; globalThis.HTMLElement = savedElement
+  }
+})
 test('req_m1_013_management_home_exposes_dispatch_and_independent_sync_tasks', async () => {
   session.profile.value = profile(['TICKET_MANAGE', 'IDENTITY_MANAGE'])
   const Page = (await server.ssrLoadModule('/src/shared/workspace/Home.vue')).default
