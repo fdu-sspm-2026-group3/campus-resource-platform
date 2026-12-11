@@ -57,6 +57,7 @@ class WorkflowEventsTest extends CompleteWorkflowFixture {
                 assertThat(b.path("templateCode").asText()).isEqualTo("M2_WORKFLOW_EVENT");
                 assertThat(b.path("recipients").get(0).path("userId").asLong()).isPositive();
                 assertThat(b.path("variables").path("bookingId").asText()).isEqualTo("" + id);
+                assertThat(b.path("variables").path("roomName").asText()).isEqualTo("教学楼 701");
                 assertThat(text).doesNotContain("contactPhone", "username", "test-m2-service");
             } catch (Exception e) { throw new AssertionError(e); }
         });
