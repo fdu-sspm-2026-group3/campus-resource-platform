@@ -105,6 +105,37 @@ class InboxTest {
         jdbc.update("UPDATE notify_message SET biz_key='M3_NOTIFY:21:accepted',source_service='m1-seat' WHERE message_id=?",ticket);
         assertThat(target(43)).isNull();
     }
+    @Test void req_d_016_businessQueryMatchesAllKnownEventsBeforePagingAndRejectsOtherSources() {
+        String old = associated("M3_NOTIFY:51:dispatched", "m3-ticket", "TICKET_DISPATCHED", 61);
+        String latest = associated("M3_NOTIFY:51:acceptance-result:999", "m3-ticket", "TICKET_ACCEPTANCE_RESULT", 62);
+        associated("M3_NOTIFY:51:assigned:998", "m1-seat", "TICKET_ASSIGNED", 63);
+        associated("M3_NOTIFY:51:assigned:997", "m3-ticket", "TICKET_ACCEPTED", 64);
+        associated("M3_NOTIFY:510:assigned:1", "m3-ticket", "TICKET_ASSIGNED", 65);
+        String path="/messages?businessKind=ticket&businessId=51&size=1";
+        var first=call(HttpMethod.GET,path,90,null);
+        assertThat(first.getStatusCode().value()).isEqualTo(200);
+        assertThat(first.getBody().get("total")).isEqualTo(2);
+        assertThat(((List<Map>)first.getBody().get("items")).get(0).get("messageId")).isEqualTo(latest);
+        var second=call(HttpMethod.GET,path+"&page=1",90,null);
+        assertThat(((List<Map>)second.getBody().get("items")).get(0).get("messageId")).isEqualTo(old);
+        assertThat(call(HttpMethod.GET,"/messages?businessKind=ticket",90,null).getStatusCode().value()).isEqualTo(400);
+        assertThat(call(HttpMethod.GET,path,71,"m1-seat").getStatusCode().value()).isEqualTo(403);
+        ID.admin.set(false);
+        assertThat(call(HttpMethod.GET,path,90,null).getStatusCode().value()).isEqualTo(403);
+    }
+    @Test void req_d_013_maintenanceAndViolationNotificationsOpenOnlyTheirOwnReservation() {
+        associated("m1:reservation:912:maintenance-cancelled","m1-seat","SEAT_MAINTENANCE_CANCELLED",45);
+        associated("m1:reservation:913:violated","m1-seat","SEAT_VIOLATED",46);
+        associated("m1:reservation:914:violated","m1-seat","SEAT_MAINTENANCE_CANCELLED",47);
+        assertThat(target(45)).isEqualTo(Map.of("kind","reservation","id",912));
+        assertThat(target(46)).isEqualTo(Map.of("kind","reservation","id",913));
+        assertThat(target(47)).isNull();
+    }
+    private String associated(String key, String service, String template, int user) {
+        String id=create(key,List.of(user),false);
+        jdbc.update("UPDATE notify_message SET source_service=?,template_code=? WHERE message_id=?",service,template,id);
+        return id;
+    }
     private Object target(long user) {
         var items=(List<Map>)call(HttpMethod.GET,"/inbox",user,null).getBody().get("items");
         assertThat(items).hasSize(1);
