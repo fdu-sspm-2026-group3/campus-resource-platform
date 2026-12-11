@@ -244,8 +244,9 @@ onMounted(() => {
     </div>
 
     <form v-else-if="canReport" class="repair__card" novalidate @submit.prevent="submit">
-      <div class="draft-banner"><span>当前会话草稿：不保存联系电话，退出登录后清除。</span>
-        <template v-if="draftAvailable"><button type="button" class="csp-btn" @click="draft.restore">恢复草稿</button><button type="button" class="csp-btn" @click="draft.discard">丢弃草稿</button></template></div>
+      <div v-if="draftAvailable" class="draft-banner"><span>有一份未提交的报修。恢复后请重新填写联系电话。</span>
+        <button type="button" class="csp-btn" :disabled="submitting" @click="draft.restore">恢复草稿</button>
+        <button type="button" class="csp-btn" :disabled="submitting" @click="draft.discard">丢弃草稿</button></div>
       <FormErrors :issues="issues" />
       <fieldset :disabled="submitting" style="border: 0; padding: 0; margin: 0; min-width: 0">
       <label class="repair__field">
