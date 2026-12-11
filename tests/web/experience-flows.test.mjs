@@ -50,9 +50,23 @@ test('req_m2_003_application_exposes_review_draft_and_multiple_field_errors', as
     await form.props.onSubmit({ preventDefault() {} }); await nextTick()
     assert.ok(view.text().includes('请检查以下内容'))
     assert.ok(view.text().includes('请填写联系电话'))
-    assert.ok(view.text().includes('当前会话草稿'))
+    assert.ok(!view.text().includes('恢复草稿'))
     assert.ok(view.text().includes('核对申请'))
+    const purpose = view.all('textarea').find(n => n.props.id === 'application-purpose')
+    assert.match(purpose.props.placeholder, /必填/)
+    purpose.props['onUpdate:modelValue']('课题讨论')
+    view.all('input').find(n => n.props.id === 'application-phone').props['onUpdate:modelValue']('13900000000')
   } finally { view.app.unmount() }
+  const returning = mount(Page, resolve('web/src/student/room-booking/Index.vue'))
+  try {
+    await settle()
+    assert.match(returning.text(), /有一份未提交的申请/)
+    await returning.find('button', '恢复草稿').props.onClick()
+    await nextTick()
+    assert.equal(returning.all('textarea').find(n => n.props.id === 'application-purpose').value, '课题讨论')
+    assert.equal(returning.all('input').find(n => n.props.id === 'application-phone').value, '')
+    assert.ok(!returning.text().includes('恢复草稿'))
+  } finally { returning.app.unmount() }
 })
 test('req_m1_013_search_filters_rooms_by_name_location_and_uses_own_preferences', async () => {
   session.profile.value = user(['SEAT_BOOK'])
