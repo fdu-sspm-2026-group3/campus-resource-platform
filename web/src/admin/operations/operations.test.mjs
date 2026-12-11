@@ -121,7 +121,7 @@ test('req_m1_010_history_selects_one_seat_before_query_and_keeps_schedule_all_op
     times[1].props['onUpdate:modelValue']('2026-11-25T10:00')
     await nextTick()
     await view.find('form').props.onSubmit({ preventDefault() {} })
-    const offset = new URL(calls.at(-1), 'http://test').searchParams
+    const offset = new URL(calls.filter(path => path.includes('/seat-states/9/history')).at(-1), 'http://test').searchParams
     assert.equal(offset.get('from'), '2026-11-25T08:00:00+08:00')
     assert.equal(offset.get('to'), '2026-11-25T10:00:00+08:00')
   } finally { view.app.unmount() }
