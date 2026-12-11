@@ -33,13 +33,14 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
-/** Persisted results through real HTTP, real PG and actual fenced confirmation. */
+/** 用真实 HTTP 和 PostgreSQL 验证写回确认与查询边界。 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 @Import(TicketFixture.FixedTime.class)
 class WritebackEffectHttpTest {
     static final TicketFixture IDENTITY = new TicketFixture();
     static final AtomicInteger CALLS = new AtomicInteger();
+    static final List<String> IMPACT_CALLS = new CopyOnWriteArrayList<>();
     static final List<String> KEYS = new CopyOnWriteArrayList<>();
     static final List<String> PAYLOADS = new CopyOnWriteArrayList<>();
     static volatile int affected = 2;
@@ -54,6 +55,17 @@ class WritebackEffectHttpTest {
             server.setExecutor(SERVER_POOL);
             server.createContext("/room-blocks:block", exchange -> writeback(exchange, true));
             server.createContext("/room-blocks:release", exchange -> writeback(exchange, false));
+            server.createContext("/room-blocks/maintenance-impact", exchange -> {
+                IMPACT_CALLS.add(exchange.getRequestMethod() + " " + exchange.getRequestURI() + " "
+                        + exchange.getRequestHeaders().getFirst("X-Caller-Service"));
+                byte[] bytes = TicketFixture.JSON.writeValueAsBytes(Map.of(
+                        "roomId", 7, "reservationCount", 3, "checkedAt", TicketFixture.NOW.toString()));
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                int status = !"Bearer synthetic-service-token".equals(exchange.getRequestHeaders().getFirst("Authorization"))
+                        ? 401 : unavailable ? 503 : 200;
+                exchange.sendResponseHeaders(status, bytes.length);
+                try (var out = exchange.getResponseBody()) { out.write(bytes); }
+            });
             server.start();
             return server;
         } catch (java.io.IOException error) { throw new IllegalStateException(error); }
@@ -76,9 +88,38 @@ class WritebackEffectHttpTest {
     @AfterAll static void stop() { WRITEBACK_SERVER.stop(0); IDENTITY.close(); SERVER_POOL.shutdownNow(); }
     @BeforeEach void clear() {
         entered = null; release = null; unavailable = false; affected = 2; stillBlocked = List.of(91L);
-        CALLS.set(0); KEYS.clear(); PAYLOADS.clear();
+        CALLS.set(0); KEYS.clear(); PAYLOADS.clear(); IMPACT_CALLS.clear();
         jdbc.update("DELETE FROM m3_audit_outbox");
         TicketFixture.clear(jdbc);
+    }
+
+    @Test void req_m3_009_startImpactIsReadOnlyAndLimitedToAssignedRepairer() throws Exception {
+        long id = dispatched();
+        assertThat(impact(id, "13").getStatusCode().value()).isEqualTo(403);
+        assertThat(IMPACT_CALLS).isEmpty();
+        var result = impact(id, "12");
+        assertThat(result.getStatusCode().value()).isEqualTo(200);
+        assertThat(result.getBody().path("reservationCount").asLong()).isEqualTo(3);
+        assertThat(result.getBody().path("checkedAt").asText()).isEqualTo(TicketFixture.NOW.toString());
+        assertThat(IMPACT_CALLS).containsExactly("GET /room-blocks/maintenance-impact?roomId=7 m3-ticket");
+        unavailable = true;
+        var fallback = impact(id, "12");
+        assertThat(fallback.getStatusCode().value()).isEqualTo(200);
+        assertThat(fallback.getBody().has("reservationCount")).isFalse();
+        assertThat(fallback.getBody().has("checkedAt")).isFalse();
+        assertThat(CALLS.get()).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM tickets WHERE id=?", String.class, id))
+                .isEqualTo("DISPATCHED");
+        unavailable = false;
+        ok(id, "start", Map.of());
+        assertThat(impact(id, "12").getStatusCode().value()).isEqualTo(409);
+    }
+
+    private ResponseEntity<JsonNode> impact(long id, String subject) throws Exception {
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(IDENTITY.token(subject));
+        return http.exchange("/api/m3/v1/tickets/" + id + "/start-impact",
+                HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     }
 
     @Test void req_m3_009_confirmedBlockAndReleaseReplayEntireFirst200AfterSourceChanges() throws Exception {
@@ -131,7 +172,7 @@ class WritebackEffectHttpTest {
         long id = dispatched();
         unavailable = true;
         request(id, "start", Map.of());
-        // A V9-style SENT fixture, not a migration or production backfill.
+        // 使用旧版本已发送记录作为测试夹具。
         jdbc.update("UPDATE m3_outbox SET status='SENT',sent_at=created_at WHERE ticket_id=? AND action='BLOCK_ROOM'", id);
         String before = row(id, "BLOCK_ROOM");
         int beforeCalls = CALLS.get();
