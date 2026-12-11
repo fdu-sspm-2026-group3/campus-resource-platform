@@ -113,6 +113,7 @@ class ContractPathsTest(unittest.TestCase):
                 ("PUT", "/approval-flows/{roomId}"),
                 ("GET", "/room-booking-preview"),
                 ("GET", "/approval-rules"), ("PUT", "/approval-rules"),
+                ("GET", "/approval-rules/versions"), ("GET", "/approval-rules/versions/{version}"),
                 ("GET", "/compensations"), ("POST", "/compensations/{id}:retry"),
                 ("POST", "/room-bookings"), ("GET", "/room-bookings"),
                 ("GET", "/room-bookings/{id}"), ("GET", "/room-bookings/{id}/timeline"),
@@ -154,6 +155,7 @@ class ContractPathsTest(unittest.TestCase):
                 ("POST", "/audit-outbox/{outboxId}:retry"),
                 ("POST", "/tickets"), ("GET", "/tickets"), ("GET", "/tickets/{id}"),
                 ("GET", "/tickets/{id}/participants"),
+                ("GET", "/tickets/{id}/start-impact"),
                 *{("POST", "/tickets/{id}:" + action) for action in
                   ("dispatch", "start", "complete", "accept", "reject", "cancel")},
                 ("POST", "/tickets/{id}/rating"), ("GET", "/tickets/{id}/timeline"),
