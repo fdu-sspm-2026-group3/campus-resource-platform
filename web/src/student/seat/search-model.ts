@@ -38,8 +38,19 @@ export function useSeatSearch() {
   }, { flush: 'sync' })
   const stopFilter = watch([roomId, socket, floor, capacity], () => {
     selection.value = null
+    if (roomId.value === null && !readingRooms) {
+      revision++; seats.value = null; loading.value = false
+      return
+    }
     if (!readingRooms && range.value) void findSeats()
   }, { flush: 'sync' })
+  function pickVisibleRoom() {
+    const visible = filteredRooms.value
+    if (!visible.some(r => r.roomId === roomId.value)) {
+      roomId.value = (visible.find(r => r.availableSeatCount > 0) ?? visible[0])?.roomId ?? null
+    }
+  }
+  const stopRooms = watch(filteredRooms, () => { if (!readingRooms) pickVisibleRoom() })
   function saveFilters() {
     try { localStorage.setItem(filterKey, JSON.stringify({ date: date.value, hour: hour.value,
       duration: duration.value, socket: socket.value, floor: floor.value, capacity: capacity.value })) } catch { /* 存储不可用不影响查询。 */ }
@@ -92,8 +103,7 @@ export function useSeatSearch() {
       const result = await readSeat<Room[]>('/rooms?' + new URLSearchParams({ ...range.value! }))
       if (!alive || !currentActor() || revision !== version) return
       rooms.value = result
-      roomId.value = result.some(r => r.roomId === roomId.value) ? roomId.value
-        : (result.find(r => r.availableSeatCount > 0) ?? result[0])?.roomId ?? null
+      pickVisibleRoom()
       saveFilters()
     } catch (failure) { if (alive && currentActor() && version === revision) error.value = errorMessage(failure) }
     finally { readingRooms = false; if (alive && currentActor() && version === revision) loading.value = false }
@@ -115,12 +125,14 @@ export function useSeatSearch() {
   }
   async function book() {
     if (!alive || !currentActor() || !selection.value || !range.value) return
-    const seatId = selection.value.seatId
+    const { seatId, roomId: bookedRoomId } = selection.value
     const result = immediate.value
       ? await run<Booking>('/reservations:immediate', { seatId, durationHours: duration.value })
       : await run<Booking>('/reservations', { seatId, timeFrom: range.value.from, timeTo: range.value.to })
     if (!result || !alive || !currentActor()) return
     booked.value = result; seats.value = seats.value?.filter(s => s.seatId !== seatId) ?? null; selection.value = null
+    const room = rooms.value?.find(item => item.roomId === bookedRoomId)
+    if (room) room.availableSeatCount = Math.max(0, room.availableSeatCount - 1)
   }
   function clearFilters() {
     roomQuery.value = ''; favoritesOnly.value = false; socket.value = ''; floor.value = ''; capacity.value = ''
@@ -136,5 +148,5 @@ export function useSeatSearch() {
   return { date, hour, duration, immediate, immediateEnabled, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
     range, loading, error, booked, saving, writeError, selectedRoom, initialize, findRooms, findSeats, book,
     roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy, toggleFavorite, clearFilters,
-    dispose() { alive = false; revision++; stopTime(); stopFilter(); stopActor() } }
+    dispose() { alive = false; revision++; stopTime(); stopFilter(); stopActor(); stopRooms() } }
 }

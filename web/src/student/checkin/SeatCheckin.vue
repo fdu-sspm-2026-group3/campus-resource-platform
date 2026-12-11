@@ -13,7 +13,7 @@ const reservationId = ref<number | null>(null)
 const code = ref('')
 const loading = ref(false)
 const error = ref('')
-const signedAt = ref('')
+const signed = ref<{ booking: Booking; at: string } | null>(null)
 const { pending: saving, error: writeError, run } = useSeatWrite()
 const now = ref(Date.now())
 const selected = computed(() => choices.value.find(b => b.reservationId === reservationId.value))
@@ -25,8 +25,9 @@ const current = (id: number | undefined, version: number) => alive && id !== und
   && actor() === id && version === revision
 watch(actor, () => {
   revision++; choices.value = []; reservationId.value = null; code.value = ''
-  signedAt.value = ''; error.value = ''; loading.value = false
+  signed.value = null; error.value = ''; loading.value = false
 }, { flush: 'sync' })
+watch(reservationId, () => { code.value = ''; writeError.value = '' }, { flush: 'sync' })
 
 async function load() {
   if (loading.value) return
@@ -58,15 +59,16 @@ async function load() {
 }
 
 async function checkin() {
-  if (reservationId.value === null) return
+  const booking = selected.value
+  if (!booking) return
   if (state.value !== 'open') { error.value = checkinLabels[state.value]; return }
-  const id = reservationId.value
+  const id = booking.reservationId
   const user = actor(), version = revision
   const result = await run<{ checkedInAt: string }>('/checkins', {
     reservationId: id, code: code.value.trim().toLowerCase(),
   })
   if (!result || !current(user, version)) return
-  signedAt.value = result.checkedInAt
+  signed.value = { booking, at: result.checkedInAt }
   code.value = ''
   choices.value = choices.value.filter(booking => booking.reservationId !== id)
   reservationId.value = choices.value[0]?.reservationId ?? null
@@ -83,8 +85,11 @@ onBeforeUnmount(() => { alive = false; revision++; clearInterval(timer) })
     <p v-if="loading" class="m1-muted" role="status">正在读取待签到预约…</p>
     <p v-if="error" class="m1-error" role="alert">{{ error }}</p>
     <button v-if="error && !loading" class="m1-button m1-secondary" type="button" @click="load">重新加载</button>
-    <p v-if="signedAt" class="m1-success" role="status">签到成功：{{ formatTime(signedAt) }}</p>
-    <p v-if="!loading && !error && !choices.length">当前没有待签到的预约。</p>
+    <p v-if="signed" class="m1-success" role="status">签到成功：{{ signed.booking.roomName }} {{ signed.booking.seatNo }}。
+      签到于 {{ formatTime(signed.at) }}，预约结束 {{ formatTime(signed.booking.timeTo) }}。
+      <RouterLink :to="{ path: '/student/booking', query: { reservationId: signed.booking.reservationId } }">我的预约</RouterLink>
+    </p>
+    <p v-if="!signed && !loading && !error && !choices.length">当前没有待签到的预约。<RouterLink to="/student/booking">查看我的预约</RouterLink></p>
     <form v-if="choices.length" class="m1-form" @submit.prevent="checkin">
       <fieldset :disabled="saving">
         <label>待签到预约
@@ -96,9 +101,10 @@ onBeforeUnmount(() => { alive = false; revision++; clearInterval(timer) })
         </label>
         <div v-if="selected" class="csp-callout" role="status">
           <strong>{{ checkinLabels[state] }}</strong>
+          <p v-if="state === 'before'">从 {{ formatTime(selected.timeFrom) }} 起可以签到。</p>
           <p>签到截止 {{ formatTime(selected.checkinDeadline) }}（北京时间）。</p>
           <p v-if="state === 'open'">请在截止前完成；剩余约 {{ Math.max(0, Math.ceil((Date.parse(selected.checkinDeadline) - now) / 60000)) }} 分钟。</p>
-          <p>页面时间仅供提示，实际结果由服务端校验。</p>
+          <p v-if="state === 'expired'">已超过截止时间，无法补签。<RouterLink to="/student/booking">查看预约处理结果</RouterLink></p>
         </div>
         <label>签到码
           <input v-model="code" name="checkinCode" autocomplete="off" autocapitalize="none"

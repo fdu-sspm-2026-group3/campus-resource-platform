@@ -69,6 +69,9 @@ export function errorMessage(error: unknown): string {
   switch (error.code) {
     case 'TIMEOUT': return '请求超时，请重试。'
     case 'NETWORK_ERROR': return '连接失败，请检查网络后重试。'
+    case 'CHECKIN_CODE_INVALID': return '签到码无效或已更新。请核对预约教室，重新读取屏幕上的 12 位签到码后重试。'
+    case 'CHECKIN_CODE_ROOM_MISMATCH': return '这是其他教室的签到码。请到预约教室，重新读取屏幕上的 12 位签到码。'
+    case 'CHECKIN_WINDOW_EXPIRED': return '这笔预约已超过签到截止时间，无法补签。请到我的预约刷新处理结果。'
     case 'SEAT_ALREADY_TAKEN': return '这个座位在所选时段已被预约，请更换座位或时间。'
     case 'SEAT_BLOCKED_BY_ROOM': return error.details?.blockSource === 'M3_MAINTENANCE'
       ? '教室在这个时段维修，请更换教室或时间。' : '教室在这个时段已被整室占用，请更换教室或时间。'
