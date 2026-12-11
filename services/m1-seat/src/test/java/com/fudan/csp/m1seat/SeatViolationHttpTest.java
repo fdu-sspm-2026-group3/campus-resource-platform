@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SeatViolationHttpTest {
     private static final String VIOLATIONS="/api/m1/v1/violations";
     private static final String READ_ALL="SEAT_VIOLATION_READ_ALL";
+    private static final String RELEASE="SEAT_VIOLATION_RELEASE";
     private static final ReminderFixture IDENTITY=new ReminderFixture();
     private static final RoomBlockFixture SPACE=new RoomBlockFixture();
     private static volatile CountDownLatch atSeat, resumeSeat;
@@ -150,6 +151,72 @@ class SeatViolationHttpTest {
                 .andExpect(jsonPath("$.code").value("UPSTREAM_UNAVAILABLE"));
         IDENTITY.banDays=1;
         booking("duration-change").andExpect(status().isCreated());
+    }
+
+    @Test void req_m1_008_adminReleasePreservesHistoryAndStartsNewCycle() throws Exception {
+        long trigger=restrict();
+        restriction("900",List.of("SEAT_BOOK"),"900").andExpect(status().isOk())
+                .andExpect(jsonPath("$.restriction.triggerViolationId").value(trigger));
+        restriction("901",List.of("SEAT_BOOK"),"900").andExpect(status().isForbidden());
+        denied(booking("before-release"),NOW.plus(7,ChronoUnit.DAYS));
+        String result=release("999",List.of(RELEASE),900,trigger,"release","现场情况已核实")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.triggerViolationId").value(trigger))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(release("999",List.of(RELEASE),900,trigger,"release","现场情况已核实")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).isEqualTo(result);
+        release("999",List.of(RELEASE),901,trigger,"release","现场情况已核实").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY"));
+        release("999",List.of(RELEASE),900,trigger,"release","另一原因").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY"));
+        query("900",List.of("SEAT_BOOK"),null,0,20).andExpect(jsonPath("$.total").value(3));
+        restriction("999",List.of(READ_ALL),"900").andExpect(status().isOk())
+                .andExpect(jsonPath("$.restriction").isEmpty());
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM room_block_audit_outbox
+                WHERE payload->>'action'='SEAT_VIOLATION_RESTRICTION_RELEASED'
+                  AND payload->>'actorId'='999' AND payload->>'resourceId'='900'
+                  AND payload->'after'->>'reason'='现场情况已核实'
+                """,Long.class)).isEqualTo(1);
+        booking("after-release").andExpect(status().isCreated());
+        violation(900,101,NOW,true);
+        violation(900,101,NOW,true);
+        restriction("900",List.of("SEAT_BOOK"),"900").andExpect(jsonPath("$.restriction").isEmpty());
+        long next=violation(900,101,NOW,true);
+        restriction("900",List.of("SEAT_BOOK"),"900").andExpect(jsonPath("$.restriction.triggerViolationId").value(next));
+        release("999",List.of(RELEASE),900,trigger,"stale","旧页面").andExpect(status().isConflict());
+        denied(booking("new-cycle"),NOW.plus(7,ChronoUnit.DAYS));
+    }
+
+    @Test void req_m1_008_releaseRechecksPermissionAndFailsClosed() throws Exception {
+        long trigger=restrict();
+        release("900",List.of("SEAT_BOOK"),900,trigger,"student","普通用户").andExpect(status().isForbidden());
+        release("999",List.of(READ_ALL),900,trigger,"readonly","只读管理员").andExpect(status().isForbidden());
+        IDENTITY.serviceAllowed=false;
+        release("999",List.of(RELEASE),900,trigger,"revoked","权限撤回").andExpect(status().isForbidden());
+        IDENTITY.serviceAllowed=true; IDENTITY.authorizationStatus=500;
+        release("999",List.of(RELEASE),900,trigger,"offline","身份不可用").andExpect(status().isServiceUnavailable());
+        IDENTITY.authorizationStatus=200;
+        release("999",List.of(RELEASE),900,trigger,"empty","  ").andExpect(status().isBadRequest());
+        denied(booking("still-restricted"),NOW.plus(7,ChronoUnit.DAYS));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM room_block_audit_outbox",Long.class)).isZero();
+    }
+
+    private long restrict() throws Exception {
+        violation(900,101,NOW.minusSeconds(2),true);
+        violation(900,101,NOW.minusSeconds(1),true);
+        return violation(900,101,NOW,true);
+    }
+
+    private ResultActions restriction(String actor,List<String> permissions,String user) throws Exception {
+        return mvc.perform(get(VIOLATIONS+"/restriction").param("userId",user)
+                .header("Authorization","Bearer "+IDENTITY.token(actor,300,permissions)));
+    }
+
+    private ResultActions release(String actor,List<String> permissions,long user,long trigger,String key,String reason) throws Exception {
+        return mvc.perform(post(VIOLATIONS+"/restrictions/"+user+":release")
+                .header("Authorization","Bearer "+IDENTITY.token(actor,300,permissions))
+                .header("Idempotency-Key",key).contentType("application/json")
+                .content(JSON.writeValueAsString(Map.of("triggerViolationId",trigger,"reason",reason))));
     }
 
     @Test void req_m1_008_creationRechecksViolationsWrittenDuringUpstreamRead() throws Exception {
