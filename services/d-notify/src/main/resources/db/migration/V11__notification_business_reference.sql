@@ -1,5 +1,5 @@
 -- 收件箱与投递查询使用同一关联规则，旧消息无需改写或重新投递。
-CREATE FUNCTION notify_business_reference(source_name text, template text, biz text, vars jsonb)
+CREATE OR REPLACE FUNCTION notify_business_reference(source_name text, template text, biz text, vars jsonb)
 RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
     SELECT CASE
         WHEN source_name = 'm1-seat'
@@ -28,6 +28,6 @@ RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
     END
 $$;
 
-CREATE INDEX ix_notify_message_business_reference ON notify_message (
+CREATE INDEX IF NOT EXISTS ix_notify_message_business_reference ON notify_message (
     notify_business_reference(source_service,template_code,biz_key,variables), created_at DESC, id DESC
 );
