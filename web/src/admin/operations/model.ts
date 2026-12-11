@@ -51,6 +51,6 @@ export function useSeatOperations() {
       value => { violations.value = value; violationPage.value = value.page })
   }
   return { statistics, history, violations, violationPage, statisticsFilter, historyFilter, violationFilter,
-    error, loading, canStatistics, canViolations, canHistory, loadStatistics, loadHistory, loadViolations,
+    error, loading, canStatistics, canViolations, canHistory, loadStatistics, loadHistory, loadViolations, clearHistory: invalidate,
     dispose() { invalidate(); stop() } }
 }
