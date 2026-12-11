@@ -110,7 +110,10 @@ onBeforeUnmount(() => { alive = false; generation++ })
     <div class="workspace-welcome"><div><h2>{{ profile.displayName }}，欢迎回来</h2>
       <p>{{ view.label }} · 先完成下一件事，再安排新的计划。</p></div>
       <button class="csp-btn" :disabled="loading" @click="load">刷新待办</button></div>
-    <p v-if="!profile.departmentId" class="csp-callout">院系尚未登记，部分专属空间暂不可用。<RouterLink to="/student/account">查看账号与核验说明</RouterLink></p>
+    <p v-if="!profile.departmentId && profile.permissions.includes('SEAT_BOOK') && view.key === 'personal'" class="csp-callout">
+      院系尚未登记。首次查找座位前，请联系项目管理员核验院系，登记后重新登录。
+      <RouterLink to="/student/account">查看账号与办理说明</RouterLink>
+    </p>
     <p v-if="loading" role="status">正在整理你的待办…</p>
     <p v-for="error in errors" :key="error" role="alert" class="csp-callout">{{ error }}</p>
     <h3>接下来要做</h3>
