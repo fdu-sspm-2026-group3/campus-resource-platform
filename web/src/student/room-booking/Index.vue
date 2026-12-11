@@ -36,7 +36,13 @@ const issues = computed(() => {
   if (!form.contactPhone.trim()) values.push({ id: 'application-phone', label: '联系电话', message: '请填写联系电话。' })
   return values
 })
-function review() { submitted.value = true; if (!issues.value.length) reviewing.value = true }
+function review() {
+  submitted.value = true
+  if (issues.value.length || busy.value) return
+  detail.value = null
+  reviewing.value = true
+  if (!preview.value && !previewBusy.value) void model.checkPreview()
+}
 async function confirmSubmission() {
   await model.submit()
   if (notice.value) { reviewing.value = false; draft.discard() }
@@ -127,15 +133,26 @@ function changeFilter() { page.value = 1; void model.load() }
       <div class="m2-actions"><button class="csp-btn" :disabled="loading || page === 1" @click="changePage(-1)">上一页</button>
         <span>第 {{ page }} 页 · 共 {{ total }} 条</span><button class="csp-btn" :disabled="loading || page * PAGE_SIZE >= total" @click="changePage(1)">下一页</button></div>
     </section>
-    <DetailDialog v-if="detail" title="教室申请进度" @close="detail = null">
+    <DetailDialog v-if="detail && !reviewing" title="教室申请进度" @close="detail = null">
       <Detail :booking="detail" :records="records" @refresh="model.open(detail.bookingId)" />
     </DetailDialog>
-    <DetailDialog v-if="reviewing" title="核对申请信息" @close="reviewing = false">
+    <DetailDialog v-if="reviewing" title="核对申请信息" @close="!busy && (reviewing = false)">
       <dl><dt>教室</dt><dd>{{ selectedRoom?.name }} · {{ selectedRoom?.location }}</dd><dt>日期与时段</dt><dd>{{ form.date }} {{ form.fromHour }}:00–{{ form.toHour }}:00（北京时间）</dd>
         <dt>用途与人数</dt><dd>{{ form.purpose }} · {{ form.expectedAttendees }}人</dd><dt>联系电话</dt><dd>{{ form.contactPhone }}</dd></dl>
       <p>提交后等待审批；预检不占用资源，实际流程以提交时保存的快照为准。</p>
+      <p v-if="previewBusy" role="status">正在检查时段和审批流程…</p>
+      <p v-else-if="previewError" role="alert">{{ previewError }}
+        <button class="csp-btn" type="button" @click="model.checkPreview">重新预检</button>
+      </p>
+      <template v-else-if="preview?.bookable">
+        <h3>当前匹配的审批流程</h3>
+        <ol><li v-for="node in preview.approvalChain" :key="node.level">
+          第 {{ node.level }} 级 · {{ node.timeoutMinutes }} 分钟处理期限
+        </li></ol>
+        <p>提交后可在申请详情查看实际分派人员。</p>
+      </template>
       <p v-if="error" role="alert">{{ error }}</p>
-      <button class="csp-btn csp-btn-primary" :disabled="busy" :aria-busy="busy" @click="confirmSubmission">确认提交</button>
+      <button class="csp-btn csp-btn-primary" :disabled="busy || previewBusy || !preview?.bookable" :aria-busy="busy" @click="confirmSubmission">确认提交</button>
       <button class="csp-btn" :disabled="busy" @click="reviewing = false">返回修改</button>
     </DetailDialog>
     <DetailDialog v-if="cancellation" title="确认撤销申请" @close="cancellation = null">
