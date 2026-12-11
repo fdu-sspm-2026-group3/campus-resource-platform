@@ -115,6 +115,15 @@ test('req_m1_010_history_selects_one_seat_before_query_and_keeps_schedule_all_op
     assert.equal(view.find('button', '查询来源').props.disabled, false)
     await view.find('form').props.onSubmit({ preventDefault() {} })
     assert.ok(calls.includes('/api/m1/v1/seat-states/9/history'))
+    const times = view.all('input').filter(input => input.props.type === 'datetime-local')
+    assert.equal(times.length, 2, '管理员应通过北京时间控件选择范围')
+    times[0].props['onUpdate:modelValue']('2026-11-25T08:00')
+    times[1].props['onUpdate:modelValue']('2026-11-25T10:00')
+    await nextTick()
+    await view.find('form').props.onSubmit({ preventDefault() {} })
+    const offset = new URL(calls.at(-1), 'http://test').searchParams
+    assert.equal(offset.get('from'), '2026-11-25T08:00:00+08:00')
+    assert.equal(offset.get('to'), '2026-11-25T10:00:00+08:00')
   } finally { view.app.unmount() }
   session.profile.value = profile(['STATISTICS_READ'])
   const Schedule = (await server.ssrLoadModule('/src/admin/operations/Reservations.vue')).default
