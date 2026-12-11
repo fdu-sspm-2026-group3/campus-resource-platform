@@ -675,8 +675,7 @@ paths:
                 properties:
                   userId: {type: integer, format: int64, minimum: 1}
                   restriction:
-                    type: object
-                    nullable: true
+                    type: [object, 'null']
                     required: [triggerViolationId, suspendedUntil]
                     properties:
                       triggerViolationId: {type: integer, format: int64, minimum: 1}
