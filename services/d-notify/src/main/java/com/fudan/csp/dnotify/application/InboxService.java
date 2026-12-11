@@ -14,15 +14,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class InboxService {
     private final JdbcTemplate jdbc;
     private final Clock clock;
-    private final com.fasterxml.jackson.databind.ObjectMapper json;
     private static final String OWN = """
             FROM notify_message m LEFT JOIN notify_message_read r
               ON r.message_id=m.message_id AND r.user_id=?
             WHERE m.recipients @> jsonb_build_array(jsonb_build_object('userId', CAST(? AS bigint)))
               AND m.status IN ('SENT','FAILED')
             """;
-    public InboxService(JdbcTemplate jdbc, Clock clock, com.fasterxml.jackson.databind.ObjectMapper json) {
-        this.jdbc = jdbc; this.clock = clock; this.json=json;
+    public InboxService(JdbcTemplate jdbc, Clock clock) {
+        this.jdbc = jdbc; this.clock = clock;
     }
     public record Item(String messageId, String subject, String body, String status, String channel,
                        Instant createdAt, Instant readAt,
@@ -45,12 +44,12 @@ public class InboxService {
                 Long.class, user, user);
         var items = jdbc.query("""
                 SELECT m.message_id,m.subject_rendered,m.body_rendered,m.status,m.channel,m.created_at,r.read_at,
-                       m.source_service,m.template_code,m.biz_key,m.variables::text
+                       notify_business_reference(m.source_service,m.template_code,m.biz_key,m.variables)
                 """ + OWN + filter + " ORDER BY m.created_at DESC,m.id DESC LIMIT ? OFFSET ?",
                 (rs, n) -> new Item(rs.getString(1), rs.getString(2), rs.getString(3),
                         rs.getString(4), rs.getString(5), rs.getTimestamp(6).toInstant(),
                         rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(),
-                        NotificationTarget.resolve(rs.getString(8),rs.getString(9),rs.getString(10),rs.getString(11),json)),
+                        NotificationTarget.fromReference(rs.getString(8))),
                 user, user, size, (long) page * size);
         return new Page(items, total, unread, page, size);
     }
