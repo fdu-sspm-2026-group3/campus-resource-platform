@@ -7,7 +7,7 @@ import { loadOwnPreferences } from '@/shared/account/preferences'
 import type { Booking } from './types'
 import { rememberList, restoreList, restoreScroll } from '@/shared/navigation/list-state'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
-import { useRoomBooking } from './model'
+import { applicationInterval, useRoomBooking } from './model'
 import { campusTime, PAGE_SIZE, cancellable, statuses, statusLabel, syncLabels } from './types'
 import Detail from './Detail.vue'
 import './booking.css'
@@ -29,7 +29,7 @@ const issues = computed(() => {
   if (!submitted.value) return []
   const values = []
   if (!form.roomId) values.push({ id: 'application-room', label: '教室', message: '请选择教室。' })
-  if (!form.date || Number(form.fromHour) >= Number(form.toHour)) values.push({ id: 'application-date', label: '时段', message: '请选择日期，结束时间须晚于开始时间。' })
+  if (!applicationInterval(form.date, form.fromHour, form.toHour)) values.push({ id: 'application-date', label: '时段', message: '请选择日期，结束时间须晚于开始时间。' })
   if (!form.purpose.trim()) values.push({ id: 'application-purpose', label: '用途', message: '请说明用途。' })
   if (!Number.isInteger(form.expectedAttendees) || form.expectedAttendees < 1 || selectedRoom.value?.capacity && form.expectedAttendees > selectedRoom.value.capacity)
     values.push({ id: 'application-attendees', label: '人数', message: '人数须为正整数且不超过教室容量。' })
@@ -85,7 +85,8 @@ function changeFilter() { page.value = 1; void model.load() }
           <option v-for="room in choices" :key="room.roomId" :value="room.roomId">{{ room.name }} · {{ room.location }}</option></select></label>
         <label>日期<input id="application-date" v-model="form.date" type="date" required /></label>
         <label>开始时间<select v-model="form.fromHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option></select></label>
-        <label>结束时间<select v-model="form.toHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option></select></label>
+        <label>结束时间<select v-model="form.toHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option>
+          <option value="24">24:00（次日 00:00）</option></select></label>
         <label class="m2-wide">用途<textarea id="application-purpose" v-model="form.purpose" required /></label>
         <label>预计人数<input id="application-attendees" v-model.number="form.expectedAttendees" type="number" min="1" step="1" required /></label>
         <label>联系电话<input id="application-phone" v-model="form.contactPhone" type="tel" autocomplete="tel" required /></label>
