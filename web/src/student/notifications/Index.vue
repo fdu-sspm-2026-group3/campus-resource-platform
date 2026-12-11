@@ -5,12 +5,16 @@ import { useNotifications } from './model'
 import { notificationPath } from '@/shared/api/notifications'
 import RoomLabel from '@/shared/components/RoomLabel.vue'
 import { approvalMessage } from './approval-message'
+import { ticketMessageTitle } from './ticket-message'
 import './notifications.css'
 const { items, total, unreadCount, page, unreadOnly, loading, saving, reading, channels, available,
   error, notice, preferenceError, channelError, preferencesLoaded, deliveryEmail, addressError, addressLoaded,
   addressSaving, load, read, savePreferences, saveDeliveryAddress, choosePage, filterUnread } = useNotifications()
 const emailEnabled = computed(() => available.value.some(channel => channel.channel === 'EMAIL' && channel.enabled))
-const messages = computed(() => items.value.map(item => ({ item, approval: approvalMessage(item) })))
+const messages = computed(() => items.value.map(item => {
+  const approval = approvalMessage(item)
+  return { item, approval, title: approval?.title ?? ticketMessageTitle(item) ?? item.subject }
+}))
 const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
 const targetPath = (target: Parameters<typeof notificationPath>[0]) =>
   notificationPath(target, identitySession.profile.value?.permissions ?? [])
@@ -36,9 +40,9 @@ onMounted(() => { void load() })
       <button v-if="unreadOnly" type="button" @click="unreadOnly = false; filterUnread()">查看全部通知</button>
       <RouterLink v-else to="/student/home">返回工作台</RouterLink></p>
     <ol class="notification-list">
-      <li v-for="{ item, approval } in messages" :key="item.messageId">
-        <article :aria-label="approval?.title ?? item.subject">
-          <h2>{{ approval?.title ?? item.subject }}</h2>
+      <li v-for="{ item, approval, title } in messages" :key="item.messageId">
+        <article :aria-label="title">
+          <h2>{{ title }}</h2>
           <p v-if="approval" class="notification-body">
             申请 #{{ item.businessTarget?.id }} · <RoomLabel :room-id="approval.roomId" /><br />{{ approval.time }}
           </p>
