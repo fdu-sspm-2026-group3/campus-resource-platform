@@ -7,7 +7,7 @@ import RoomPicker from '@/shared/components/RoomPicker.vue'
 import SeatChoice from '@/shared/components/SeatChoice.vue'
 import RoomLabel from '@/shared/components/RoomLabel.vue'
 import ResourceSources from './ResourceSources.vue'
-import { maintenanceDeliveryPath, resourceTracePath } from './trace-links'
+import { businessDeliveryPath, resourceTracePath } from './trace-links'
 import './operations.css'
 const model = useResourceReservations()
 const { filter, result, loading, error, allowed } = model
@@ -41,9 +41,8 @@ onBeforeUnmount(model.dispose)
             <p><RoomLabel :room-id="item.roomId" /> · 座位 #{{ item.seatId }}</p>
             <p>{{ campusTime(item.timeFrom) }} 至 {{ campusTime(item.timeTo) }}（上海时间）</p>
             <RouterLink v-if="resourceTracePath(item.roomId, item.seatId)" :to="resourceTracePath(item.roomId, item.seatId)!">查看座位状态来源</RouterLink>
-            <p v-if="item.status === 'CANCELLED' && maintenanceDeliveryPath(item.reservationId)">
-              <RouterLink :to="maintenanceDeliveryPath(item.reservationId)!">查找维修取消通知</RouterLink>
-              <span> · 若非维修取消或消息尚未入库，可能暂无记录。</span>
+            <p v-if="businessDeliveryPath('reservation', item.reservationId)">
+              <RouterLink :to="businessDeliveryPath('reservation', item.reservationId)!">查看本预约的通知发送记录</RouterLink>
             </p>
           </article>
         </div>

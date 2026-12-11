@@ -22,7 +22,9 @@ import type { ChannelInfo } from './types'
 
 const tab = ref<'messages' | 'templates'>('messages')
 const route = useRoute()
-watch(() => route?.query.bizKey, key => { if (typeof key === 'string') tab.value = 'messages' })
+watch(() => [route?.query.bizKey, route?.query.businessKind], filters => {
+  if (filters.some(value => typeof value === 'string')) tab.value = 'messages'
+})
 const channels = ref<ChannelInfo[]>([])
 
 async function loadChannels() {
