@@ -1,26 +1,49 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { identitySession } from '@/shared/auth/session'
+import { authGeneration } from '@/shared/auth/token'
 import { useMyViolations } from './model'
-import { campusTime } from '@/shared/api/seat-operations'
+import { campusTime, seatOperationsApi, violationReason, type RestrictionView } from '@/shared/api/seat-operations'
 const model = useMyViolations()
 const { result, page, loading, error, allowed } = model
-onMounted(() => { void model.load() })
-onBeforeUnmount(model.dispose)
+const restriction = ref<RestrictionView | null>(null), restrictionFailed = ref(false)
+let revision = 0
+function clear() { revision++; restriction.value = null; restrictionFailed.value = false }
+watch([authGeneration, () => identitySession.profile.value?.id, allowed], clear, { flush: 'sync' })
+function refresh() {
+  void model.load()
+  clear()
+  const current = revision, user = identitySession.profile.value?.id
+  if (!allowed.value || !user) return
+  void seatOperationsApi.restriction().then(result => {
+    if (revision !== current) return
+    if (result.userId === user) restriction.value = result
+    else restrictionFailed.value = true
+  }).catch(() => { if (revision === current) restrictionFailed.value = true })
+}
+onMounted(refresh)
+onBeforeUnmount(() => { clear(); model.dispose() })
 </script>
 <template>
   <section class="my-violations">
     <h2>我的违约记录</h2>
-    <p v-if="!allowed">当前账号缺少 SEAT_BOOK 权限，请联系管理员。</p>
+    <p v-if="!allowed">当前账号没有座位预约权限，请联系管理员。</p>
     <template v-else>
-      <p>这里只查询本人记录，按发生时间倒序。历史记录包含封禁期间的违约，不能据此列表推算当前解禁时间。</p>
-      <button class="csp-btn" :disabled="loading" @click="model.load">刷新记录</button>
+      <div class="csp-callout" role="status">
+        <strong>预约限制</strong>
+        <p v-if="restriction?.restriction">暂不能创建座位预约，限制至 {{ campusTime(restriction.restriction.suspendedUntil) }}（北京时间）。</p>
+        <p v-else-if="restriction">当前没有预约限制。</p>
+        <p v-else-if="restrictionFailed">暂时无法确认，请刷新记录。</p>
+        <p v-else>正在查询…</p>
+      </div>
+      <button class="csp-btn" :disabled="loading" @click="refresh">刷新记录</button>
       <p v-if="loading" role="status">查询中…</p><p v-if="error" role="alert">{{ error }}</p>
       <template v-if="result">
         <p v-if="!result.items.length">暂无违约记录。</p>
         <article v-for="item in result.items" :key="item.violationId" class="csp-card">
           <h2>{{ item.roomName }} · {{ item.seatNo }}</h2>
           <p>预约 #{{ item.reservationId }} · 违约 #{{ item.violationId }}</p>
-          <p>{{ campusTime(item.occurredAt) }}（上海）</p><p>{{ item.reason }}</p>
+          <p>{{ campusTime(item.occurredAt) }}（北京时间）</p><p>{{ violationReason(item.reason) }}</p>
         </article>
         <div class="my-pager">
           <button class="csp-btn" :disabled="loading || page === 0" @click="model.turn(-1)">上一页</button>
