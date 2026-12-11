@@ -116,8 +116,11 @@ public class MessageService {
         TemplateRenderer.validateDefinition(template.getSubject(), template.getBody(), template.getVariables());
         validateVariables(template, cmd.variables());
 
-        String subject = renderer.render(template.getSubject(), cmd.variables());
-        String body = renderer.render(template.getBody(), cmd.variables());
+        var text = DefaultBusinessCopy.render(actor.service(), cmd.bizKey(), template, cmd.variables(),
+                new DefaultBusinessCopy.Text(renderer.render(template.getSubject(), cmd.variables()),
+                        renderer.render(template.getBody(), cmd.variables())));
+        String subject = text.subject();
+        String body = text.body();
 
         Channel requested = cmd.channel() == null ? Channel.AUTO : cmd.channel();
         var candidates = router.candidates(requested, cmd.recipients());
