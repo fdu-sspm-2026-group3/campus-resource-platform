@@ -16,7 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** One local commit for the request, approver/config snapshots, timeline and first response. */
+/** 申请、审批和配置快照、时间线及首次响应在同一事务保存。 */
 @Component
 public class BookingSubmissionWriter {
     private final BookingSubmissionRepository repository;
@@ -46,19 +46,20 @@ public class BookingSubmissionWriter {
         repository.lock(applicant, key);
         var prior = replay(applicant, key, hash);
         if (prior.isPresent()) return prior.get();
-        // The transaction re-reads the flow rather than trusting a preflight snapshot.
+        // 提交时重新读取规则，避免使用已过期的预检。
         var flow = selector.select(request, room);
         Instant now = clock.instant();
         var at = BookingSubmissionRepository.at(now);
+        String roomName = room.path("name").asText("").strip();
         Long booking = jdbc.queryForObject("INSERT INTO room_booking"
                         + " (room_id,applicant_id,booking_date,time_from,time_to,purpose,expected_attendees,"
                         + " contact_phone,status,current_level,approval_flow_version_id,duration_config_key,"
-                        + " duration_config_version,max_booking_minutes_at_submit,rule_version_id,rule_id,created_at,updated_at)"
-                        + " VALUES (?,?,?,?,?,?,?,?,'PENDING_L1',1,?,?,?,?,?,?,?,?) RETURNING id", Long.class,
+                        + " duration_config_version,max_booking_minutes_at_submit,rule_version_id,rule_id,created_at,updated_at,room_name_snapshot)"
+                        + " VALUES (?,?,?,?,?,?,?,?,'PENDING_L1',1,?,?,?,?,?,?,?,?,?) RETURNING id", Long.class,
                 request.roomId(), applicant, request.date(), BookingSubmissionRepository.at(request.from()),
                 BookingSubmissionRepository.at(request.to()), request.purpose(), request.expectedAttendees(),
                 request.contactPhone(), flow.legacyVersion(), config.key(), config.version(), config.minutes(),
-                flow.ruleVersion(), flow.ruleId(), at, at);
+                flow.ruleVersion(), flow.ruleId(), at, at, roomName.isBlank() ? null : roomName);
         if (booking == null) throw new IllegalStateException("Missing booking id");
         for (var node : flow.nodes()) {
             jdbc.update("INSERT INTO approval_node(booking_id,level,approver_user_id,assigned_approver_id,timeout_minutes,"
