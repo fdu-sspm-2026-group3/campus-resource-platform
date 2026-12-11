@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue'
-import { http } from '@/shared/api/http'
+import { ApiError, http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { loadOwnPreferences, favoriteRoom } from '@/shared/account/preferences'
 import { ownProfileCache } from '@/shared/account/profile'
@@ -15,6 +15,7 @@ export function useSeatSearch(prefill?: { from?: unknown; to?: unknown }) {
   const seats = ref<Seat[] | null>(null), selection = ref<Seat | null>(null), range = ref<WindowRange | null>(null)
   const loading = ref(false), error = ref(''), booked = ref<Booking | null>(null)
   const prefillNotice = ref('')
+  const needsDepartment = ref(false)
   const { pending: saving, error: writeError, run } = useSeatWrite()
   const selectedRoom = computed(() => rooms.value?.find(r => r.roomId === roomId.value))
   const roomQuery = ref(''), favoritesOnly = ref(false), favoriteBusy = ref(false)
@@ -32,7 +33,7 @@ export function useSeatSearch(prefill?: { from?: unknown; to?: unknown }) {
   const stopActor = watch(() => identitySession.profile.value?.id, () => {
     revision++; rooms.value = null; seats.value = null; selection.value = null
     roomId.value = null; booked.value = null; range.value = null
-    loading.value = false; error.value = ''
+    loading.value = false; error.value = ''; needsDepartment.value = false
   }, { flush: 'sync' })
   const stopTime = watch([date, hour, duration, immediate], () => {
     revision++; range.value = null; seats.value = null; selection.value = null
@@ -109,7 +110,7 @@ export function useSeatSearch(prefill?: { from?: unknown; to?: unknown }) {
   }
   async function findRooms() {
     if (!alive || !currentActor() || saving.value || readingRooms) return
-    error.value = ''; selection.value = null; booked.value = null
+    error.value = ''; needsDepartment.value = false; selection.value = null; booked.value = null
     try {
       const from = immediate.value ? new Date() : futureStart(date.value, hour.value)
       if (!maxHours.value) throw new Error('预约时长上限尚未加载，请重试。')
@@ -126,7 +127,14 @@ export function useSeatSearch(prefill?: { from?: unknown; to?: unknown }) {
       rooms.value = result
       pickVisibleRoom()
       saveFilters()
-    } catch (failure) { if (alive && currentActor() && version === revision) error.value = errorMessage(failure) }
+    } catch (failure) {
+      if (alive && currentActor() && version === revision) {
+        needsDepartment.value = failure instanceof ApiError && failure.status === 403
+          && failure.code === 'FORBIDDEN_MISSING_PERMISSION' && !identitySession.profile.value?.departmentId
+        rooms.value = null
+        if (!needsDepartment.value) error.value = errorMessage(failure)
+      }
+    }
     finally { readingRooms = false; if (alive && currentActor() && version === revision) loading.value = false }
     if (alive && currentActor() && version === revision) await findSeats()
   }
@@ -167,7 +175,7 @@ export function useSeatSearch(prefill?: { from?: unknown; to?: unknown }) {
     finally { favoriteBusy.value = false }
   }
   return { date, hour, duration, immediate, immediateEnabled, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
-    range, loading, error, booked, saving, writeError, selectedRoom, prefillNotice, initialize, findRooms, findSeats, book,
+    range, loading, error, booked, saving, writeError, selectedRoom, prefillNotice, needsDepartment, initialize, findRooms, findSeats, book,
     roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy, toggleFavorite, clearFilters,
     dispose() { alive = false; revision++; stopTime(); stopFilter(); stopActor(); stopRooms() } }
 }

@@ -5,7 +5,7 @@ import { formatRange, formatTime, hours, localDay, powerLabels } from './seatApi
 import { useSeatSearch } from './search-model'
 const model = useSeatSearch(useRoute()?.query)
 const { date, hour, duration, immediate, immediateEnabled, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
-  range, loading, error, booked, saving, writeError, selectedRoom, prefillNotice } = model
+  range, loading, error, booked, saving, writeError, selectedRoom, prefillNotice, needsDepartment } = model
 const { roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy } = model
 const { findRooms, findSeats, book } = model
 const roomPicker = ref<HTMLSelectElement | null>(null)
@@ -19,7 +19,12 @@ onBeforeUnmount(model.dispose)
     <h2><span class="m1-step">01</span> 查找自习座位</h2>
     <p class="m1-muted">预约时段以北京时间为准。当前最多 {{ maxHours ?? '正在加载' }} 小时，选教室和插座后自动更新座位。</p>
     <p v-if="prefillNotice" class="csp-callout" role="status">{{ prefillNotice }}</p>
-    <form class="m1-form" @submit.prevent="findRooms">
+    <div v-if="needsDepartment" class="csp-callout" role="status">
+      <strong>登记院系后即可查询座位</strong>
+      <p>当前座位预约需要有效院系。请到个人中心查看账号，联系项目管理员核验并登记院系，办理完成后重新登录。</p>
+      <RouterLink to="/student/account">查看账号和办理说明</RouterLink>
+    </div>
+    <form v-else class="m1-form" @submit.prevent="findRooms">
       <fieldset :disabled="loading || saving">
         <label v-if="immediateEnabled" class="m1-checkbox"><input v-model="immediate" type="checkbox" /><span>立即预约</span></label>
         <p v-if="immediate" class="m1-muted">确认预约后立即开始，请在 15 分钟内完成签到。</p>
