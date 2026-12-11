@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import RoomLabel from '@/shared/components/RoomLabel.vue'
@@ -13,6 +13,23 @@ const model = useTicketWorkflow()
 const route = useRoute()
 const { items, total, page, filter, queue, detail, records, note, repairNote, reason, score, comment,
   loading, busy, error, notice, readAllowed } = model
+const confirmingStart = ref(false)
+const roomState = computed(() => {
+  const ticket = detail.value
+  if (!ticket) return ''
+  if (ticket.status === 'ACCEPTED') return ticket.roomBlockActive
+    ? '已验收，正在等待解除本工单的维修占用。'
+    : '本工单的维修占用已解除；教室仍受其他预约和开放安排限制。'
+  if (ticket.status === 'COMPLETED') return ticket.roomBlockActive
+    ? '已完工，等待上报人验收；整间教室仍暂停使用。'
+    : '已完工，等待上报人验收；暂停使用状态尚未确认，请刷新详情。'
+  if (ticket.status === 'IN_REPAIR') return ticket.roomBlockActive
+    ? '维修中，整间教室已暂停使用。'
+    : '维修中，暂停使用状态尚未确认，请刷新详情。'
+  return '本工单尚未造成维修占用。'
+})
+watch(detail, () => { confirmingStart.value = false })
+function closeDetail() { if (!busy.value) detail.value = null }
 function filterChanged() { page.value = 0; void model.load() }
 function move(delta: number) { page.value += delta; void model.load() }
 function openQuery() { const id = Number(route?.query.ticketId); if (Number.isSafeInteger(id) && id > 0) void model.open(id) }
@@ -63,10 +80,10 @@ defineExpose({ refresh: model.load })
         <span>第 {{ page + 1 }} 页，共 {{ total }} 张</span>
         <button type="button" :disabled="loading || (page + 1) * model.pageSize >= total" @click="move(1)">下一页</button>
       </nav>
-      <DetailDialog v-if="detail" :title="detail.ticketNo" @close="detail = null">
+      <DetailDialog v-if="detail" :title="detail.ticketNo" @close="closeDetail">
         <BusinessPeople kind="ticket" :record-id="detail.ticketId">
         <header class="tw__head"><h3>{{ detail.ticketNo }}</h3>
-          <button type="button" @click="model.open(detail.ticketId)">刷新详情</button>
+          <button type="button" :disabled="busy" @click="model.open(detail.ticketId)">刷新详情</button>
         </header>
         <p>{{ statusLabels[detail.status] }} · <RoomLabel :room-id="detail.roomId" /></p>
         <p>{{ detail.description }}</p>
@@ -78,10 +95,20 @@ defineExpose({ refresh: model.load })
           <p>{{ detail.rating.comment || '未填写文字评价' }}</p>
           <p>{{ new Date(detail.rating.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) }}</p>
         </div>
-        <p>座位下架确认：{{ detail.roomBlockActive ? '已确认生效' : '本地未标记生效' }}。同步结果以刷新后的状态为准。</p>
+        <p role="status">{{ roomState }}</p>
+        <p v-if="notice" role="status">{{ notice }}</p>
+        <p v-if="error" class="repair__error" role="alert">{{ error }}</p>
         <fieldset :disabled="busy">
-          <template v-if="model.can('start')"><label>接单备注（可选）<input v-model="note" maxlength="500" /></label>
-            <button type="button" @click="model.operate('start')">接单并开工</button></template>
+          <template v-if="model.can('start')">
+            <label>接单备注（可选）<input v-model="note" maxlength="500" /></label>
+            <button v-if="!confirmingStart" type="button" @click="confirmingStart = true">接单并开工</button>
+            <div v-else class="csp-callout" aria-label="开工影响">
+              <p>开工会暂停整间教室的座位预约，并取消受影响的有效座位预约，学生不计违约。</p>
+              <p>当前不能提前确认受影响人数；完工后仍需上报人验收才解除本工单的维修占用。</p>
+              <button type="button" @click="model.operate('start')">确认开工</button>
+              <button type="button" @click="confirmingStart = false">返回</button>
+            </div>
+          </template>
           <template v-if="model.can('complete')"><label>维修说明<textarea v-model="repairNote" rows="3" maxlength="2000" /></label>
             <button type="button" @click="model.operate('complete')">提交完工</button></template>
           <template v-if="model.can('accept')"><label>验收备注（可选）<input v-model="note" maxlength="500" /></label>
