@@ -2,6 +2,7 @@ package com.fudan.csp.m2room.application;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fudan.csp.m2room.infrastructure.IdentityAuthorizationClient;
 import com.fudan.csp.m2room.infrastructure.BookingSubmissionRepository;
 import java.time.Clock;
@@ -16,6 +17,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class ApprovalRulesService {
+    private static final String HISTORY = """
+            SELECT v.id,v.is_active,v.created_at,r.actor_id,%s
+            FROM (%s) v LEFT JOIN LATERAL (
+                SELECT actor_id,response_body FROM approval_rule_receipt
+                WHERE response_body->>'version'=v.id::text ORDER BY created_at,id LIMIT 1
+            ) r ON true
+            """;
+    private record SavedRule(ObjectNode metadata, String receipt) {}
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final IdentityAuthorizationClient identity;
@@ -32,6 +41,44 @@ public class ApprovalRulesService {
         require(identity.authorize(jwt, "IDENTITY_MANAGE", trace));
         var versions = jdbc.queryForList("SELECT id FROM approval_rule_version WHERE is_active AND deleted_at IS NULL", Long.class);
         return versions.isEmpty() ? json.valueToTree(java.util.Map.of("rules", List.of())) : response(versions.get(0));
+    }
+    public JsonNode versions(Jwt jwt, int page, int size, String trace) {
+        require(identity.authorize(jwt, "IDENTITY_MANAGE", trace));
+        if (page < 1 || size < 1 || size > 100) throw BookingFailure.invalid();
+        return historyPage(page, size);
+    }
+    private JsonNode historyPage(int page, int size) {
+        // 在同一快照读取页和总数，同时避免把权限 HTTP 调用包进数据库事务。
+        var read = new TransactionTemplate(tx.getTransactionManager());
+        read.setReadOnly(true);
+        read.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return read.execute(state -> {
+            long total = jdbc.queryForObject(
+                    "SELECT count(*) FROM approval_rule_version WHERE deleted_at IS NULL", Long.class);
+            var items = jdbc.query(HISTORY.formatted("NULL::text", """
+                    SELECT id,is_active,created_at FROM approval_rule_version
+                    WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ? OFFSET ?
+                    """) + " ORDER BY v.id DESC", this::saved, size, (long) (page - 1) * size);
+            return json.valueToTree(java.util.Map.of("page", page, "pageSize", size, "total", total,
+                    "items", items.stream().map(SavedRule::metadata).toList()));
+        });
+    }
+    public JsonNode version(Jwt jwt, long version, String trace) {
+        require(identity.authorize(jwt, "IDENTITY_MANAGE", trace));
+        if (version < 1) throw BookingFailure.invalid();
+        var saved = jdbc.query(HISTORY.formatted("r.response_body::text", """
+                SELECT id,is_active,created_at FROM approval_rule_version WHERE deleted_at IS NULL AND id=?
+                """), this::saved, version).stream().findFirst()
+                .orElseThrow(() -> new BookingFailure(404, "RESOURCE_NOT_FOUND", "审批规则版本不存在"));
+        var rules = saved.receipt() == null ? response(version) : parse(saved.receipt());
+        return saved.metadata().set("rules", rules.path("rules"));
+    }
+    private SavedRule saved(java.sql.ResultSet row, int index) throws java.sql.SQLException {
+        var value = json.createObjectNode().put("version", row.getLong(1)).put("active", row.getBoolean(2))
+                .put("savedAt", row.getTimestamp(3).toInstant().toString());
+        long actor = row.getLong(4);
+        if (!row.wasNull()) value.put("actorId", actor);
+        return new SavedRule(value, row.getString(5));
     }
     public JsonNode configure(Jwt jwt, String key, JsonNode body, String trace) {
         require(identity.authorize(jwt, "IDENTITY_MANAGE", trace));
