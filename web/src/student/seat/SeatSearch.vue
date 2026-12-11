@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { formatRange, formatTime, hours, localDay, powerLabels } from './seatApi'
 import { useSeatSearch } from './search-model'
-const model = useSeatSearch()
+const model = useSeatSearch(useRoute()?.query)
 const { date, hour, duration, immediate, immediateEnabled, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
-  range, loading, error, booked, saving, writeError, selectedRoom } = model
+  range, loading, error, booked, saving, writeError, selectedRoom, prefillNotice } = model
 const { roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy } = model
 const { findRooms, findSeats, book } = model
 const roomPicker = ref<HTMLSelectElement | null>(null)
@@ -17,6 +18,7 @@ onBeforeUnmount(model.dispose)
   <section class="m1-panel">
     <h2><span class="m1-step">01</span> 查找自习座位</h2>
     <p class="m1-muted">预约时段以北京时间为准。当前最多 {{ maxHours ?? '正在加载' }} 小时，选教室和插座后自动更新座位。</p>
+    <p v-if="prefillNotice" class="csp-callout" role="status">{{ prefillNotice }}</p>
     <form class="m1-form" @submit.prevent="findRooms">
       <fieldset :disabled="loading || saving">
         <label v-if="immediateEnabled" class="m1-checkbox"><input v-model="immediate" type="checkbox" /><span>立即预约</span></label>

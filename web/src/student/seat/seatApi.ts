@@ -86,10 +86,11 @@ export function errorMessage(error: unknown): string {
 export function useSeatWrite() {
   const pending = ref(false)
   const error = ref('')
+  const errorCode = ref('')
   const attempts = new Map<string, string>()
   let alive = true, version = 0
   const stop = watch(authGeneration, () => {
-    version++; attempts.clear(); pending.value = false; error.value = ''
+    version++; attempts.clear(); pending.value = false; error.value = ''; errorCode.value = ''
   }, { flush: 'sync' })
   const dispose = () => { alive = false; version++; stop(); attempts.clear() }
   if (getCurrentScope()) onScopeDispose(dispose)
@@ -102,7 +103,7 @@ export function useSeatWrite() {
     attempts.set(intent, key)
     const issuedToken = token.value
     pending.value = true
-    error.value = ''
+    error.value = ''; errorCode.value = ''
     try {
       const result = await http.post<T>(base + path, body, { idempotencyKey: key })
       if (!current()) return undefined
@@ -111,6 +112,7 @@ export function useSeatWrite() {
     } catch (failure) {
       if (current()) {
         error.value = errorMessage(failure)
+        errorCode.value = failure instanceof ApiError ? failure.code : ''
         expireSession(failure, issuedToken)
       }
       return undefined
@@ -118,7 +120,7 @@ export function useSeatWrite() {
       if (current()) pending.value = false
     }
   }
-  return { pending, error, run, dispose }
+  return { pending, error, errorCode, run, dispose }
 }
 
 const shanghaiDate = new Intl.DateTimeFormat('en-CA', {

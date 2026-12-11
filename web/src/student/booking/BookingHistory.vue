@@ -18,13 +18,14 @@ const detail = ref<Booking | null>(null)
 const action = ref<{ type: 'cancel' | 'reuse'; booking: Booking } | null>(null)
 const date = ref('')
 const hour = ref(8)
+const alternative = ref<{ from: string; to: string } | null>(null)
 const dateField = ref<HTMLInputElement | null>(null)
 const reuseButton = ref<HTMLButtonElement | null>(null)
 const loading = ref(false)
 const loadingDetail = ref(false)
 const error = ref('')
 const success = ref('')
-const { pending: saving, error: writeError, run } = useSeatWrite()
+const { pending: saving, error: writeError, errorCode, run } = useSeatWrite()
 const lastPage = computed(() => Math.max(0, Math.ceil(total.value / size) - 1))
 const route = useRoute()
 const now = ref(Date.now())
@@ -32,6 +33,7 @@ let timer: ReturnType<typeof setInterval>
 let alive = true, listVersion = 0, detailVersion = 0
 const actor = () => identitySession.profile.value?.id
 const current = (id: number | undefined) => alive && id !== undefined && actor() === id
+watch([date, hour], () => { alternative.value = null; writeError.value = '' }, { flush: 'sync' })
 watch(actor, () => {
   listVersion++; detailVersion++; items.value = []; total.value = 0; detail.value = null
   action.value = null; loading.value = false; loadingDetail.value = false
@@ -72,6 +74,7 @@ async function showDetail(booking: Booking) {
 
 function select(type: 'cancel' | 'reuse', booking: Booking) {
   action.value = { type, booking }
+  alternative.value = null
   if (type === 'reuse') {
     const next = nextHour()
     date.value = next.date
@@ -106,6 +109,8 @@ async function confirm() {
     if (detail.value) detail.value = update(detail.value)
     success.value = '预约已取消。'
   } else {
+    if (saving.value) return
+    alternative.value = null
     let timeFrom: string
     try {
       timeFrom = futureStart(date.value, hour.value).toISOString()
@@ -114,7 +119,16 @@ async function confirm() {
       return
     }
     const result = await run<Booking>('/reservations:reuse', { reservationId: id, timeFrom })
-    if (!result || !current(user) || action.value !== selected) return
+    if (!current(user) || action.value !== selected) return
+    if (!result) {
+      if (['SEAT_ALREADY_TAKEN', 'SEAT_BLOCKED_BY_ROOM', 'SEAT_NOT_AVAILABLE'].includes(errorCode.value)) {
+        const duration = Date.parse(selected.booking.timeTo) - Date.parse(selected.booking.timeFrom)
+        const start = Date.parse(timeFrom)
+        if (duration > 0 && duration % 3600_000 === 0 && hour.value + duration / 3600_000 <= 24)
+          alternative.value = { from: timeFrom, to: new Date(start + duration).toISOString() }
+      }
+      return
+    }
     success.value = '再次预约成功：' + result.roomName + ' ' + result.seatNo
     action.value = null
     detail.value = null
@@ -190,6 +204,7 @@ onBeforeUnmount(() => {
           <button class="m1-button m1-secondary" type="button" @click="backToDetail">返回预约详情</button>
         </div>
       </fieldset>
+      <RouterLink v-if="alternative" :to="{ path: '/student/seat', query: alternative }">在同一时段换座</RouterLink>
       <p v-if="writeError" class="m1-error" role="alert">{{ writeError }}</p>
     </form>
     <button v-else ref="reuseButton" class="m1-button" type="button" :disabled="saving" @click="select('reuse', detail)">再次预约</button>

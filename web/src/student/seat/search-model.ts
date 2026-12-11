@@ -3,10 +3,10 @@ import { http } from '@/shared/api/http'
 import { identitySession } from '@/shared/auth/session'
 import { loadOwnPreferences, favoriteRoom } from '@/shared/account/preferences'
 import { ownProfileCache } from '@/shared/account/profile'
-import { errorMessage, futureStart, nextHour, readSeat, useSeatWrite,
+import { errorMessage, futureStart, localDay, nextHour, readSeat, startAt, useSeatWrite,
   type Booking, type Power, type Room, type Seat, type WindowRange } from './seatApi'
 const FILTER_KEY = 'csp.seat.filters'
-export function useSeatSearch() {
+export function useSeatSearch(prefill?: { from?: unknown; to?: unknown }) {
   const initial = nextHour()
   const date = ref(initial.date), hour = ref(initial.hour), duration = ref(1)
   const immediateEnabled = ref(false), immediate = ref(false)
@@ -14,6 +14,7 @@ export function useSeatSearch() {
   const maxHours = ref<number | null>(null), rooms = ref<Room[] | null>(null), roomId = ref<number | null>(null)
   const seats = ref<Seat[] | null>(null), selection = ref<Seat | null>(null), range = ref<WindowRange | null>(null)
   const loading = ref(false), error = ref(''), booked = ref<Booking | null>(null)
+  const prefillNotice = ref('')
   const { pending: saving, error: writeError, run } = useSeatWrite()
   const selectedRoom = computed(() => rooms.value?.find(r => r.roomId === roomId.value))
   const roomQuery = ref(''), favoritesOnly = ref(false), favoriteBusy = ref(false)
@@ -35,6 +36,7 @@ export function useSeatSearch() {
   }, { flush: 'sync' })
   const stopTime = watch([date, hour, duration, immediate], () => {
     revision++; range.value = null; seats.value = null; selection.value = null
+    prefillNotice.value = ''
   }, { flush: 'sync' })
   const stopFilter = watch([roomId, socket, floor, capacity], () => {
     selection.value = null
@@ -83,6 +85,25 @@ export function useSeatSearch() {
       if (!alive || !currentActor()) return
       immediateEnabled.value = availability?.enabled === true
       if (!immediateEnabled.value) immediate.value = false
+      if (prefill && (prefill.from !== undefined || prefill.to !== undefined)) {
+        const stamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
+        const from = typeof prefill.from === 'string' && stamp.test(prefill.from) ? Date.parse(prefill.from) : NaN
+        const to = typeof prefill.to === 'string' && stamp.test(prefill.to) ? Date.parse(prefill.to) : NaN
+        if (from > Date.now()) {
+          const day = localDay(new Date(from))
+          const startHour = (from - startAt(day, 0).getTime()) / 3600_000
+          const length = (to - from) / 3600_000
+          if (Number.isInteger(startHour) && Number.isInteger(length) && length >= 1
+              && length <= config.value && startHour + length <= 24) {
+            immediate.value = false; date.value = day; hour.value = startHour; duration.value = length
+            prefillNotice.value = '已带入原预约时段，请选择其他可用座位。'
+          }
+        }
+        if (!prefillNotice.value) {
+          prefillNotice.value = '原时段已过或不符合当前预约要求，请重新选择时段。'
+          return
+        }
+      }
       await findRooms()
     } catch (failure) { if (alive && currentActor()) error.value = errorMessage(failure) }
   }
@@ -146,7 +167,7 @@ export function useSeatSearch() {
     finally { favoriteBusy.value = false }
   }
   return { date, hour, duration, immediate, immediateEnabled, socket, floor, capacity, maxHours, rooms, roomId, seats, selection,
-    range, loading, error, booked, saving, writeError, selectedRoom, initialize, findRooms, findSeats, book,
+    range, loading, error, booked, saving, writeError, selectedRoom, prefillNotice, initialize, findRooms, findSeats, book,
     roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy, toggleFavorite, clearFilters,
     dispose() { alive = false; revision++; stopTime(); stopFilter(); stopActor(); stopRooms() } }
 }
