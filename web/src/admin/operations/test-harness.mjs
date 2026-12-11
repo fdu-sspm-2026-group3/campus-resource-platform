@@ -31,6 +31,10 @@ export function mount(Page, filename) {
   const element = type => ({ type, children: [], props: {}, text: '', parent: null, value: '',
     get options() { return this.children.filter(child => child.type === 'option') },
     selectedIndex: -1,
+    ...(type === 'dialog' ? {
+      showModal() { this.props.open = true },
+      close() { this.props.open = false },
+    } : {}),
     addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {},
     getRootNode: () => ({ activeElement: null }), tagName: type.toUpperCase() })
   const renderer = createRenderer({
