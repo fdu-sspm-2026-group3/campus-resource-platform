@@ -61,6 +61,29 @@ test('req_d_013_approval_inbox_distinguishes_node_pass_sync_and_confirmed_resour
     assert.doesNotMatch(view.text(), /PENDING_L2|2026-12-12T01:00:00Z/)
   } finally { view.app.unmount() }
 })
+test('req_d_013_ticket_inbox_separates_acceptance_result_from_rating_receipt', async () => {
+  session.profile.value = { id: 2, permissions: ['TICKET_READ'], roles: [] }
+  const ticket = 'T20261211001'
+  const outcome = { messageId: 'ntf_1', subject: `【报修】工单 ${ticket} 验收结果`,
+    body: `您上报的工单 ${ticket} 验收结果：验收通过。说明：无。`,
+    channel: 'LOG', status: 'SENT', createdAt: '2026-12-11T01:00:00Z',
+    businessTarget: { kind: 'ticket', id: 19 } }
+  const receipt = { ...outcome, messageId: 'ntf_2', subject: `【报修】工单 ${ticket} 已验收`,
+    body: `工单 ${ticket} 已验收通过，感谢您的评价（5 星）。` }
+  const custom = { ...receipt, messageId: 'ntf_3', body: '管理员设置的通知正文' }
+  globalThis.fetch = async path => path.includes('/inbox') ? json({ items: [outcome, receipt, custom], total: 3, unreadCount: 3 })
+    : path.includes('/channels') ? json([]) : json({ channels: [], email: null })
+  const Page = (await server.ssrLoadModule('/src/student/notifications/Index.vue')).default
+  const v = mount(Page, resolve('web/src/student/notifications/Index.vue'))
+  try {
+    await new Promise(resolve => setImmediate(resolve)); await nextTick()
+    const titles = v.all('h2').map(node => node.text)
+    assert.ok(titles.includes('报修验收通过'))
+    assert.ok(titles.includes('维修评价已记录（5 星）'))
+    assert.ok(titles.includes(custom.subject))
+    assert.ok(v.text().includes(custom.body))
+  } finally { v.app.unmount() }
+})
 test('req_m1_013_returning_to_booking_history_restores_only_current_actor_page', async () => {
   const { rememberList, restoreList } = await server.ssrLoadModule('/src/shared/navigation/list-state.ts')
   session.profile.value = { id: 2 }
