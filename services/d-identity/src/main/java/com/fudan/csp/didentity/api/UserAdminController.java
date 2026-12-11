@@ -22,8 +22,10 @@ public class UserAdminController {
 
     @GetMapping("/users")
     public Map<String,Object> list(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        return users.list(IdentityPrincipal.subjectId(jwt),page,size);
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
+            @RequestParam(required=false) String q,@RequestParam(required=false) Long departmentId,
+            @RequestParam(defaultValue="false") boolean unassigned,@RequestParam(required=false) Boolean enabled) {
+        return users.list(IdentityPrincipal.subjectId(jwt),page,size,q,departmentId,unassigned,enabled);
     }
 
     @GetMapping("/users/{id}")
