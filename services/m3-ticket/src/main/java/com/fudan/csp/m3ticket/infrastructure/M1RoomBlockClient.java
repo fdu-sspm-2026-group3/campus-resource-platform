@@ -1,11 +1,15 @@
 package com.fudan.csp.m3ticket.infrastructure;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fudan.csp.m3ticket.domain.ticket.DownstreamAction;
 import com.fudan.csp.m3ticket.domain.ticket.DownstreamUnavailableException;
 import com.fudan.csp.m3ticket.domain.ticket.RoomBlockPort;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,6 +45,7 @@ import org.springframework.web.client.RestClientResponseException;
  */
 @Component
 public class M1RoomBlockClient implements RoomBlockPort {
+    public record MaintenanceImpact(long reservationCount, Instant checkedAt) {}
 
     private static final Logger log = LoggerFactory.getLogger(M1RoomBlockClient.class);
 
@@ -65,6 +70,29 @@ public class M1RoomBlockClient implements RoomBlockPort {
         String maintenanceUrl=baseUrl.replaceAll("/v1/?$", "/v2");
         this.maintenanceClient = RestClient.builder().baseUrl(maintenanceUrl).requestFactory(factory).build();
         this.serviceToken = serviceToken;
+    }
+
+    public Optional<MaintenanceImpact> impact(long roomId, String trace) {
+        if (serviceToken == null || serviceToken.isBlank()) return Optional.empty();
+        try {
+            // 预估失败时直接降级，避免开工确认长时间等待。
+            var request = maintenanceClient.get()
+                    .uri(uri -> uri.path("/room-blocks/maintenance-impact").queryParam("roomId", roomId).build())
+                    .headers(headers -> headers.setBearerAuth(serviceToken))
+                    .header("X-Caller-Service", CALLER_SERVICE);
+            if (trace != null) request.header("X-Request-Id", trace);
+            var body = request.retrieve().body(JsonNode.class);
+            if (body == null) return Optional.empty();
+            var count = body.path("reservationCount");
+            var room = body.path("roomId");
+            if (!room.isIntegralNumber() || !room.canConvertToLong() || room.longValue() != roomId
+                    || !count.isIntegralNumber() || !count.canConvertToLong() || count.longValue() < 0) {
+                return Optional.empty();
+            }
+            return Optional.of(new MaintenanceImpact(count.longValue(), Instant.parse(body.path("checkedAt").asText())));
+        } catch (RestClientException | DateTimeParseException failure) {
+            return Optional.empty();
+        }
     }
 
     @Override

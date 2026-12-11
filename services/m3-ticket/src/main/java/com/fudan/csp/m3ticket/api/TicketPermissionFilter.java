@@ -32,7 +32,9 @@ public class TicketPermissionFilter extends OncePerRequestFilter {
         boolean management = path.contains("/repairers") || path.contains("/audit-outbox")
                 || path.contains("/outbox");
         Decision decision;
-        if (read) {
+        if (read && path.endsWith("/start-impact")) {
+            decision = permissions.authorize(auth.getToken(), "TICKET_REPAIR", trace);
+        } else if (read) {
             Decision admin = permissions.authorize(auth.getToken(), "TICKET_MANAGE", trace);
             request.setAttribute("ticketAdmin", admin == Decision.ALLOW);
             decision = admin == Decision.DENY && !management
