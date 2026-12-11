@@ -261,6 +261,9 @@ test('req_m3_005_ticket_start_requires_explicit_confirmation_of_existing_booking
   let status = ticket.status
   globalThis.fetch = async (path, options = {}) => {
     if (options.method === 'POST') { writes.push(String(path)); status = 'IN_REPAIR'; return json({}) }
+    if (String(path).endsWith('/tickets/19/start-impact')) return json({
+      ticketId: 19, roomId: 7, reservationCount: 3, checkedAt: '2026-11-25T01:00:00Z',
+    })
     if (String(path).endsWith('/timeline')) return json({ records: [] })
     if (String(path).endsWith('/tickets/19')) return json({ ...ticket, status, roomBlockActive: status === 'IN_REPAIR' })
     return json({ items: [ticket], total: 1 })
@@ -274,6 +277,7 @@ test('req_m3_005_ticket_start_requires_explicit_confirmation_of_existing_booking
     await settle()
     assert.deepEqual(writes, [], '必须先说明影响，再由维修人员确认开工')
     assert.match(view.text(), /整间教室.*取消.*不计违约/)
+    assert.match(view.text(), /预计影响 3 笔预约/)
     await view.find('button', '确认开工').props.onClick()
     await settle()
     assert.deepEqual(writes, ['/api/m3/v1/tickets/19:start'])
