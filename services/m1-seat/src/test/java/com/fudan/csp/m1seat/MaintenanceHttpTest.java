@@ -104,7 +104,7 @@ class MaintenanceHttpTest {
 
     @Test void req_m1_009_maintenance_cancellation_explanation_is_available_to_owner_only() throws Exception {
         long id=booking(101,NOW,NOW.plusSeconds(3600),"RESERVED");
-        long ordinary=booking(102,NOW,NOW.plusSeconds(3600),"CANCELLED");
+        long ordinary=booking(101,NOW.minusSeconds(3600),NOW,"CANCELLED");
         block("v2","M3_MAINTENANCE","owner-detail",null,null).andExpect(status().isOk());
         String path="/api/m1/v1/reservations/";
         mvc.perform(get(path+id).header("Authorization","Bearer "+HTTP.token("900",300)))
