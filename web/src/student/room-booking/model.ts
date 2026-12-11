@@ -5,7 +5,8 @@ import { createIntent } from '@/admin/identity/intent'
 import { describe, PAGE_SIZE, cancellable, root, type Booking, type BookingPage, type TimelineRecord, type SyncPending } from './types'
 import { localDay, nextHour, startAt } from '@/student/seat/seatApi'
 type Room = { roomId: number; name: string; location: string; capacity?: number; visibility?: string; roomType?: string; active: boolean }
-type Preview = { roomId: number; maxMinutes: number; bookable: boolean; approvalChain: { level: number; approverId: number; timeoutMinutes: number }[] }
+type Preview = { roomId: number; maxMinutes: number; bookable: boolean; ruleVersion?: number; legacyVersion?: number;
+  approvalChain: { level: number; approverId: number; approverDisplayName?: string; timeoutMinutes: number }[] }
 type Opening = { roomId: number; date: string; available: boolean; windows: { from: string; to: string }[]; exceptionReason?: string | null }
 
 export function applicationInterval(date: string, fromHour: string, toHour: string) {

@@ -106,7 +106,10 @@ function changeFilter() { page.value = 1; void model.load() }
           <button type="button" class="csp-btn" :disabled="previewBusy" @click="model.checkPreview">{{ previewBusy ? '检查中…' : '检查时段与审批流程' }}</button>
           <p v-if="previewError" role="alert">{{ previewError }}</p>
           <template v-if="preview"><p>当前时段可申请，最长 {{ preview.maxMinutes }} 分钟。预检不占用资源，提交时再次校验。</p>
-            <ol><li v-for="node in preview.approvalChain" :key="node.level">第 {{ node.level }} 级 · {{ node.timeoutMinutes }} 分钟处理期限</li></ol></template>
+            <p v-if="preview.ruleVersion">审批规则版本 #{{ preview.ruleVersion }}</p>
+            <p v-else-if="preview.legacyVersion">教室单级流程版本 #{{ preview.legacyVersion }}</p>
+            <ol><li v-for="node in preview.approvalChain" :key="node.level">第 {{ node.level }} 级 ·
+              {{ node.approverDisplayName || `审批人 #${node.approverId}（姓名未确认）` }} · {{ node.timeoutMinutes }} 分钟处理期限</li></ol></template>
         </div>
         <button class="csp-btn m2-wide" type="submit">{{ busy ? '提交中…' : '核对申请' }}</button>
         <button type="button" class="csp-btn" @click="useContact">使用本人资料中的联系电话</button>
@@ -146,8 +149,10 @@ function changeFilter() { page.value = 1; void model.load() }
       </p>
       <template v-else-if="preview?.bookable">
         <h3>当前匹配的审批流程</h3>
+        <p v-if="preview.ruleVersion">审批规则版本 #{{ preview.ruleVersion }}</p>
+        <p v-else-if="preview.legacyVersion">教室单级流程版本 #{{ preview.legacyVersion }}</p>
         <ol><li v-for="node in preview.approvalChain" :key="node.level">
-          第 {{ node.level }} 级 · {{ node.timeoutMinutes }} 分钟处理期限
+          第 {{ node.level }} 级 · {{ node.approverDisplayName || `审批人 #${node.approverId}（姓名未确认）` }} · {{ node.timeoutMinutes }} 分钟处理期限
         </li></ol>
         <p>提交后可在申请详情查看实际分派人员。</p>
       </template>
