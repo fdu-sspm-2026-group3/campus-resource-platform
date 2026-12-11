@@ -3,6 +3,7 @@ import { identitySession } from '@/shared/auth/session'
 import { ApiError } from '@/shared/api/http'
 import { newRequestKey } from '@/shared/api/request-key'
 import { spaceAdmin, type ManagedRoom, type ManagedSeat, type RoomInput, type SeatInput, type SocketType } from '@/shared/api/space-admin'
+import { localDay } from '@/student/seat/seatApi'
 import { retireSeat } from './retirement-api'
 const SEAT_RETIREMENT_INTENT = 'seat-delete'
 const defaults = (): RoomInput => ({ name: '', location: '', departmentId: null, capacity: 60,
@@ -15,9 +16,19 @@ export function useSpaceManagement() {
   const batch = ref(''), reason = ref(''), error = ref(''), notice = ref(''), loading = ref(false), busy = ref(false)
   const deleteConfirmed = ref(false), seatDeleteConfirmed = ref(false)
   const savedWindows = ref<RoomInput['weeklyOpenWindows']>([])
+  const savedExceptions = ref<RoomInput['openWindowExceptions']>([])
+  const nextOpening = computed(() => savedExceptions.value
+    .filter(rule => rule.windows.length && rule.date >= localDay())
+    .sort((a, b) => a.date.localeCompare(b.date))[0])
+  const weeklyOpen = computed(() => savedWindows.value.some(rule => rule.windows.length))
   const readiness = computed(() => [
     { label: '教室登记', done: Boolean(selected.value) },
-    { label: '计划开放窗口', done: Boolean(selected.value) && savedWindows.value.some(rule => rule.windows.length) },
+    { label: '计划开放窗口', done: Boolean(selected.value) && (weeklyOpen.value || Boolean(nextOpening.value)),
+      detail: !selected.value || !editing.value ? undefined : [
+        weeklyOpen.value ? '已设每周开放' : '未设每周开放',
+        nextOpening.value ? `最近日期例外开放：${nextOpening.value.date} ${nextOpening.value.windows.map(w => `${w.from}–${w.to}`).join('、')}`
+          : '暂无今天或未来的开放例外',
+      ].join('；') },
     { label: '至少一个启用座位', done: Boolean(selected.value) && seats.value.some(seat => seat.active) },
   ])
   let revision = 0, pending: Promise<void> | null = null, alive = true
@@ -27,7 +38,7 @@ export function useSpaceManagement() {
   const stop = watch([actor, canManage], ([id, allowed], [previous]) => {
     if (!allowed || id !== previous) {
       revision++; selected.value = null; rooms.value = []; seats.value = []; editing.value = false; loading.value = false
-      savedWindows.value = []; seatId.value = null; seatDeleteConfirmed.value = false
+      savedWindows.value = []; savedExceptions.value = []; seatId.value = null; seatDeleteConfirmed.value = false
     }
   }, { flush: 'sync' })
   function describe(failure: unknown) {
@@ -48,14 +59,15 @@ export function useSpaceManagement() {
   }
   function newRoom() {
     if (!canManage.value || busy.value) return
-    revision++; selected.value = null; seats.value = []; savedWindows.value = []; editing.value = true; loading.value = false
+    revision++; selected.value = null; seats.value = []; savedWindows.value = []; savedExceptions.value = []
+    editing.value = true; loading.value = false
     Object.assign(form, defaults()); deleteConfirmed.value = false; seatId.value = null; seatDeleteConfirmed.value = false
     error.value = ''; notice.value = ''
   }
   async function openRoom(room: ManagedRoom) {
     if (!canManage.value || busy.value) return
     const current = ++revision, id = actor()
-    savedWindows.value = []; seats.value = []
+    savedWindows.value = []; savedExceptions.value = []; seats.value = []
     selected.value = room; editing.value = false; loading.value = true; error.value = ''
     deleteConfirmed.value = false; seatId.value = null; seatDeleteConfirmed.value = false
     try {
@@ -63,6 +75,7 @@ export function useSpaceManagement() {
       if (current !== revision || !currentActor(id)) return
       selected.value = detail; Object.assign(form, detail, rules, { roomType: detail.roomType }); seats.value = list; editing.value = true
       savedWindows.value = JSON.parse(JSON.stringify(rules.weeklyOpenWindows))
+      savedExceptions.value = JSON.parse(JSON.stringify(rules.openWindowExceptions))
     } catch (failure) { if (current === revision && currentActor(id)) error.value = describe(failure) }
     finally { if (current === revision && currentActor(id)) loading.value = false }
   }
@@ -90,6 +103,7 @@ export function useSpaceManagement() {
     if (current === revision && currentActor(user) && selected.value?.roomId === id) {
       selected.value = detail; Object.assign(form, detail, rules, { roomType: detail.roomType }); seats.value = list
       savedWindows.value = JSON.parse(JSON.stringify(rules.weeklyOpenWindows)); editing.value = true
+      savedExceptions.value = JSON.parse(JSON.stringify(rules.openWindowExceptions))
     }
   }
   async function saveRoom() {
