@@ -1,6 +1,7 @@
 package com.fudan.csp.m1seat.infrastructure;
 
 import java.time.Instant;
+import com.fudan.csp.m1seat.domain.ViolationBanPolicy.Event;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,11 +20,12 @@ public class SeatViolationRepository {
     public void lockUser(long user) {
         jdbc.query("SELECT pg_advisory_xact_lock(7106,hashtext(?))",r->{},Long.toString(user));
     }
-    public List<Instant> events(long user,Instant now) {
+    public List<Event> events(long user,Instant now) {
         return jdbc.query("""
-                SELECT occurred_at FROM seat_violation WHERE user_id=? AND occurred_at<=?
+                SELECT id,occurred_at FROM seat_violation WHERE user_id=? AND occurred_at<=?
+                AND id>COALESCE((SELECT max(through_violation_id) FROM seat_violation_release WHERE user_id=?),0)
                 ORDER BY occurred_at,id
-                """,(r,n)->r.getTimestamp(1).toInstant(),user,PostgresTimeBounds.floor(now));
+                """,(r,n)->new Event(r.getLong(1),r.getTimestamp(2).toInstant()),user,PostgresTimeBounds.floor(now),user);
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
