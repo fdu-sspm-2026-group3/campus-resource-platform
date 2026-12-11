@@ -188,6 +188,9 @@ onBeforeUnmount(() => {
     <p>{{ formatRange(detail.timeFrom, detail.timeTo) }}</p>
     <p v-if="detail.checkedInAt">签到时间 {{ formatTime(detail.checkedInAt) }}</p>
     <p v-if="detail.status === 'RESERVED'">签到截止：<strong>{{ formatTime(detail.checkinDeadline) }}</strong></p>
+    <p v-if="detail.status === 'CANCELLED' && Date.parse(detail.timeFrom) > now">
+      <RouterLink :to="{ path: '/student/seat', query: { from: detail.timeFrom, to: detail.timeTo } }">按原时段找其他座位</RouterLink>
+    </p>
     <form v-if="action?.type === 'reuse'" class="m1-form" @submit.prevent="confirm">
       <fieldset :disabled="saving">
         <p class="m1-muted">沿用原座位和时长，开始时间以北京时间为准。</p>
