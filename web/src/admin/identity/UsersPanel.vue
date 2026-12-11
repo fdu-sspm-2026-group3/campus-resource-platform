@@ -35,7 +35,7 @@ async function load(next = page.value) {
     roles.value = catalog.filter(row => !row.serviceOwned); departments.value = units
     if (!searching) {
       rows.value = result.items; total.value = result.total
-      if (!rows.value.length && next > 0) await load(Math.max(0, Math.ceil(result.total / 20) - 1))
+      if (!rows.value.length && next > 0) await load(Math.min(next - 1, Math.max(0, Math.ceil(result.total / 20) - 1)))
       return
     }
     // 现有接口只支持分页。小规模目录内取齐再筛选，避免把当前页误当全集。
