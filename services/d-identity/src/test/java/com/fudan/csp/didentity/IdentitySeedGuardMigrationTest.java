@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.callback.BaseCallback;
 import org.flywaydb.core.api.callback.Context;
@@ -28,6 +29,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 class IdentitySeedGuardMigrationTest {
     private static final Path SQL = Path.of("src/main/resources/db/migration");
+    private static final String RELEASE_SEED = "R__seed_violation_release_permission.sql";
+    private static final Set<String> V6_SEEDS = Set.of(
+            "R__seed_deployment_window.sql", "R__seed_identity.sql", "R__seed_m2_dev_room_duration.sql",
+            "R__seed_m2_test_room_duration.sql", "R__seed_p4_capabilities.sql", "R__seed_seat_violation_policy.sql",
+            "R__seed_ticket_permissions.sql", "R__seed_z_identity_catalog.sql");
     @Container @ServiceConnection
     static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine");
     @Autowired Flyway applicationFlyway;
@@ -122,6 +128,47 @@ class IdentitySeedGuardMigrationTest {
                 Long.class)).isEqualTo(2);
     }
 
+    @Test void req_m1_008_freshInstallationGrantsReleaseOnlyToSystemAdmin() {
+        fixture(SQL).migrate();
+        assertThat(releaseRoles()).containsExactly("SYSTEM_ADMIN");
+        assertThat(fixture(SQL).migrate().migrationsExecuted).isZero();
+    }
+
+    @Test void req_m1_008_upgradeGrantsReleaseButSeedReplayPreservesRevocation() throws Exception {
+        Path directory = Files.createDirectory(temp.resolve("release-upgrade"));
+        try (var paths = Files.list(SQL)) {
+            for (Path source : paths.filter(p -> p.toString().endsWith(".sql")).toList()) {
+                if (!source.getFileName().toString().equals(RELEASE_SEED)) {
+                    Files.copy(source, directory.resolve(source.getFileName()));
+                }
+            }
+        }
+        fixture(directory).migrate();
+        assertThat(releaseRoles()).isEmpty();
+        Path seed = directory.resolve(RELEASE_SEED);
+        Files.copy(SQL.resolve(RELEASE_SEED), seed);
+        assertThat(fixture(directory).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(releaseRoles()).containsExactly("SYSTEM_ADMIN");
+        assertThat(jdbc.update("""
+                UPDATE role_permission SET deleted_at=CURRENT_TIMESTAMP
+                WHERE permission_id=(SELECT id FROM rbac_permission WHERE code='SEAT_VIOLATION_RELEASE')
+                  AND deleted_at IS NULL
+                """)).isEqualTo(1);
+        Files.writeString(seed, Files.readString(seed) + "\n-- 验证种子重新执行不会恢复旧授权\n");
+        assertThat(fixture(directory).migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(releaseRoles()).isEmpty();
+    }
+
+    private List<String> releaseRoles() {
+        return jdbc.queryForList("""
+                SELECT r.code FROM role_permission rp
+                JOIN rbac_role r ON r.id=rp.role_id
+                JOIN rbac_permission p ON p.id=rp.permission_id
+                WHERE p.code='SEAT_VIOLATION_RELEASE' AND rp.deleted_at IS NULL
+                  AND r.deleted_at IS NULL AND p.deleted_at IS NULL
+                """, String.class);
+    }
+
     private Flyway fixture(Path directory, SessionProbe... probes) {
         var callbacks = new ArrayList<>(List.of(applicationFlyway.getConfiguration().getCallbacks()));
         callbacks.addAll(List.of(probes));
@@ -136,10 +183,10 @@ class IdentitySeedGuardMigrationTest {
         try (var paths = Files.list(SQL)) {
             for (Path source : paths.filter(p -> p.toString().endsWith(".sql")).toList()) {
                 String filename = source.getFileName().toString();
-                // This suite replays the V5 -> V6 seed-guard change, including a synthetic V7
-                // Later product migrations have independent coverage and must not occupy that fixture slot.
+                // 固定 V5 到 V6 的迁移和种子清单，给测试使用的 V7 留出位置。
                 if (filename.startsWith("V") && Integer.parseInt(filename.substring(1, filename.indexOf("__"))) > 6) continue;
                 if (!latest && filename.matches("V[6-9].*")) continue;
+                if (filename.startsWith("R__") && !V6_SEEDS.contains(filename)) continue;
                 String contents = Files.readString(source);
                 if (filename.startsWith("R__")) contents += "\n-- " + name + "\n";
                 Files.writeString(directory.resolve(filename), contents);
@@ -152,7 +199,7 @@ class IdentitySeedGuardMigrationTest {
         return jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE deleted_at IS NULL", Long.class);
     }
 
-    /** Observes real Flyway connections; it does not set flags or emulate the guard. */
+    /** 观察真实的 Flyway 连接，不设置标记或模拟防护。 */
     private static final class SessionProbe extends BaseCallback {
         final List<String> seedFlags = new ArrayList<>(), versionFlags = new ArrayList<>(), completedFlags = new ArrayList<>();
         final boolean observeFailure;
