@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { http } from '@/shared/api/http'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import RoomLabel from '@/shared/components/RoomLabel.vue'
 import PersonLabel from '@/shared/components/PersonLabel.vue'
@@ -14,6 +15,35 @@ const route = useRoute()
 const { items, total, page, filter, queue, detail, records, note, repairNote, reason, score, comment,
   loading, busy, error, notice, readAllowed } = model
 const confirmingStart = ref(false)
+const estimating = ref(false)
+const estimate = ref<number | null>(null)
+let impactRevision = 0
+function closeImpact() {
+  impactRevision++
+  confirmingStart.value = false
+  estimating.value = false
+  estimate.value = null
+}
+async function openImpact() {
+  const row = detail.value
+  if (!row || !model.can('start')) return
+  const revision = ++impactRevision
+  confirmingStart.value = true
+  estimating.value = true
+  estimate.value = null
+  try {
+    const data = await http.get<{ ticketId: number; roomId: number; reservationCount?: number; checkedAt?: string }>(
+      `/api/m3/v1/tickets/${row.ticketId}/start-impact`)
+    if (revision === impactRevision && detail.value === row && model.can('start')
+      && data.ticketId === row.ticketId && data.roomId === row.roomId
+      && typeof data.reservationCount === 'number' && Number.isSafeInteger(data.reservationCount)
+      && data.reservationCount >= 0 && data.checkedAt && Number.isFinite(Date.parse(data.checkedAt))) {
+      estimate.value = data.reservationCount
+    }
+  } catch {
+    // 只读预估失败不会代替开工接口的实际检查。
+  } finally { if (revision === impactRevision) estimating.value = false }
+}
 const roomState = computed(() => {
   const ticket = detail.value
   if (!ticket) return ''
@@ -28,7 +58,7 @@ const roomState = computed(() => {
     : '维修中，暂停使用状态尚未确认，请刷新详情。'
   return '本工单尚未造成维修占用。'
 })
-watch(detail, () => { confirmingStart.value = false })
+watch(detail, closeImpact, { flush: 'sync' })
 function closeDetail() { if (!busy.value) detail.value = null }
 function filterChanged() { page.value = 0; void model.load() }
 function move(delta: number) { page.value += delta; void model.load() }
@@ -40,6 +70,7 @@ onMounted(() => {
 })
 watch(() => route?.query.ticketId, openQuery)
 onBeforeUnmount(() => {
+  closeImpact()
   rememberList('ticket', { page: page.value, filter: filter.value, queue: queue.value, scroll: typeof window === 'undefined' ? 0 : window.scrollY })
   model.dispose()
 })
@@ -101,12 +132,15 @@ defineExpose({ refresh: model.load })
         <fieldset :disabled="busy">
           <template v-if="model.can('start')">
             <label>接单备注（可选）<input v-model="note" maxlength="500" /></label>
-            <button v-if="!confirmingStart" type="button" @click="confirmingStart = true">接单并开工</button>
+            <button v-if="!confirmingStart" type="button" @click="openImpact">接单并开工</button>
             <div v-else class="csp-callout" aria-label="开工影响">
               <p>开工会暂停整间教室的座位预约，并取消受影响的有效座位预约，学生不计违约。</p>
-              <p>当前不能提前确认受影响人数；完工后仍需上报人验收才解除本工单的维修占用。</p>
+              <p role="status" v-if="estimating">正在查询受影响的预约…</p>
+              <p role="status" v-else-if="estimate !== null">预计影响 {{ estimate }} 笔预约，以实际开工时为准。</p>
+              <p role="status" v-else>暂时无法确认受影响的预约数，以实际开工时为准。</p>
+              <p>完工后仍需上报人验收才解除本工单的维修占用。</p>
               <button type="button" @click="model.operate('start')">确认开工</button>
-              <button type="button" @click="confirmingStart = false">返回</button>
+              <button type="button" @click="closeImpact">返回</button>
             </div>
           </template>
           <template v-if="model.can('complete')"><label>维修说明<textarea v-model="repairNote" rows="3" maxlength="2000" /></label>

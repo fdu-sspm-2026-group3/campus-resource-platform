@@ -36,6 +36,7 @@ export interface Booking {
   checkinDeadline: string
   checkedInAt?: string | null
   status: BookingStatus
+  maintenanceCancellation?: { reason: string; noViolation: true; cancelledAt: string }
 }
 export interface BookingPage { items: Booking[]; total: number; page: number; size: number }
 

@@ -188,6 +188,10 @@ onBeforeUnmount(() => {
     <p>{{ formatRange(detail.timeFrom, detail.timeTo) }}</p>
     <p v-if="detail.checkedInAt">签到时间 {{ formatTime(detail.checkedInAt) }}</p>
     <p v-if="detail.status === 'RESERVED'">签到截止：<strong>{{ formatTime(detail.checkinDeadline) }}</strong></p>
+    <div v-if="detail.status === 'CANCELLED' && detail.maintenanceCancellation" class="csp-callout">
+      <strong>因教室维修取消 · 不计违约</strong>
+      <p>{{ detail.maintenanceCancellation.reason }} · {{ formatTime(detail.maintenanceCancellation.cancelledAt) }}</p>
+    </div>
     <p v-if="detail.status === 'CANCELLED' && Date.parse(detail.timeFrom) > now">
       <RouterLink :to="{ path: '/student/seat', query: { from: detail.timeFrom, to: detail.timeTo } }">按原时段找其他座位</RouterLink>
     </p>
