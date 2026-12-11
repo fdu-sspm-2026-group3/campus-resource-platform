@@ -1,5 +1,6 @@
 package com.fudan.csp.m1seat.application;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fudan.csp.m1seat.api.SearchFailure;
 import com.fudan.csp.m1seat.domain.ViolationBanPolicy;
 import com.fudan.csp.m1seat.infrastructure.BookingConfigClient;
@@ -21,7 +22,7 @@ public class SeatViolationService {
                             String roomName,String seatNo,String reason,Instant occurredAt) {}
     public record ViolationPage(List<Violation> items,int page,int size,long total) {}
     public record RestrictionView(long userId,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+            @JsonInclude(JsonInclude.Include.ALWAYS)
             ViolationBanPolicy.Restriction restriction) {}
     public record ReleaseCommand(long triggerViolationId,String reason) {}
     private final SeatViolationRepository repository;
@@ -47,7 +48,9 @@ public class SeatViolationService {
         return restriction(user,policy).map(ViolationBanPolicy.Restriction::suspendedUntil);
     }
     private Optional<ViolationBanPolicy.Restriction> restriction(long user,ViolationBanPolicy policy) {
-        Instant now=clock.instant();
+        return restriction(user,policy,clock.instant());
+    }
+    private Optional<ViolationBanPolicy.Restriction> restriction(long user,ViolationBanPolicy policy,Instant now) {
         return policy.restriction(repository.events(user,now),now);
     }
     public RestrictionView current(Long filter,Jwt jwt,String trace) {
@@ -72,9 +75,10 @@ public class SeatViolationService {
             var existing=releases.receipt(actor,key);
             if(existing.isPresent()) return replay(existing.get(),user,body,reason);
             lockUser(user);
-            var current=restriction(user,policy).filter(item->item.triggerViolationId()==body.triggerViolationId())
+            var now=clock.instant();
+            var current=restriction(user,policy,now).filter(item->item.triggerViolationId()==body.triggerViolationId())
                     .orElseThrow(()->new SearchFailure(409,"CONFLICT","预约限制已变化，请重新查询后处理"));
-            return releases.save(user,actor,key,current,reason,clock.instant(),trace);
+            return releases.save(user,actor,key,current,reason,now,trace);
         });
     }
     private static ViolationReleaseRepository.Result replay(ViolationReleaseRepository.Receipt saved,long user,
