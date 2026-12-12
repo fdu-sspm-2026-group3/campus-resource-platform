@@ -656,6 +656,88 @@ paths:
         '403': [FORBIDDEN_MISSING_PERMISSION]
         '500': [INTERNAL_ERROR]
         '503': [UPSTREAM_UNAVAILABLE]
+  /violations/restriction:
+    get:
+      tags: [Violations]
+      operationId: getSeatViolationRestriction
+      summary: 查询当前座位预约限制
+      description: REQ-M1-008；SEAT_BOOK 查询本人；SEAT_VIOLATION_READ_ALL 可按用户编号查询。
+      parameters:
+        - {$ref: '#/components/parameters/UserId'}
+      responses:
+        '200':
+          description: 无有效预约限制时 restriction 为 null。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, restriction]
+                properties:
+                  userId: {type: integer, format: int64, minimum: 1}
+                  restriction:
+                    type: [object, 'null']
+                    required: [triggerViolationId, suspendedUntil]
+                    properties:
+                      triggerViolationId: {type: integer, format: int64, minimum: 1}
+                      suspendedUntil: {type: string, format: date-time}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '503': [UPSTREAM_UNAVAILABLE]
+  /violations/restrictions/{userId}:release:
+    post:
+      tags: [Violations]
+      operationId: releaseSeatViolationRestriction
+      summary: 提前解除当前座位预约限制
+      description: |-
+        REQ-M1-008；仅当前持有 SEAT_VIOLATION_RELEASE 的个人账号可执行。
+        只解除指定违约编号触发的当前周期；历史保留，解除后新违约重新计数。
+        同一操作者、请求键和内容重放原结果；变更内容或当前周期返回409。
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [triggerViolationId, reason]
+              properties:
+                triggerViolationId: {type: integer, format: int64, minimum: 1}
+                reason: {type: string, minLength: 1, maxLength: 200}
+      responses:
+        '200':
+          description: 已解除或返回成功回执
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, triggerViolationId, releasedAt, previousSuspendedUntil]
+                properties:
+                  userId: {type: integer, format: int64}
+                  triggerViolationId: {type: integer, format: int64}
+                  releasedAt: {type: string, format: date-time}
+                  previousSuspendedUntil: {type: string, format: date-time}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+      x-error-codes:
+        '400': [INVALID_ARGUMENT]
+        '401': [UNAUTHENTICATED]
+        '403': [FORBIDDEN_MISSING_PERMISSION]
+        '409': [CONFLICT, IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_BODY]
+        '503': [UPSTREAM_UNAVAILABLE]
   /availability-check:
     get:
       tags: [Integration]

@@ -8,7 +8,7 @@ import type { Booking } from './types'
 import { rememberList, restoreList, restoreScroll } from '@/shared/navigation/list-state'
 import DetailDialog from '@/shared/components/DetailDialog.vue'
 import { applicationInterval, useRoomBooking } from './model'
-import { campusTime, PAGE_SIZE, cancellable, statuses, statusLabel, syncLabels } from './types'
+import { campusTime, PAGE_SIZE, cancellable, statuses, statusLabel } from './types'
 import Detail from './Detail.vue'
 import './booking.css'
 const model = useRoomBooking()
@@ -19,7 +19,7 @@ const { form, rooms, selectedRoom, preview, previewError, previewBusy,
   items, total, page, filter, detail, records, busy, loading, error, notice, roomError, canSubmit } = model
 const hours = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'))
 const submitted = ref(false), reviewing = ref(false), cancellation = ref<Booking | null>(null)
-const roomQuery = ref('')
+const roomQuery = ref(''), contactHint = ref(''), readingContact = ref(false)
 const choices = computed(() => rooms.value.filter(room =>
   `${room.name} ${room.location}`.toLowerCase().includes(roomQuery.value.trim().toLowerCase())))
 const draft = useSessionDraft('room-booking', form, ['roomId', 'date', 'fromHour', 'toHour', 'purpose', 'expectedAttendees'])
@@ -48,16 +48,22 @@ async function confirmSubmission() {
   if (notice.value) { reviewing.value = false; draft.discard() }
 }
 async function useContact() {
+  if (readingContact.value) return
+  const previousPhone = form.contactPhone
+  readingContact.value = true
+  contactHint.value = ''
   const own = await loadOwnPreferences()
+  readingContact.value = false
+  if (previousPhone !== form.contactPhone) return
   if (own?.phone) form.contactPhone = own.phone
-  else error.value = '尚未设置本人手机号，请手动填写或到个人中心维护。'
+  else contactHint.value = '未能读取个人资料中的手机号，请手动填写。'
 }
 async function confirmCancellation() {
   if (!cancellation.value) return
   await model.cancel(cancellation.value)
   if (!error.value) cancellation.value = null
 }
-onBeforeRouteLeave(() => !draftDirty.value || window.confirm('申请有未提交内容。离开后可在当前会话恢复草稿，确认离开？'))
+onBeforeRouteLeave(() => !draftDirty.value || window.confirm('申请尚未提交。离开后可在本次登录期间恢复草稿，确认离开？'))
 onBeforeUnmount(() => { draft.dispose(); stopUnload() })
 onMounted(() => {
   const state = restoreList('application')
@@ -81,8 +87,9 @@ function changeFilter() { page.value = 1; void model.load() }
     <p v-if="notice" class="m2-notice" role="status">{{ notice }}</p>
     <form v-if="canSubmit" class="m2-panel m2-form" novalidate @submit.prevent="review">
       <h2>提交申请</h2>
-      <div class="draft-banner"><span>当前会话草稿：不保存联系方式，退出登录后清除。</span>
-        <template v-if="draftAvailable"><button type="button" class="csp-btn" @click="draft.restore">恢复草稿</button><button type="button" class="csp-btn" @click="draft.discard">丢弃草稿</button></template></div>
+      <div v-if="draftAvailable" class="draft-banner"><span>有一份未提交的申请。恢复后请重新填写联系电话。</span>
+        <button type="button" class="csp-btn" :disabled="busy" @click="draft.restore">恢复草稿</button>
+        <button type="button" class="csp-btn" :disabled="busy" @click="draft.discard">丢弃草稿</button></div>
       <FormErrors :issues="issues" />
       <p v-if="roomError" class="m2-error" role="alert">{{ roomError }} <button type="button" class="csp-btn" @click="model.loadRooms">重试</button></p>
       <fieldset :disabled="busy">
@@ -90,13 +97,19 @@ function changeFilter() { page.value = 1; void model.load() }
         <label>教室<select id="application-room" v-model="form.roomId" required><option :value="0" disabled>请选择教室</option>
           <option v-for="room in choices" :key="room.roomId" :value="room.roomId">{{ room.name }} · {{ room.location }}</option></select></label>
         <label>日期<input id="application-date" v-model="form.date" type="date" required /></label>
-        <label>开始时间<select v-model="form.fromHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option></select></label>
-        <label>结束时间<select v-model="form.toHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option>
-          <option value="24">24:00（次日 00:00）</option></select></label>
-        <label class="m2-wide">用途<textarea id="application-purpose" v-model="form.purpose" required /></label>
+        <div class="m2-time-fields">
+          <label>开始时间<select v-model="form.fromHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option></select></label>
+          <label>结束时间<select v-model="form.toHour"><option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}:00</option>
+            <option value="24">24:00（次日 00:00）</option></select></label>
+        </div>
+        <label>用途（必填）<textarea id="application-purpose" v-model="form.purpose" placeholder="例如：课程讨论、社团活动（必填）" required /></label>
         <label>预计人数<input id="application-attendees" v-model.number="form.expectedAttendees" type="number" min="1" step="1" required /></label>
-        <label>联系电话<input id="application-phone" v-model="form.contactPhone" type="tel" autocomplete="tel" required /></label>
-        <div class="m2-wide csp-callout" v-if="selectedRoom">
+        <div class="m2-contact">
+          <label>联系电话<input id="application-phone" v-model="form.contactPhone" type="tel" autocomplete="tel" required @input="contactHint = ''" /></label>
+          <button type="button" class="csp-btn" :disabled="readingContact" @click="useContact">{{ readingContact ? '正在读取…' : '使用个人资料中的电话' }}</button>
+          <small v-if="contactHint" role="status">{{ contactHint }}</small>
+        </div>
+        <div class="csp-callout" v-if="selectedRoom">
           <strong>{{ selectedRoom.name }} · {{ selectedRoom.location }}</strong>
           <p>容量 {{ selectedRoom.capacity ?? '暂不可读' }} 人 · {{ selectedRoom.visibility === 'DEPARTMENT' ? '院系空间' : '校级空间' }} · {{ selectedRoom.roomType }}</p>
           <p v-if="openingBusy" role="status">正在读取所选日期的开放安排…</p>
@@ -111,8 +124,7 @@ function changeFilter() { page.value = 1; void model.load() }
             <ol><li v-for="node in preview.approvalChain" :key="node.level">第 {{ node.level }} 级 ·
               {{ node.approverDisplayName || `审批人 #${node.approverId}（姓名未确认）` }} · {{ node.timeoutMinutes }} 分钟处理期限</li></ol></template>
         </div>
-        <button class="csp-btn m2-wide" type="submit">{{ busy ? '提交中…' : '核对申请' }}</button>
-        <button type="button" class="csp-btn" @click="useContact">使用本人资料中的联系电话</button>
+        <button class="csp-btn csp-btn-primary" type="submit">{{ busy ? '提交中…' : '核对申请' }}</button>
       </fieldset>
     </form>
     <p v-else>当前账号没有整教室申请权限，可查看已有申请。</p>
@@ -127,9 +139,13 @@ function changeFilter() { page.value = 1; void model.load() }
       <p v-else-if="!items.length && !error">{{ filter ? '没有符合该状态的申请。' : '暂无申请，可从上方开始创建。' }}
         <button v-if="filter" class="csp-btn" @click="filter = ''; changeFilter()">清除筛选</button></p>
       <ul class="m2-list"><li v-for="booking in items" :key="booking.bookingId">
-        <strong>{{ rooms.find(r => r.roomId === booking.roomId)?.name ?? `历史教室 #${booking.roomId}` }} · {{ statusLabel(booking.status) }}</strong>
+        <div class="m2-record-head">
+          <strong>{{ rooms.find(r => r.roomId === booking.roomId)?.name ?? `教室 #${booking.roomId}` }}</strong>
+          <span>{{ statusLabel(booking.status) }}</span>
+        </div>
         <p>{{ campusTime(booking.timeFrom) }} — {{ campusTime(booking.timeTo) }} · {{ booking.purpose }}</p>
-        <p>{{ syncLabels[booking.syncStatus] }}</p>
+        <p v-if="booking.syncStatus === 'DEAD'">教室占用尚未确认，请联系管理员。</p>
+        <p v-else-if="booking.syncStatus === 'PENDING' && booking.status !== 'APPROVAL_PENDING_SYNC'">正在更新教室占用，请稍后查看。</p>
         <div class="m2-actions"><button class="csp-btn" @click="model.open(booking.bookingId)">详情与时间线</button>
           <button v-if="cancellable(booking) && canSubmit" class="csp-btn" :disabled="busy" @click="cancellation = booking">{{ booking.status === 'APPROVED' ? '申请撤销（需审批）' : '撤销申请' }}</button></div>
       </li></ul>
@@ -166,3 +182,13 @@ function changeFilter() { page.value = 1; void model.load() }
     </DetailDialog>
   </section>
 </template>
+<style scoped>
+.m2-form fieldset { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+.m2-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.m2-contact { display: grid; gap: .4rem; justify-items: start; }
+.m2-contact label { width: 100%; }
+.m2-list > li { border: 1px solid var(--csp-border); border-radius: var(--csp-radius); padding: .9rem; }
+.m2-record-head { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
+.m2-record-head span { background: #edf4f0; padding: .2rem .55rem; border-radius: 1rem; }
+@media (max-width: 480px) { .m2-time-fields { grid-template-columns: minmax(0, 1fr); } }
+</style>

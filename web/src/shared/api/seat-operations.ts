@@ -7,6 +7,10 @@ export interface Violation {
   roomName: string; seatNo: string; reason: string; occurredAt: string
 }
 export interface ViolationPage { items: Violation[]; page: number; size: number; total: number }
+export interface RestrictionView {
+  userId: number
+  restriction: { triggerViolationId: number; suspendedUntil: string } | null
+}
 export interface Statistics {
   version: 'v1'; timezone: 'Asia/Shanghai'; from: string; to: string
   rooms: Array<{ roomId: number; openSeatHours: number; reservedSeatHours: number
@@ -42,6 +46,15 @@ export const seatOperationsApi = {
     if (userId) query.set('userId', positiveId(userId))
     return http.get<ViolationPage>('/api/m1/v1/violations?' + query)
   },
+  restriction(userId = '') {
+    return http.get<RestrictionView>('/api/m1/v1/violations/restriction'
+      + (userId ? '?' + new URLSearchParams({ userId: positiveId(userId) }) : ''))
+  },
+  releaseRestriction(userId: string, triggerViolationId: number, reason: string, key: string) {
+    return http.post<{ userId: number; releasedAt: string }>(
+      `/api/m1/v1/violations/restrictions/${positiveId(userId)}:release`,
+      { triggerViolationId, reason }, { idempotencyKey: key })
+  },
   history(seatId: string, from: string, to: string) {
     const query = new URLSearchParams()
     if (Boolean(from) !== Boolean(to)) throw new Error('追溯开始与结束时间必须成对填写。')
@@ -62,5 +75,6 @@ export function describeSeatError(failure: unknown): string {
 export function campusTime(value: string): string {
   return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' }).format(new Date(value))
 }
+export const violationReason = (reason: string) => reason === 'CHECKIN_TIMEOUT' ? '未在规定时间内签到' : reason
 export const rate = (value: number | null, percent = false) =>
   value === null ? '无可用分母' : percent ? `${(value * 100).toFixed(2)}%` : String(value)

@@ -70,7 +70,7 @@ test('req_m1_008_admin_pages_check_real_permissions_not_role_names', async () =>
     const Page = (await server.ssrLoadModule(`/src/admin/operations/${file}.vue`)).default
     session.profile.value = profile([])
     const denied = await renderToString(createSSRApp(Page))
-    assert.ok(denied.includes(permission)); assert.ok(!denied.includes('<form'))
+    assert.ok(denied.includes(file === 'Violations' ? '没有查询违约的权限' : permission)); assert.ok(!denied.includes('<form'))
     session.profile.value = profile([permission])
     assert.ok((await renderToString(createSSRApp(Page))).includes(title))
   }

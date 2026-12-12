@@ -50,7 +50,9 @@ const navigation = computed(() => profile.value
   : destinations.filter(item => item.path === '/student/seat'))
 const studentLinks = computed(() => navigation.value.filter(item => item.path.startsWith('/student/')))
 const adminLinks = computed(() => navigation.value.filter(item => item.path.startsWith('/admin/')))
-const current = computed(() => destinations.find(item => item.path === route.path)
+const current = computed(() => route.path === '/student/account/password'
+  ? { label: '修改密码', description: '修改后请使用新密码重新登录。' }
+  : destinations.find(item => item.path === route.path)
   ?? { label: route.path === '/student/checkin' ? '预约签到' : '校园资源', description: '安排你的校园日常。' })
 const viewKey = computed(() => isAuth.value ? route.path : route.path + ':' + authGeneration.value)
 watch(() => route.fullPath, () => { mobileOpen.value = false })

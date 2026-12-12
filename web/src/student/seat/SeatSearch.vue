@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { formatRange, formatTime, hours, localDay, powerLabels } from './seatApi'
 import { useSeatSearch } from './search-model'
@@ -8,6 +8,11 @@ const { date, hour, duration, immediate, immediateEnabled, socket, floor, capaci
   range, loading, error, booked, saving, writeError, selectedRoom, prefillNotice, needsDepartment } = model
 const { roomQuery, filteredRooms, favoritesOnly, favorites, favoriteBusy } = model
 const { findRooms, findSeats, book } = model
+const withinOpening = computed(() => {
+  const interval = range.value
+  return interval && selectedRoom.value?.openWindows.some(window =>
+    Date.parse(window.from) <= Date.parse(interval.from) && Date.parse(window.to) >= Date.parse(interval.to))
+})
 const roomPicker = ref<HTMLSelectElement | null>(null)
 function focusRoom() { roomPicker.value?.focus() }
 onMounted(() => void model.initialize())
@@ -57,7 +62,7 @@ onBeforeUnmount(model.dispose)
         <label>教室
           <select ref="roomPicker" v-model="roomId" name="roomId" :disabled="!filteredRooms.length">
             <option v-for="room in filteredRooms" :key="room.roomId" :value="room.roomId">
-              {{ room.name }} · {{ room.availableSeatCount }} 个空位（筛选前）
+              {{ room.name }} · {{ room.availableSeatCount ? `${room.availableSeatCount} 个空位` : '所选时段不可预约' }}
             </option>
           </select>
         </label>
@@ -65,10 +70,18 @@ onBeforeUnmount(model.dispose)
           <p>{{ selectedRoom.location }}</p>
           <button type="button" class="csp-btn" :disabled="favoriteBusy" :aria-busy="favoriteBusy" @click="model.toggleFavorite">
             {{ favorites.includes(selectedRoom.roomId) ? '取消收藏教室' : '收藏教室' }}</button>
-          <p v-if="!selectedRoom.openWindows.length" class="m1-muted">所选日期无开放时段。</p>
-          <p v-for="window in selectedRoom.openWindows" :key="window.from" class="m1-muted">
-            开放 {{ formatRange(window.from, window.to) }}
-          </p>
+          <div class="csp-callout" aria-live="polite">
+            <strong>教室开放时间</strong>
+            <span class="m1-availability" :class="{ 'm1-available': selectedRoom.availableSeatCount > 0 }">
+              {{ selectedRoom.availableSeatCount > 0 ? '所选时段可预约' : '所选时段不可预约' }}
+            </span>
+            <p v-if="!selectedRoom.openWindows.length">所选日期无开放安排。</p>
+            <p v-for="window in selectedRoom.openWindows" :key="window.from">{{ formatRange(window.from, window.to) }}</p>
+            <p v-if="range && selectedRoom.openWindows.length && !selectedRoom.availableSeatCount">
+              {{ withinOpening ? '这个时段没有可约座位，可以换教室或调整时段。'
+                : '所选时段未完整落在开放时间内，可以调整时段。' }}
+            </p>
+          </div>
         </template>
         <div class="m1-fields">
           <label>插座
@@ -122,8 +135,9 @@ onBeforeUnmount(model.dispose)
     </template>
   </section>
 </template>
-
 <style scoped>
+.m1-availability { display: inline-block; margin-inline-start: .65rem; padding: .15rem .6rem; border-radius: 1rem; background: #f2ece4; color: #6b481f; }
+.m1-available { background: #e7f3eb; color: #245842; }
 .m1-student label.m1-checkbox {
   display: flex;
   align-items: center;

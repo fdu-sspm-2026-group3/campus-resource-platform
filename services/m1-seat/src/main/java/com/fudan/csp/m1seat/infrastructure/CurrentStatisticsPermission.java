@@ -10,7 +10,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.*;
 
-/** The resource schedule never treats an old JWT permission claim as current authorization. */
+/** 工作台的敏感操作按身份服务中的当前权限校验。 */
 @Component
 public class CurrentStatisticsPermission {
     private final RestTemplate http;
@@ -22,6 +22,9 @@ public class CurrentStatisticsPermission {
         http = new RestTemplate(factory);
     }
     public void require(Jwt jwt, String trace) {
+        require(jwt, trace, "STATISTICS_READ");
+    }
+    public void require(Jwt jwt, String trace, String permission) {
         long subject;
         try {
             subject = Long.parseLong(jwt.getSubject());
@@ -36,7 +39,7 @@ public class CurrentStatisticsPermission {
         for (int attempt = 0; attempt < 3; attempt++) {
             try {
                 JsonNode decision = http.postForObject(endpoint,
-                        new HttpEntity<>(Map.of("subjectId", subject, "permission", "STATISTICS_READ"), headers),
+                        new HttpEntity<>(Map.of("subjectId", subject, "permission", permission), headers),
                         JsonNode.class);
                 if (decision == null || !decision.path("allowed").isBoolean()
                         || !decision.path("reason").isTextual() || decision.path("reason").asText().isBlank()
@@ -45,7 +48,7 @@ public class CurrentStatisticsPermission {
                     if (!role.isTextual()) throw SearchFailure.upstream();
                 }
                 if (!decision.path("allowed").booleanValue()) {
-                    throw new SearchFailure(403, "FORBIDDEN_MISSING_PERMISSION", "当前缺少 STATISTICS_READ 权限");
+                    throw new SearchFailure(403, "FORBIDDEN_MISSING_PERMISSION", "当前账号没有此操作权限");
                 }
                 return;
             } catch (RestClientResponseException failure) {

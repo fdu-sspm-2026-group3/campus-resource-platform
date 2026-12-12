@@ -37,8 +37,8 @@ async function submit() {
 }
 </script>
 <template>
-  <section class="csp-card">
-    <h2>账号安全</h2>
+  <section class="csp-card account-page">
+    <div><RouterLink to="/student/account">返回个人中心</RouterLink></div>
     <p>修改密码需要当前密码。成功后本页退出，请使用新密码登录。其他已登录会话按原有效期失效。</p>
     <form class="account-form" novalidate @submit.prevent="submit"><fieldset :disabled="busy">
       <label>当前密码<input v-model="current" :type="visible ? 'text' : 'password'" autocomplete="current-password" required /></label>

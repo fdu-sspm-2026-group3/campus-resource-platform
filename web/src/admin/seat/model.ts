@@ -62,14 +62,16 @@ export function useSpaceManagement() {
     revision++; selected.value = null; seats.value = []; savedWindows.value = []; savedExceptions.value = []
     editing.value = true; loading.value = false
     Object.assign(form, defaults()); deleteConfirmed.value = false; seatId.value = null; seatDeleteConfirmed.value = false
+    reason.value = ''; batch.value = ''
     error.value = ''; notice.value = ''
   }
   async function openRoom(room: ManagedRoom) {
     if (!canManage.value || busy.value) return
     const current = ++revision, id = actor()
     savedWindows.value = []; savedExceptions.value = []; seats.value = []
-    selected.value = room; editing.value = false; loading.value = true; error.value = ''
+    selected.value = room; editing.value = false; loading.value = true; error.value = ''; notice.value = ''
     deleteConfirmed.value = false; seatId.value = null; seatDeleteConfirmed.value = false
+    reason.value = ''; batch.value = ''
     try {
       const [detail, rules, list] = await Promise.all([spaceAdmin.room(room.roomId), spaceAdmin.rules(room.roomId), spaceAdmin.seats(room.roomId)])
       if (current !== revision || !currentActor(id)) return

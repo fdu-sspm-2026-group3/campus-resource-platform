@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import { resolve, dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readFile } from 'node:fs/promises'
+import { mount, nextTick } from '../operations/test-harness.mjs'
 const require = createRequire(resolve('web/package.json'))
 const { createSSRApp } = require('vue')
 const { renderToString } = require('@vue/server-renderer')
@@ -49,11 +50,33 @@ test('req_d_007_vue_has_real_management_and_role_names_do_not_grant_write', asyn
 })
 test('req_d_007_management_exposes_room_launch_steps', async () => {
   await model()
-  const html = await renderToString(createSSRApp(Page))
-  assert.ok(html.includes('上线配置清单'))
-  assert.ok(html.includes('基础信息'))
-  assert.ok(html.includes('开放安排'))
-  assert.ok(html.includes('申请配置'))
+  globalThis.fetch = async path => reads(path)
+  const view = mount(Page, 'web/src/admin/seat/Index.vue')
+  const settle = async () => { await new Promise(resolve => setImmediate(resolve)); await nextTick() }
+  const section = name => view.all('button').find(button => button.text === name)
+  try {
+    await settle()
+    assert.match(view.text(), /请选择一间教室/)
+    assert.ok(!section('启停与注销'))
+    const search = view.all('input').find(input => input.props.type === 'search')
+    search.props['onUpdate:modelValue']('不存在'); await nextTick()
+    assert.match(view.text(), /没有匹配的教室/)
+    search.props['onUpdate:modelValue']('图书馆'); await nextTick()
+    await view.all('button').find(button => button.children.some(node => node.text === room.name)).props.onClick()
+    await settle()
+    assert.match(view.text(), /上线配置清单/)
+    assert.ok(section('申请配置'))
+    assert.ok(!section('注销教室'))
+    section('开放安排').props.onClick(); await nextTick()
+    assert.match(view.text(), /日期例外/)
+    assert.ok(!section('注销教室'))
+    section('启停与注销').props.onClick(); await nextTick()
+    assert.ok(section('注销教室').props.disabled)
+    assert.ok(!section('登记整批座位'))
+    section('新增教室').props.onClick(); await nextTick()
+    assert.match(view.text(), /登记新教室/)
+    assert.ok(!section('启停与注销'))
+  } finally { view.app.unmount() }
 })
 test('req_d_007_readiness_uses_saved_windows_and_new_room_opens_its_configuration', async () => {
   const state = await model()

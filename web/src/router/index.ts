@@ -15,6 +15,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/student/home' },
   { path: '/student/home', component: () => import('@/shared/workspace/Home.vue') },
   { path: '/student/account', component: () => import('@/shared/workspace/Account.vue') },
+  { path: '/student/account/password', component: () => import('@/shared/account/PasswordForm.vue') },
   { path: '/login', component: () => import('@/shared/auth/Login.vue') },
   { path: '/register', component: () => import('@/shared/auth/Register.vue') },
   { path: '/forbidden', component: () => import('@/shared/auth/Forbidden.vue') },

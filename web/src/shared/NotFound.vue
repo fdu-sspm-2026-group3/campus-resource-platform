@@ -1,15 +1,9 @@
-<script setup lang="ts">
-import { useRoute } from 'vue-router'
-
-const route = useRoute()
-</script>
-
 <template>
   <div class="csp-placeholder">
     <div class="csp-placeholder__title">页面不存在</div>
-    <div>路径：{{ route.fullPath }}</div>
-    <router-link to="/student/seat" class="csp-btn" style="display: inline-block; margin-top: 1rem">
-      返回学生端首页
+    <p>这个页面可能已移动，或链接已失效。</p>
+    <router-link to="/student/home" class="csp-btn">
+      返回工作台
     </router-link>
   </div>
 </template>

@@ -31,7 +31,7 @@ export function workspaces(profile: IdentityProfile): Workspace[] {
   return views.length ? views : [{ key: 'personal', label: '我的日常', path: '/student/home' }]
 }
 export function mayVisit(profile: IdentityProfile, path: string): boolean {
-  if (['/student/home', '/student/account', '/student/notifications'].includes(path)) return true
+  if (['/student/home', '/student/account', '/student/account/password', '/student/notifications'].includes(path)) return true
   return (policies[path] ?? []).some(permission => profile.permissions.includes(permission))
 }
 export function safeNext(next: unknown, profile: IdentityProfile): string {
