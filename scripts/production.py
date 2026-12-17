@@ -36,7 +36,7 @@ def write_config(path, model):
         os.fsync(stream.fileno())
 
 
-def execute(operation, services=None, extra_env_files=(), api=None, refresh_source=None):
+def execute(operation, services=None, extra_env_files=(), api=None, refresh_source=None, resolver=trusted):
     if os.getenv("RELEASE_APPROVED") != "yes":
         raise ReleaseError("PRODUCTION_APPROVAL_REQUIRED")
     if operation == "down":
@@ -70,7 +70,7 @@ def execute(operation, services=None, extra_env_files=(), api=None, refresh_sour
         run_id = int(raw_run_id) if raw_run_id else None
     except ValueError:
         raise ReleaseError("INVALID_RELEASE_CI_RUN") from None
-    manifest = trusted(ROOT, version, run_id=run_id, request=api.request)
+    manifest = resolver(ROOT, version, run_id, api.request)
     reviewed = os.getenv("RELEASE_MANIFEST_SHA256")
     if reviewed:
         raw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")

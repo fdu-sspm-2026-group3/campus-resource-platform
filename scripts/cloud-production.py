@@ -54,9 +54,17 @@ def render(root, env_file, files, manifest, extra_env_files=()):
 
 def execute(operation):
     import production
-    # Bind the cloud model at the composition boundary; execute keeps all provenance gates.
+    from release_history import CONTEXT, approved
+
+    # 仅在固定 CodeArts 调用中使用历史证据；独立入口保留原 CI 核验。
     production.render = render
-    production.execute(operation)
+    run = os.getenv(CONTEXT)
+    if not run or os.getenv("GITHUB_ACTIONS") == "true":
+        production.execute(operation)
+        return
+    production.execute(operation, resolver=lambda root, version, run_id, request: approved(
+        root, version, run_id, request, operation=operation,
+        reviewed=os.getenv("RELEASE_MANIFEST_SHA256"), pipeline_run=run))
 
 
 if __name__ == "__main__":

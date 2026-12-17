@@ -9,6 +9,7 @@ import re
 import sys
 import time
 from identity_secret_files import Failure, locked, read_json, write_json
+from release_artifact import trusted
 from release_handoff import build, verified
 from release_manifest import ReleaseError
 
@@ -76,7 +77,7 @@ def preserved(before, after):
 
 
 def preflight(run, operation, version, ci, root=ROOT, state=STATE,
-              request=None, runtime=None):
+              request=None, runtime=None, resolver=trusted):
     parse(["preflight", run, operation, version, str(ci)])
     state = Path(state)
     try:
@@ -89,7 +90,7 @@ def preflight(run, operation, version, ci, root=ROOT, state=STATE,
                     raise ReleaseError("CODEARTS_RUN_INTENT_MISMATCH")
                 if existing["status"] != "PREFLIGHT" or existing["before"] != current:
                     raise ReleaseError("CODEARTS_RUN_STATE_CHANGED")
-                candidate = verified(root, version, ci, request)
+                candidate = verified(root, version, ci, request, resolver)
                 if candidate != existing["handoff"]["release"]:
                     raise ReleaseError("CODEARTS_REVIEWED_RELEASE_CHANGED")
                 return existing
@@ -98,7 +99,7 @@ def preflight(run, operation, version, ci, root=ROOT, state=STATE,
             previous_version = current["version"] if current is not None else None
             previous_ci = current["runId"] if current is not None else None
             # 所有升级也提前筛选可回退性；只接受同一组迁移的应用版本。
-            handoff = build(root, version, ci, previous_version, previous_ci, request)
+            handoff = build(root, version, ci, previous_version, previous_ci, request, resolver)
             if current is not None and not matches(current, handoff["rollback"]["manifest"]):
                 raise ReleaseError("CODEARTS_RUNNING_RELEASE_MISMATCH")
             record = {"schemaVersion": 1, "runId": run, "intent": [operation, version, ci],
@@ -110,7 +111,7 @@ def preflight(run, operation, version, ci, root=ROOT, state=STATE,
         raise ReleaseError("UNSAFE_CODEARTS_RUN_RECORD") from None
 
 
-def apply(run, root=ROOT, state=STATE, request=None, runtime=None, deploy=None):
+def apply(run, root=ROOT, state=STATE, request=None, runtime=None, deploy=None, resolver=trusted):
     try:
         with locked(Path(state) / "state"):
             record = load(state, run)
@@ -120,8 +121,10 @@ def apply(run, root=ROOT, state=STATE, request=None, runtime=None, deploy=None):
                 if not matches(current, manifest):
                     raise ReleaseError("CODEARTS_RELEASE_RESULT_UNCONFIRMED")
                 preserved(record["before"], current)
-                record["status"] = "APPLIED"
-                save(state, run, record)
+                # 已完成的历史回执保持 VERIFIED；重试不会降低其状态。
+                if record["status"] == "APPLYING":
+                    record["status"] = "APPLIED"
+                    save(state, run, record)
                 return record
             if record["status"] != "PREFLIGHT" or time.time() - record["createdAt"] > 90000:
                 raise ReleaseError("CODEARTS_RUN_EXPIRED_OR_INVALID")
@@ -130,7 +133,7 @@ def apply(run, root=ROOT, state=STATE, request=None, runtime=None, deploy=None):
             if request is None:
                 from release_manifest import refresh
                 refresh(root, manifest["version"])
-            release = verified(root, manifest["version"], manifest["runId"], request)
+            release = verified(root, manifest["version"], manifest["runId"], request, resolver)
             if release != record["handoff"]["release"]:
                 raise ReleaseError("CODEARTS_REVIEWED_RELEASE_CHANGED")
             record["status"] = "APPLYING"
@@ -170,17 +173,21 @@ def main():
     try:
         args = parse(sys.argv[1:])
         from codearts_runtime import session, observe, deployed
-        with session(args[3] if args[0] == "preflight" else None) as (root, env):
+        from release_history import evidence, resolve
+        with session(args[3] if args[0] == "preflight" else None) as (root, _):
             runtime = lambda: observe(root)
             if args[0] == "preflight":
-                record = preflight(*args[1:], root=root, runtime=runtime)
+                record = preflight(*args[1:], root=root, runtime=runtime, resolver=resolve)
+                previous = record["handoff"]["rollback"]
                 print(json.dumps({"runId": record["runId"], "operation": record["intent"][0],
                                   "release": record["handoff"]["release"],
-                                  "previous": record["handoff"]["rollback"],
+                                  "previous": previous,
+                                  "evidence": evidence(args[3]),
+                                  "previousEvidence": evidence(previous["manifest"]["version"]) if previous else None,
                                   "handoffDigest": record["handoffDigest"]}, ensure_ascii=False))
             elif args[0] == "apply":
-                record = apply(args[1], root=root, runtime=runtime,
-                               deploy=lambda command: deployed(command, root))
+                record = apply(args[1], root=root, runtime=runtime, resolver=resolve,
+                               deploy=lambda command: deployed(command, root, args[1]))
             else:
                 record = verify(args[1], runtime=runtime)
         print("CODEARTS_PIPELINE_" + record["status"] + " run=" + args[1])

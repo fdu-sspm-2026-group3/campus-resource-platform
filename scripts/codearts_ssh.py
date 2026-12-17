@@ -75,7 +75,7 @@ def execute(command, root=SOURCE, credential=CREDENTIAL):
         apply(operation, version, run_id, digest, root, data)
 
 
-def apply(operation, version, run_id, digest, root, data):
+def apply(operation, version, run_id, digest, root, data, pipeline_run=None):
     # SSH 请求只能选择发布版本；路径、Compose、环境和凭据由受控入口决定。
     env = {key: os.environ[key] for key in
            ("HOME", "PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
@@ -101,6 +101,10 @@ def apply(operation, version, run_id, digest, root, data):
                IDENTITY_RECEIPT_KEY_DIRECTORY="/var/lib/csp/prod/receipts",
                GH_TOKEN=data["token"], RELEASE_REGISTRY_USER=data["username"],
                RELEASE_MANIFEST_SHA256=digest)
+    if pipeline_run is not None:
+        from release_history import CONTEXT, PINS
+        if version in PINS:
+            env[CONTEXT] = pipeline_run
     probe = data.get("keyProbeImage")
     if probe is not None:
         if not isinstance(probe, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", probe):

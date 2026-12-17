@@ -199,9 +199,12 @@ def compose_files(environment):
 
 
 def release_context(child):
+    from release_history import CONTEXT
+
     for key, pattern in (
             ("RELEASE_REGISTRY_USER", r"[A-Za-z0-9][A-Za-z0-9-]{0,38}"),
-            ("RELEASE_MANIFEST_SHA256", r"sha256:[0-9a-f]{64}")):
+            ("RELEASE_MANIFEST_SHA256", r"sha256:[0-9a-f]{64}"),
+            (CONTEXT, r"[A-Za-z0-9_-]{1,128}")):
         value = os.getenv(key)
         if value:
             if not re.fullmatch(pattern, value):

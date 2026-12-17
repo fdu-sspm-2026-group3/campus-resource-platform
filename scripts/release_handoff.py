@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成经过 GitHub 核验的正式版本交接包，不执行部署。"""
+"""生成经过核验的正式版本交接包，不执行部署。"""
 import hashlib
 import json
 import os
@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from release_artifact import GitHub, trusted
+from release_artifact import trusted
 from release_manifest import ReleaseError, SERVICES, refresh, source, version_checked
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,24 +52,23 @@ def migrations(root, commit):
     return dict(sorted(rows.items()))
 
 
-def verified(root, version, run_id, request):
+def verified(root, version, run_id, request, resolver=trusted):
     version_checked(version)
     if type(run_id) is not int or run_id <= 0:
         raise ReleaseError("INVALID_RELEASE_CI_RUN")
-    manifest = trusted(root, version, run_id, request)
+    manifest = resolver(root, version, run_id, request)
     raw = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return {"manifest": manifest, "manifestSha256": "sha256:" + hashlib.sha256(raw).hexdigest(),
             "migrations": migrations(root, manifest["commit"])}
 
 
-def build(root, version, run_id, rollback_version=None, rollback_run_id=None, request=None):
-    request = request or GitHub().request
-    target = verified(root, version, run_id, request)
+def build(root, version, run_id, rollback_version=None, rollback_run_id=None, request=None, resolver=trusted):
+    target = verified(root, version, run_id, request, resolver)
     previous = None
     if rollback_version is not None or rollback_run_id is not None:
         if rollback_version is None or rollback_run_id is None:
             raise ReleaseError("ROLLBACK_RELEASE_PAIR_REQUIRED")
-        previous = verified(root, rollback_version, rollback_run_id, request)
+        previous = verified(root, rollback_version, rollback_run_id, request, resolver)
         if source(root, version) == source(root, rollback_version):
             raise ReleaseError("ROLLBACK_RELEASE_MUST_DIFFER")
         if target["migrations"] != previous["migrations"]:
