@@ -61,6 +61,8 @@ def session(version=None):
     descriptor = os.open(root.parent / ".codearts-source.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "r+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        # 预检也会更新共享源码；先保护仍绑定旧版本的维护任务。
+        maintenance_stopped()
         run(["git", "fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main"], root, env)
         run(["git", "checkout", "--detach", "refs/remotes/origin/main"], root, env)
         previous = dict(os.environ)
@@ -194,8 +196,8 @@ def observe(root):
         raise ReleaseError("CODEARTS_PRODUCTION_DEPLOYMENT_INCOMPLETE")
     version = metadata["d-identity"]["Config"]["Labels"]["org.opencontainers.image.version"]
     refresh(root, version)
-    from release_artifact import trusted
-    manifest = trusted(root, version)
+    from release_history import resolve
+    manifest = resolve(root, version)
     if image_manifest(items, metadata, manifest["runId"]) != manifest:
         raise ReleaseError("CODEARTS_RUNNING_IMAGE_MISMATCH")
     for service, port in PORTS.items():
@@ -207,11 +209,11 @@ def observe(root):
     return checked(items, manifest, database_rows(pg[0], root))
 
 
-def deployed(command, root):
+def deployed(command, root, pipeline_run):
     from codearts_ssh import parse, apply
     maintenance_stopped()
     operation, version, ci, digest = parse(command)
-    apply(operation, version, ci, digest, root, credentials(CREDENTIAL))
+    apply(operation, version, ci, digest, root, credentials(CREDENTIAL), pipeline_run=pipeline_run)
 
 
 def maintenance_stopped():
